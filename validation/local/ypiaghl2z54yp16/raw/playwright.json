@@ -1,0 +1,290 @@
+{
+  "config": {
+    "argv": [
+      "/tmp/nodedl-wavZ/node-v22.22.1-linux-x64/bin/node",
+      "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/node_modules/.bin/playwright",
+      "test",
+      "--project",
+      "integration",
+      "--project",
+      "e2e-api",
+      "--project",
+      "e2e-ui",
+      "--grep",
+      "\\[(?:E2E-020)\\]",
+      "--reporter=json",
+      "--pass-with-no-tests"
+    ],
+    "configFile": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/playwright.config.ts",
+    "rootDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "integration",
+        "name": "integration",
+        "testDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02",
+        "testIgnore": [],
+        "testMatch": [
+          "packages/framework/test/integration/**/*.spec.ts",
+          "tests/compliance/criteria/**/*.spec.ts"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "e2e-api",
+        "name": "e2e-api",
+        "testDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/tests/compliance/e2e",
+        "testIgnore": [
+          "E2E-001-E2E-003.spec.ts",
+          "E2E-005.spec.ts",
+          "E2E-009-large-photos.spec.ts",
+          "demo-criteria.spec.ts",
+          "demo-local.spec.ts",
+          "demo-pages.spec.ts"
+        ],
+        "testMatch": [
+          "**/*.spec.ts"
+        ],
+        "timeout": 30000
+      },
+      {
+        "outputDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "e2e-ui",
+        "name": "e2e-ui",
+        "testDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/tests/compliance/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "E2E-001-E2E-003.spec.ts",
+          "E2E-005.spec.ts",
+          "E2E-009-large-photos.spec.ts",
+          "demo-criteria.spec.ts",
+          "demo-local.spec.ts",
+          "demo-pages.spec.ts"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "integration",
+        "testDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02",
+        "snapshotDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02",
+        "testIgnore": [],
+        "testMatch": [
+          "packages/framework/test/integration/**/*.spec.ts",
+          "tests/compliance/criteria/**/*.spec.ts"
+        ],
+        "timeout": 30000,
+        "use": {
+          "browserName": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "integration"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "e2e-api",
+        "testDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/tests/compliance/e2e",
+        "snapshotDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/tests/compliance/e2e",
+        "testIgnore": [
+          "E2E-001-E2E-003.spec.ts",
+          "E2E-005.spec.ts",
+          "E2E-009-large-photos.spec.ts",
+          "demo-criteria.spec.ts",
+          "demo-local.spec.ts",
+          "demo-pages.spec.ts"
+        ],
+        "testMatch": "**/*.spec.ts",
+        "timeout": 30000,
+        "use": {},
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "e2e-api"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "e2e-ui",
+        "testDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/tests/compliance/e2e",
+        "snapshotDir": "/home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02/tests/compliance/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "E2E-001-E2E-003.spec.ts",
+          "E2E-005.spec.ts",
+          "E2E-009-large-photos.spec.ts",
+          "demo-criteria.spec.ts",
+          "demo-local.spec.ts",
+          "demo-pages.spec.ts"
+        ],
+        "timeout": 30000,
+        "use": {
+          "browserName": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "e2e-ui"
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.64.1",
+    "workers": 7,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "tests/compliance/e2e/E2E-020-upgrade.spec.ts",
+      "file": "tests/compliance/e2e/E2E-020-upgrade.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "[E2E-020] an app made with the published 0.2.0-rc02 starter upgrades to this build: pins and skill copy move, verify passes, migrations apply and its data survives; the build's upgrade and version-check then follow the release-candidate channel",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 2700000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "e2e-api",
+              "projectName": "e2e-api",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 164431,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "buffer": ""
+                    },
+                    {
+                      "buffer": ""
+                    },
+                    {
+                      "buffer": ""
+                    }
+                  ],
+                  "retry": 0,
+                  "steps": [
+                    {
+                      "title": "create the app with the published 0.2.0-rc02 starter",
+                      "duration": 37358
+                    },
+                    {
+                      "title": "store a note under the baseline's dev",
+                      "duration": 13313
+                    },
+                    {
+                      "title": "expected errors of 0.2.0-rc02's upgrade change nothing",
+                      "duration": 3208
+                    },
+                    {
+                      "title": "upgrade 0.2.0-rc02 → 0.2.0-rc03 with the app's own npm run upgrade -- next",
+                      "duration": 92704
+                    },
+                    {
+                      "title": "the next dev applies the migrations and keeps the note",
+                      "duration": 6176
+                    },
+                    {
+                      "title": "unpublished build: plain upgrade stays put and version-check reports nothing newer",
+                      "duration": 1173
+                    },
+                    {
+                      "title": "a newer candidate on next: version-check names it and upgrade -- --next",
+                      "duration": 751
+                    }
+                  ],
+                  "startTime": "2026-11-29T07:53:52.788Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "6c8a24938e41a41f05c0-c6fc2c3ac97edd18843e",
+          "file": "tests/compliance/e2e/E2E-020-upgrade.spec.ts",
+          "line": 133,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-11-29T07:53:36.855Z",
+    "duration": 180865.375,
+    "expected": 1,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

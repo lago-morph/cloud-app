@@ -1,0 +1,189 @@
+
+ RUN  v5.0.5 /home/claude/src/cloud-app/.claude/worktrees/upgrade-e2e-rc02
+
+ ↓ tests/skill/cloudflare-setup.test.ts (10 tests | 10 skipped)
+(node:465750) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/prov/setup-account.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/prov/removal.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/prov/deploy-sequence.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/secrets/further-stage.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/admin-app/admin-app-flow.test.ts (9 tests | 9 skipped)
+ ↓ tests/compliance/criteria/setup/cloudflare-setup.test.ts (36 tests | 36 skipped)
+ ↓ tests/compliance/criteria/cli/commands.test.ts (5 tests | 5 skipped)
+(node:465719) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/sql/schema-identical.test.ts (3 tests | 3 skipped)
+ ↓ tests/compliance/criteria/cf/stage-resources.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/mig/deploy-local.test.ts (3 tests | 3 skipped)
+(node:465999) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/auth-app/sign-in-flow.test.ts (11 tests | 11 skipped)
+ ↓ packages/framework/test/integration/cli/verify.test.ts (12 tests | 12 skipped)
+ ↓ packages/framework/test/integration/core/types.test.ts (4 tests | 4 skipped)
+ ↓ tests/compliance/criteria/files/app-facing-types.test.ts (3 tests | 3 skipped)
+ ↓ tests/compliance/criteria/prov/test-stages.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/mig/deploys.test.ts (6 tests | 6 skipped)
+ ↓ packages/framework/test/integration/config/build.test.ts (12 tests | 12 skipped)
+ ↓ tests/compliance/criteria/secrets/no-leak.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/cli/git-warnings.test.ts (5 tests | 5 skipped)
+ ↓ tests/compliance/criteria/setup/starter-offline.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/check/migration-diagnostics.test.ts (5 tests | 5 skipped)
+ ↓ packages/framework/test/integration/check/portability-rules.test.ts (106 tests | 106 skipped)
+ ↓ tests/compliance/criteria/cf/bundle-sdks.test.ts (3 tests | 3 skipped)
+ ↓ tests/compliance/criteria/http/errors.test.ts (3 tests | 3 skipped)
+ ↓ packages/framework/test/integration/files/app-facing-types.test.ts (4 tests | 4 skipped)
+ ↓ packages/framework/test/integration/secrets/cli.test.ts (4 tests | 4 skipped)
+ ↓ packages/framework/test/integration/local/dev.test.ts (5 tests | 5 skipped)
+ ↓ tests/compliance/criteria/compl/prodcheck.test.ts (1 test | 1 skipped)
+ ↓ tests/skill/example-copies.test.ts (6 tests | 6 skipped)
+ ↓ tests/compliance/criteria/files/server-operations.test.ts (6 tests | 6 skipped)
+ ↓ tests/skill/plugin-manifest.test.ts (11 tests | 11 skipped)
+ ↓ tests/compliance/criteria/cli/release-channel.test.ts (6 tests | 6 skipped)
+(node:465751) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/check/migration-checker.test.ts (6 tests | 6 skipped)
+ ↓ tests/compliance/criteria/compl/evidence.test.ts (5 tests | 5 skipped)
+ ↓ tests/skill/budgets-and-links.test.ts (11 tests | 11 skipped)
+ ↓ packages/framework/test/integration/build/cloudflare-bundles.test.ts (16 tests | 16 skipped)
+ ↓ packages/framework/test/integration/provision/deploy.test.ts (6 tests | 6 skipped)
+(node:466062) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/skill/example-pages.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/prov/auth-app-fake.test.ts (7 tests | 7 skipped)
+ ↓ tests/skill/structure.test.ts (5 tests | 5 skipped)
+ ↓ tests/compliance/criteria/auth/contract.test.ts (5 tests | 5 skipped)
+ ↓ tests/compliance/criteria/config/lists.test.ts (4 tests | 4 skipped)
+(node:465757) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/http/errors.test.ts (11 tests | 11 skipped)
+(node:466028) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/check/dependency-tree.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/prov/preflight-fake.test.ts (3 tests | 3 skipped)
+ ↓ tests/compliance/criteria/prov/template-deploy.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/provision/production.test.ts (3 tests | 3 skipped)
+ ↓ tests/skill/hard-rules.test.ts (11 tests | 11 skipped)
+ ↓ tests/compliance/criteria/compl/targets.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/prov/clean-machine.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/cf/one-origin.test.ts (1 test | 1 skipped)
+(node:465737) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/skill/scaffold.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/cli/smoke.test.ts (1 test | 1 skipped)
+ ↓ packages/create-prototype-app/test/create.offline.test.ts (1 test | 1 skipped)
+(node:466035) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:466172) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/auth/sessions.test.ts (6 tests | 6 skipped)
+ ↓ tests/compliance/criteria/auth/role-refresh.test.ts (8 tests | 8 skipped)
+ ↓ tests/compliance/criteria/core/deployment.test.ts (2 tests | 2 skipped)
+(node:466157) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/log/dev-files.test.ts (3 tests | 3 skipped)
+ ↓ tests/compliance/criteria/auth/auth-app-sign-in.test.ts (10 tests | 10 skipped)
+ ↓ packages/framework/test/integration/auth/login-flow.test.ts (13 tests | 13 skipped)
+ ↓ tests/compliance/criteria/log/entries.test.ts (3 tests | 3 skipped)
+ ↓ tests/compliance/criteria/prov/deploy-recovery.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/mig/generate.test.ts (3 tests | 3 skipped)
+(node:466226) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/secrets/secrets.test.ts (5 tests | 5 skipped)
+ ↓ tests/compliance/criteria/http/input.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/config/email-schema.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/files/private-storage.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/check/rules-not-switchable.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/log/keys.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/config/values.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/log/writer.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/auth/access.test.ts (4 tests | 4 skipped)
+ ↓ tests/compliance/criteria/secrets/read.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/auth/mock-login.test.ts (2 tests | 2 skipped)
+(node:466312) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/secrets/storage.test.ts (2 tests | 2 skipped)
+ ↓ packages/framework/test/integration/auth/current-user.test.ts (7 tests | 7 skipped)
+ ↓ tests/compliance/criteria/http/no-store.test.ts (1 test | 1 skipped)
+(node:466426) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/testing/connect-dev.test.ts (4 tests | 4 skipped)
+ ↓ tests/compliance/coverage/cloudflare-selection.test.ts (1 test | 1 skipped)
+(node:466428) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/auth/routes-contract.test.ts (4 tests | 4 skipped)
+ ↓ tests/compliance/criteria/auth/login-forgery.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/core/package.test.ts (2 tests | 2 skipped)
+ ↓ packages/framework/test/integration/http/dev-paths.test.ts (2 tests | 2 skipped)
+(node:466458) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/core/build.test.ts (3 tests | 3 skipped)
+ ↓ packages/framework/test/integration/auth/sessions.test.ts (7 tests | 7 skipped)
+ ↓ packages/framework/test/integration/config/dev.test.ts (1 test | 1 skipped)
+ ↓ tests/skill/examples.test.ts (2 tests | 2 skipped)
+ ↓ tests/compliance/criteria/config/secret-locations.test.ts (1 test | 1 skipped)
+ ↓ packages/framework/test/integration/log/log.test.ts (5 tests | 5 skipped)
+(node:466540) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/http/paths.test.ts (1 test | 1 skipped)
+ ↓ tests/compliance/criteria/kv/kv.pglite.test.ts (8 tests | 8 skipped)
+ ↓ tests/compliance/criteria/kv/kv.d1.test.ts (8 tests | 8 skipped)
+ ↓ tests/compliance/criteria/sql/sql.d1.test.ts (13 tests | 13 skipped)
+ ↓ tests/compliance/criteria/sql/sql.pglite.test.ts (13 tests | 13 skipped)
+ ↓ packages/framework/test/integration/auth/admin-role.test.ts (3 tests | 3 skipped)
+(node:466686) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/auth/forgery.test.ts (4 tests | 4 skipped)
+(node:466676) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/core/runtime.test.ts (4 tests | 4 skipped)
+(node:466656) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/provision/local-setup.test.ts (2 tests | 2 skipped)
+(node:466776) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/kv/kv.http.test.ts (6 tests | 6 skipped)
+ ↓ tests/compliance/criteria/sql/sql.http.test.ts (13 tests | 13 skipped)
+ ↓ packages/framework/test/integration/auth/forgery.test.ts (3 tests | 3 skipped)
+(node:466890) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/auth/user-id.test.ts (3 tests | 3 skipped)
+(node:466899) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ tests/compliance/criteria/files/unavailable.test.ts (1 test | 1 skipped)
+(node:466906) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/config/config.test.ts (3 tests | 3 skipped)
+(node:466997) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:466955) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/files/server-operations.test.ts (20 tests | 20 skipped)
+(node:467125) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/kv/kv.postgres.test.ts (9 tests | 9 skipped)
+(node:467132) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/kv/kv.sqlite.test.ts (9 tests | 9 skipped)
+(node:467139) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:467149) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/sql/sql.sqlite.test.ts (46 tests | 46 skipped)
+ ↓ packages/framework/test/integration/sql/sql.postgres.test.ts (46 tests | 46 skipped)
+(node:467269) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/testing/testing.postgres.test.ts (7 tests | 7 skipped)
+(node:467286) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ↓ packages/framework/test/integration/testing/testing.sqlite.test.ts (7 tests | 7 skipped)
+
+ Test Files  112 skipped (112)
+      Tests  738 skipped (738)
+   Start at  01:52:58
+   Duration  34.91s (import 85%, transform 15%, worker 1%)
+
+    Isolate  112 workers spawned · ~444ms startup each (spawn + environment, per file)
+             at least ~3.38s faster with isolate: false — reuses workers across files instead of one per file
+
+JSON report written to /tmp/compliance-E1NYPQ/vitest.json

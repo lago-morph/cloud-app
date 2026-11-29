@@ -1,0 +1,22 @@
+(node:666547) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+(node:666547) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+
+Running 1 test using 1 worker
+
+(node:666851) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/1] [e2e-api] › tests/compliance/e2e/E2E-020-upgrade.spec.ts:137:1 › [E2E-020] an app made with the published 0.2.0-rc02 starter upgrades to this build: pins and skill copy move, verify passes, migrations apply and its data survives; the build's upgrade and version-check then follow the release-candidate channel
+[e2e-api] › tests/compliance/e2e/E2E-020-upgrade.spec.ts:137:1 › [E2E-020] an app made with the published 0.2.0-rc02 starter upgrades to this build: pins and skill copy move, verify passes, migrations apply and its data survives; the build's upgrade and version-check then follow the release-candidate channel
+
+
+
+
+
+
+
+
+
+
+  1 passed (2.6m)
