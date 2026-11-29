@@ -90,12 +90,53 @@ describe("scaffold", () => {
     expect(installs).toEqual([]);
   });
 
-  it("overwrites existing files only when explicitly told to (force)", async () => {
+  // DEC-0818: --force keeps every existing file and adds only the missing ones (it used to overwrite).
+  it("with force, keeps every existing file, adds the missing ones and returns the ones it skipped", async () => {
     const target = join(root, "app");
     mkdirSync(join(target, "src"), { recursive: true });
     writeFileSync(join(target, "src", "app.ts"), "mine\n");
+    writeFileSync(join(template, "README.md"), "template readme\n");
+    const result = await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true });
+    expect(readFileSync(join(target, "src", "app.ts"), "utf8")).toBe("mine\n");
+    expect(readFileSync(join(target, "README.md"), "utf8")).toBe("template readme\n");
+    expect(result.skipped).toEqual(["src/app.ts"]);
+    expect(installs).toEqual([target]);
+  });
+
+  it("with force, merges an existing package.json: the template's dependencies added, the user's values and keys kept", async () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine", scripts: { dev: "my dev" }, dependencies: { hono: "4.0.0", lodash: "4.17.21" } }));
+    const result = await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true });
+    const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
+    expect(pkg).toEqual({
+      name: "mine",
+      scripts: { dev: "my dev" },
+      dependencies: { hono: "4.0.0", lodash: "4.17.21", [PKG]: "file:vendor/lago-morph-prototype-framework-0.1.0.tgz" },
+    });
+    expect(result.merged).toEqual(["package.json"]);
+  });
+
+  it("with force, merges an existing .gitignore and .claude/settings.json instead of replacing them", async () => {
+    mkdirSync(join(template, ".claude"), { recursive: true });
+    writeFileSync(join(template, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(.dev.vars)"] } }));
+    const target = join(root, "app");
+    mkdirSync(join(target, ".claude"), { recursive: true });
+    writeFileSync(join(target, ".gitignore"), "mine/\n");
+    writeFileSync(join(target, ".claude", "settings.json"), JSON.stringify({ model: "opus", permissions: { deny: ["Read(x)"] } }));
     await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true });
-    expect(readFileSync(join(target, "src", "app.ts"), "utf8")).toBe("export {};\n");
+    expect(readFileSync(join(target, ".gitignore"), "utf8").split("\n")).toEqual(expect.arrayContaining(["mine/", ".dev.vars"]));
+    expect(readFileSync(join(target, ".gitignore"), "utf8").startsWith("mine/\n")).toBe(true);
+    expect(JSON.parse(readFileSync(join(target, ".claude", "settings.json"), "utf8"))).toEqual({ model: "opus", permissions: { deny: ["Read(x)", "Read(.dev.vars)"] } });
+  });
+
+  it("with force, stops before changing anything or installing when the existing package.json is not valid JSON", async () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), "{");
+    await expect(scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true })).rejects.toThrow(/package\.json is not a valid JSON object.*nothing was changed/s);
+    expect(listTree(target)).toEqual({ "package.json": "{" });
+    expect(installs).toEqual([]);
   });
 
   it("copies the template's .gitignore, so a scaffolded app never commits local state or dev secrets", async () => {

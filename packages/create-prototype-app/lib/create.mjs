@@ -3,7 +3,7 @@
 // the git repository and its first commit, around the framework's local setup (plan-setup-wizard §3.1).
 // Node built-ins only: the package has no runtime dependencies.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -109,6 +109,137 @@ export function mergeIgnore(mine, theirs) {
   return `${mine}${sep}\n# Added by @lago-morph/create-prototype-app (the template's ignore list)\n${add.join("\n")}\n`;
 }
 
+/**
+ * Copy each file of `from` that `to` does not have yet into `to` (DEC-0818), leaving out any path
+ * with a part in `skip`; `rename` maps a top-level name in `from` to the name it gets in `to`.
+ * A path that already exists in `to` in any form is never written: a file, or a template folder
+ * whose place holds something other than a folder, is reported, unless `quiet` names it.
+ * Returns the reported paths (`/`-separated, relative to `to`), sorted.
+ */
+export function copyMissing(from, to, skip, { rename = {}, quiet = new Set() } = {}) {
+  const skipped = [];
+  const walk = (rel) => {
+    for (const entry of readdirSync(join(from, rel), { withFileTypes: true })) {
+      if (skip.has(entry.name)) continue;
+      const src = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      const dest = rel === "" ? (rename[entry.name] ?? entry.name) : src;
+      const at = join(to, dest);
+      let have;
+      try {
+        have = lstatSync(at);
+      } catch {
+        have = undefined;
+      }
+      if (entry.isDirectory()) {
+        if (have === undefined) mkdirSync(at, { recursive: true });
+        else if (!have.isDirectory()) {
+          if (!quiet.has(dest)) skipped.push(dest);
+          continue;
+        }
+        walk(src);
+      } else if (have === undefined) cpSync(join(from, src), at);
+      else if (!quiet.has(dest)) skipped.push(dest);
+    }
+  };
+  mkdirSync(to, { recursive: true });
+  walk("");
+  return skipped.sort();
+}
+
+/** The package.json sections `--force` merges from the template into the user's (DEC-0818). */
+export const PACKAGE_SECTIONS = ["dependencies", "devDependencies", "scripts"];
+
+/**
+ * `mine` (a package.json) with the template's `theirs` merged in (DEC-0818): in each of
+ * PACKAGE_SECTIONS, an entry only `theirs` has is added after `mine`'s; `mine`'s entries keep
+ * their values and order; a section only `theirs` has is added whole; every other key of `mine`
+ * is kept, and no other key of `theirs` is taken. Throws naming the section when `mine` holds
+ * something other than an object there.
+ */
+export function mergePackage(mine, theirs) {
+  const out = { ...mine };
+  for (const key of PACKAGE_SECTIONS) {
+    if (!isObject(theirs[key])) continue;
+    if (!(key in mine)) out[key] = { ...theirs[key] };
+    else if (!isObject(mine[key])) throw new Error(`${key} is not an object`);
+    else out[key] = { ...mine[key], ...Object.fromEntries(Object.entries(theirs[key]).filter(([k]) => !(k in mine[key]))) };
+  }
+  return out;
+}
+
+/**
+ * The existing package.json in `dir` merged with `template` (DEC-0818), or undefined when `dir`
+ * has none. Throws, before anything is written, when the file is not a JSON object or a section
+ * cannot be merged.
+ */
+function mergedPackageFor(dir, template) {
+  const file = join(dir, "package.json");
+  if (!existsSync(file)) return undefined;
+  const stop = (why) => new Error(`${file} ${why}; nothing was changed. Fix or move the file, then run again.`);
+  let mine;
+  try {
+    mine = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    mine = undefined;
+  }
+  if (!isObject(mine)) throw stop("is not a valid JSON object, so the template's dependencies and scripts cannot be merged into it");
+  try {
+    return mergePackage(mine, template);
+  } catch (error) {
+    throw stop(`cannot take the template's dependencies and scripts: ${error.message}`);
+  }
+}
+
+/**
+ * Write the template into `dir` (DEC-0810, DEC-0818), for `create` and the repository scaffolder.
+ * Every file `dir` already has is kept; only the template files it lacks are added. An existing
+ * package.json, `.claude/settings.json` and `.gitignore` are merged with the template's instead
+ * (all three read and checked before anything is written). A new package.json gets `name` (when
+ * given) and the framework at `frameworkSpec`; a merged one gets the framework only if it lacks it.
+ *
+ * @returns {{ pkg: object, skipped: string[], merged: string[], added: (rel: string) => boolean }}
+ */
+export function writeTemplate({ dir, templateDir, frameworkSpec, name }) {
+  const template = JSON.parse(readFileSync(join(templateDir, "package.json"), "utf8"));
+  if (template.dependencies?.[FRAMEWORK_PACKAGE] === undefined) {
+    throw new Error(`the template's package.json does not depend on ${FRAMEWORK_PACKAGE}`);
+  }
+  template.dependencies[FRAMEWORK_PACKAGE] = frameworkSpec;
+  const pkgFile = join(dir, "package.json");
+  const mergedPkg = mergedPackageFor(dir, template);
+  const settings = mergedSettingsFor(dir, templateDir);
+  const ignoreFile = join(dir, ".gitignore");
+  const ignore = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : undefined;
+  const merged = [
+    ...(settings !== undefined ? [SETTINGS_FILE.split(sep).join("/")] : []),
+    ...(ignore !== undefined ? [".gitignore"] : []),
+    ...(mergedPkg !== undefined ? ["package.json"] : []),
+  ];
+  const existed = (rel) => existsSync(join(dir, rel));
+  const before = new Map(["src/app.ts", "index.html"].map((rel) => [rel, existed(rel)]));
+
+  // npm never packs a file named .gitignore, so the published template carries it as `gitignore`.
+  const rename = existsSync(join(templateDir, "gitignore")) ? { gitignore: ".gitignore" } : {};
+  const skipped = copyMissing(templateDir, dir, SKIP, { rename, quiet: new Set(merged) });
+
+  if (ignore !== undefined) {
+    const theirs = join(templateDir, existsSync(join(templateDir, ".gitignore")) ? ".gitignore" : "gitignore");
+    if (existsSync(theirs)) writeFileSync(ignoreFile, mergeIgnore(ignore, readFileSync(theirs, "utf8")));
+  }
+  if (settings !== undefined) writeFileSync(join(dir, SETTINGS_FILE), JSON.stringify(settings, null, 2) + "\n");
+
+  let pkg = mergedPkg;
+  if (pkg === undefined) {
+    pkg = JSON.parse(readFileSync(pkgFile, "utf8"));
+    if (name !== undefined) pkg.name = name;
+    pkg.dependencies[FRAMEWORK_PACKAGE] = frameworkSpec;
+  }
+  writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
+
+  const added = (rel) => before.get(rel) === false && existsSync(join(dir, rel)) && lstatSync(join(dir, rel)).isFile();
+  return { pkg, skipped, merged, added };
+}
+
 /** The skill's version marker: one line, the version the skill was released at (DEC-0592). */
 export const SKILL_VERSION_FILE = "VERSION";
 
@@ -156,13 +287,15 @@ function replaceOnce(file, from, to) {
 /**
  * Create a new app in `target`.
  * Refuses, before writing anything, when `target` exists and is not empty (unless `force`), or
- * when the app name is not valid. With `force`, an existing `.claude/settings.json` and
- * `.gitignore` are merged with the template's (DEC-0810); a settings file that is not a JSON
- * object stops the run, also before anything is written.
+ * when the app name is not valid. With `force`, every file already there is kept and only the
+ * template files it lacks are added (DEC-0818); an existing package.json, `.claude/settings.json`
+ * and `.gitignore` are merged with the template's (DEC-0810, DEC-0818), and one that cannot be
+ * merged stops the run, also before anything is written. An existing skill copy is kept whole.
  *
  * @param {{ target: string, templateDir: string, skillDir?: string | null, frameworkSpec: string,
  *           appName?: string, force?: boolean }} options
- * @returns {{ target: string, appName: string, packageName: string, skill: boolean }}
+ * @returns {{ target: string, appName: string, packageName: string | undefined, skill: boolean,
+ *            skillKept: boolean, skipped: string[], merged: string[] }}
  */
 export function create({ target, templateDir, skillDir = null, frameworkSpec, appName, force = false }) {
   const dir = resolve(target);
@@ -177,41 +310,27 @@ export function create({ target, templateDir, skillDir = null, frameworkSpec, ap
   }
   if (!force && existsSync(dir) && readdirSync(dir).length > 0) {
     throw new Error(
-      `target directory ${dir} is not empty; nothing was changed. Choose an empty directory, or pass --force to overwrite existing files.`,
+      `target directory ${dir} is not empty; nothing was changed. Choose an empty directory, or pass --force to add the template's missing files (existing files are kept).`,
     );
   }
 
-  // With force, the user's own settings and ignore list are merged, not replaced (DEC-0810); both
-  // are read, and the settings checked, before anything is written.
-  const settings = mergedSettingsFor(dir, templateDir);
-  const ignoreFile = join(dir, ".gitignore");
-  const ignore = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : undefined;
+  // With force, every file the folder has is kept and only missing template files are added;
+  // package.json, the settings and the ignore list are merged, all checked first (DEC-0810, DEC-0818).
+  const { pkg, skipped, merged, added } = writeTemplate({ dir, templateDir, frameworkSpec, name: packageNameFrom(dir) });
 
-  mkdirSync(dir, { recursive: true });
-  copyTree(templateDir, dir, SKIP);
+  if (added("src/app.ts")) replaceOnce(join(dir, "src", "app.ts"), 'name: "template",', `name: "${name}",`);
+  if (added("index.html")) replaceOnce(join(dir, "index.html"), "<title>template</title>", `<title>${name}</title>`);
 
-  // npm never packs a file named .gitignore, so the published template carries it as `gitignore`.
-  if (existsSync(join(dir, "gitignore"))) renameSync(join(dir, "gitignore"), ignoreFile);
-  if (ignore !== undefined) writeFileSync(ignoreFile, mergeIgnore(ignore, readFileSync(ignoreFile, "utf8")));
-  if (settings !== undefined) writeFileSync(join(dir, SETTINGS_FILE), JSON.stringify(settings, null, 2) + "\n");
+  // An existing skill copy is kept whole: a partial refresh would mix two versions; `npm run
+  // upgrade` replaces it with the installed framework's (DEC-0818).
+  const skillAt = join(dir, SKILL_TARGET);
+  const wanted = skillDir !== null && existsSync(join(skillDir, "SKILL.md"));
+  const skillKept = wanted && existsSync(skillAt) && (!lstatSync(skillAt).isDirectory() || readdirSync(skillAt).length > 0);
+  const skill = wanted && !skillKept;
+  if (skill) copySkill(skillDir, skillAt);
+  if (skillKept) skipped.push(`${SKILL_TARGET.split(sep).join("/")}/`);
 
-  const pkgFile = join(dir, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgFile, "utf8"));
-  if (pkg.dependencies?.[FRAMEWORK_PACKAGE] === undefined) {
-    throw new Error(`the template's package.json does not depend on ${FRAMEWORK_PACKAGE}`);
-  }
-  const packageName = packageNameFrom(dir);
-  pkg.name = packageName;
-  pkg.dependencies[FRAMEWORK_PACKAGE] = frameworkSpec;
-  writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
-
-  replaceOnce(join(dir, "src", "app.ts"), 'name: "template",', `name: "${name}",`);
-  replaceOnce(join(dir, "index.html"), "<title>template</title>", `<title>${name}</title>`);
-
-  const skill = skillDir !== null && existsSync(join(skillDir, "SKILL.md"));
-  if (skill) copySkill(skillDir, join(dir, SKILL_TARGET));
-
-  return { target: dir, appName: name, packageName, skill };
+  return { target: dir, appName: name, packageName: pkg.name, skill, skillKept, skipped: skipped.sort(), merged };
 }
 
 /** Runs git in `dir`; `{ error }` when git is missing or cannot start. */

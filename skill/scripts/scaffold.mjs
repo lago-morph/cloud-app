@@ -1,34 +1,28 @@
 // Scaffolder core (SKILL-REQ-005, E2E-001). `scaffold` (the CLI next to this file) packs the
 // framework and calls this; tests call it with a fixture template and a fake install step.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, relative, sep } from "node:path";
+// It writes the template the way the starter does (`writeTemplate`, DEC-0810, DEC-0818), so its
+// `--force` keeps every existing file and merges package.json, the settings and the ignore list.
+// This script is repository-only (never copied into an app), so it may import from the repository.
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { FRAMEWORK_PACKAGE, writeTemplate } from "../../packages/create-prototype-app/lib/create.mjs";
 
-export const FRAMEWORK_PACKAGE = "@lago-morph/prototype-framework";
-
-// Build output, dependencies, local state and dev-only secrets are never copied (root .gitignore).
-const SKIP = new Set([
-  "node_modules",
-  "dist",
-  ".framework",
-  ".wrangler",
-  ".logs",
-  ".dev.vars",
-  "test-results",
-  "playwright-report",
-  "blob-report",
-]);
+export { FRAMEWORK_PACKAGE };
 
 /**
  * Copy the template into `target`, point the framework dependency at the `npm pack` tarball
  * (copied into `<target>/vendor/`), then run `install(target)`.
- * Refuses, before writing anything, when `target` exists and is not empty, unless `force`.
+ * Refuses, before writing anything, when `target` exists and is not empty, unless `force`. With
+ * `force`, every file already there is kept (the tarball too) and only missing files are added;
+ * an existing package.json, `.claude/settings.json` and `.gitignore` are merged, the user's values
+ * winning (DEC-0818). Returns the files skipped because they existed, and the merged ones.
  *
  * @param {{ target: string, templateDir: string, tarball: string, version: string,
  *           install: (dir: string) => void | Promise<void>, force?: boolean }} options
+ * @returns {Promise<{ skipped: string[], merged: string[] }>}
  */
 export async function scaffold({ target, templateDir, tarball, version, install, force = false }) {
-  const pkg = JSON.parse(readFileSync(join(templateDir, "package.json"), "utf8"));
-  const pinned = pkg.dependencies?.[FRAMEWORK_PACKAGE];
+  const pinned = JSON.parse(readFileSync(join(templateDir, "package.json"), "utf8")).dependencies?.[FRAMEWORK_PACKAGE];
   if (pinned !== version) {
     throw new Error(
       `framework tarball version ${version} does not match the template's exact pin ${pinned} of ${FRAMEWORK_PACKAGE}`,
@@ -36,22 +30,19 @@ export async function scaffold({ target, templateDir, tarball, version, install,
   }
   if (!force && existsSync(target) && readdirSync(target).length > 0) {
     throw new Error(
-      `target directory ${target} is not empty; nothing was changed. Choose an empty directory, or pass --force to overwrite existing files.`,
+      `target directory ${target} is not empty; nothing was changed. Choose an empty directory, or pass --force to add the template's missing files (existing files are kept).`,
     );
   }
 
-  mkdirSync(target, { recursive: true });
-  cpSync(templateDir, target, {
-    recursive: true,
-    force: true,
-    filter: (src) => !relative(templateDir, src).split(sep).some((part) => SKIP.has(part)),
-  });
-
   const tgz = basename(tarball);
-  mkdirSync(join(target, "vendor"), { recursive: true });
-  cpSync(tarball, join(target, "vendor", tgz));
-  pkg.dependencies[FRAMEWORK_PACKAGE] = `file:vendor/${tgz}`;
-  writeFileSync(join(target, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+  const { skipped, merged } = writeTemplate({ dir: target, templateDir, frameworkSpec: `file:vendor/${tgz}` });
+  const vendored = join("vendor", tgz);
+  if (existsSync(join(target, vendored))) skipped.push(vendored.split("\\").join("/"));
+  else {
+    mkdirSync(join(target, "vendor"), { recursive: true });
+    cpSync(tarball, join(target, vendored));
+  }
 
   await install(target);
+  return { skipped: skipped.sort(), merged };
 }

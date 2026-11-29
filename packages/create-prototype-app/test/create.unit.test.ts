@@ -506,3 +506,201 @@ describe("release candidates (DEC-0792, docs/RELEASING.md)", () => {
     expect(pkg.dependencies[FRAMEWORK_PACKAGE]).toBe(RC);
   });
 });
+
+// ca-cbp.9 (DEC-0818): with --force, every file already in the folder is kept untouched; only the
+// template files it lacks are added. package.json is merged (the template's dependencies,
+// devDependencies and scripts added where the user lacks them; the user's values and other keys
+// kept); the skill copy is kept whole when it exists; the files skipped are returned.
+describe("--force keeps every existing file and adds only the missing ones", () => {
+  const TEMPLATE_PKG = JSON.parse(readFileSync(join(TEMPLATE, "package.json"), "utf8")) as {
+    scripts: Record<string, string>;
+    dependencies: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
+  const USER_FILES: Record<string, string> = {
+    "README.md": "# my readme\n",
+    "index.html": "<title>mine</title>\n",
+    "src/app.ts": "// my app\n",
+    "src/server/routes/hello.ts": "// my route\n",
+    "tests/app.test.ts": "// my test\n",
+    "config/local.json": '{ "mine": true }\n',
+    "migrations/checksums.json": "{}\n",
+    "tsconfig.json": "{ }\n",
+    "playwright.config.ts": "// my config\n",
+    "notes.txt": "keep\n",
+  };
+  const withFiles = (extra: Record<string, string> = {}): string => {
+    const target = join(root, "app");
+    for (const [rel, content] of Object.entries({ ...USER_FILES, ...extra })) {
+      mkdirSync(dirname(join(target, rel)), { recursive: true });
+      writeFileSync(join(target, rel), content);
+    }
+    return target;
+  };
+  const pkgOf = (dir: string): Record<string, unknown> => JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
+
+  it("leaves every existing file byte for byte as it was, including README, index.html, src, tests, config, migrations, tsconfig and playwright config", () => {
+    const target = withFiles();
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    for (const [rel, content] of Object.entries(USER_FILES)) expect(readFileSync(join(target, rel), "utf8"), rel).toBe(content);
+  });
+
+  it("adds every template file the folder lacks, and names the app in the new files only", () => {
+    const target = withFiles();
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", appName: "myapp", force: true });
+    const have = files(target);
+    for (const rel of files(TEMPLATE)) expect(have, rel).toContain(rel);
+    // A template file the user lacked is the template's.
+    expect(readFileSync(join(target, "src", "server", "routes", "notes.ts"), "utf8")).toBe(readFileSync(join(TEMPLATE, "src", "server", "routes", "notes.ts"), "utf8"));
+  });
+
+  it("names the app in a new src/app.ts and index.html when the folder has neither", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "notes.txt"), "keep\n");
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", appName: "myapp", force: true });
+    expect(readFileSync(join(target, "src", "app.ts"), "utf8")).toContain('name: "myapp",');
+    expect(readFileSync(join(target, "index.html"), "utf8")).toContain("<title>myapp</title>");
+  });
+
+  it("returns the files it skipped because they already existed, sorted, and not the merged ones", () => {
+    const target = withFiles({ ".gitignore": "mine/\n", ".claude/settings.json": "{}", "package.json": "{}" });
+    const result = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true }) as { skipped: string[]; merged: string[] };
+    const expected = Object.keys(USER_FILES).filter((rel) => existsSync(join(TEMPLATE, rel))).sort();
+    expect(result.skipped).toEqual(expected);
+    expect(result.merged).toEqual([".claude/settings.json", ".gitignore", "package.json"]);
+  });
+
+  it("skips nothing in an empty or new folder", () => {
+    const result = create({ target: join(root, "new"), templateDir: TEMPLATE, frameworkSpec: "0.1.0" }) as { skipped: string[]; merged: string[] };
+    expect(result.skipped).toEqual([]);
+    expect(result.merged).toEqual([]);
+  });
+
+  it("merges package.json: the template's dependencies, devDependencies and scripts added where missing, the user's values and other keys kept", () => {
+    const mine = {
+      name: "my-own-name",
+      version: "3.1.4",
+      description: "mine",
+      scripts: { dev: "my dev", lint: "eslint ." },
+      dependencies: { hono: "4.0.0", lodash: "4.17.21" },
+      devDependencies: { typescript: "5.0.0" },
+      workspaces: ["x"],
+    };
+    const target = withFiles({ "package.json": JSON.stringify(mine, null, 2) });
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const pkg = pkgOf(target) as typeof mine & Record<string, unknown>;
+    expect(pkg.name).toBe("my-own-name");
+    expect(pkg.version).toBe("3.1.4");
+    expect(pkg.description).toBe("mine");
+    expect(pkg.workspaces).toEqual(["x"]);
+    expect(pkg.scripts).toEqual({ ...TEMPLATE_PKG.scripts, dev: "my dev", lint: "eslint ." });
+    expect(Object.keys(pkg.scripts).slice(0, 2)).toEqual(["dev", "lint"]);
+    expect(pkg.dependencies).toEqual({ ...TEMPLATE_PKG.dependencies, [FRAMEWORK_PACKAGE]: "0.1.0", hono: "4.0.0", lodash: "4.17.21" });
+    expect(pkg.devDependencies).toEqual({ ...TEMPLATE_PKG.devDependencies, typescript: "5.0.0" });
+    // Only those three sections come from the template.
+    expect(pkg.type).toBeUndefined();
+    expect(pkg.private).toBeUndefined();
+  });
+
+  it("keeps the user's own framework version in package.json", () => {
+    const target = withFiles({ "package.json": JSON.stringify({ dependencies: { [FRAMEWORK_PACKAGE]: "0.0.9" } }) });
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    expect((pkgOf(target).dependencies as Record<string, string>)[FRAMEWORK_PACKAGE]).toBe("0.0.9");
+  });
+
+  it("adds the three sections whole to a package.json that has none", () => {
+    const target = withFiles({ "package.json": JSON.stringify({ name: "x" }) });
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const pkg = pkgOf(target);
+    expect(pkg).toEqual({ name: "x", scripts: TEMPLATE_PKG.scripts, dependencies: { ...TEMPLATE_PKG.dependencies, [FRAMEWORK_PACKAGE]: "0.1.0" }, devDependencies: TEMPLATE_PKG.devDependencies });
+  });
+
+  it.each([
+    ["not JSON", "{ name: x,"],
+    ["empty", ""],
+    ["a JSON array", "[]"],
+    ["JSON null", "null"],
+  ])("stops before changing anything when the existing package.json is %s", (_what, text) => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), text);
+    writeFileSync(join(target, "mine.txt"), "keep");
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(/package\.json is not a valid JSON object.*nothing was changed/s);
+    expect(files(target)).toEqual(["mine.txt", "package.json"]);
+    expect(readFileSync(join(target, "package.json"), "utf8")).toBe(text);
+  });
+
+  it.each([
+    ["dependencies", { dependencies: ["hono"] }],
+    ["devDependencies", { devDependencies: "none" }],
+    ["scripts", { scripts: null }],
+  ])("stops before changing anything when package.json's %s is not an object", (key, mine) => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    const text = JSON.stringify(mine);
+    writeFileSync(join(target, "package.json"), text);
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(new RegExp(`package\\.json.*${key} is not an object.*nothing was changed`, "s"));
+    expect(files(target)).toEqual(["package.json"]);
+    expect(readFileSync(join(target, "package.json"), "utf8")).toBe(text);
+  });
+
+  it("stops on a bad package.json before merging the settings or the ignore list", () => {
+    const target = join(root, "app");
+    mkdirSync(join(target, ".claude"), { recursive: true });
+    writeFileSync(join(target, "package.json"), "{");
+    writeFileSync(join(target, ".claude", "settings.json"), "{}");
+    writeFileSync(join(target, ".gitignore"), "mine/\n");
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(/package\.json/);
+    expect(readFileSync(join(target, ".claude", "settings.json"), "utf8")).toBe("{}");
+    expect(readFileSync(join(target, ".gitignore"), "utf8")).toBe("mine/\n");
+    expect(files(target)).toEqual([".claude/settings.json", ".gitignore", "package.json"]);
+  });
+
+  it("keeps an existing skill copy whole (no file changed or added) and says so", () => {
+    const target = withFiles({ [`${SKILL_TARGET}/SKILL.md`]: "my skill\n", [`${SKILL_TARGET}/VERSION`]: "0.0.1\n" });
+    const result = create({ target, templateDir: TEMPLATE, skillDir: SKILL, frameworkSpec: "0.1.0", force: true }) as { skill: boolean; skillKept: boolean; skipped: string[] };
+    expect(readFileSync(join(target, SKILL_TARGET, "SKILL.md"), "utf8")).toBe("my skill\n");
+    expect(readdirSync(join(target, SKILL_TARGET)).sort()).toEqual(["SKILL.md", "VERSION"]);
+    expect(result.skill).toBe(false);
+    expect(result.skillKept).toBe(true);
+    expect(result.skipped).toContain(SKILL_TARGET.split("\\").join("/") + "/");
+  });
+
+  it("adds the skill copy when the folder has none", () => {
+    const target = withFiles();
+    const result = create({ target, templateDir: TEMPLATE, skillDir: SKILL, frameworkSpec: "0.1.0", force: true }) as { skill: boolean; skillKept: boolean };
+    expect(existsSync(join(target, SKILL_TARGET, "SKILL.md"))).toBe(true);
+    expect(result.skill).toBe(true);
+    expect(result.skillKept).toBe(false);
+  });
+
+  it("keeps a user's file where the template has a folder, and a user's folder where the template has a file", () => {
+    const target = join(root, "app");
+    mkdirSync(join(target, "README.md"), { recursive: true });
+    writeFileSync(join(target, "README.md", "inside.txt"), "x");
+    writeFileSync(join(target, "tests"), "a file\n");
+    const result = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true }) as { skipped: string[] };
+    expect(readFileSync(join(target, "README.md", "inside.txt"), "utf8")).toBe("x");
+    expect(readFileSync(join(target, "tests"), "utf8")).toBe("a file\n");
+    expect(result.skipped).toEqual(expect.arrayContaining(["README.md", "tests"]));
+  });
+
+  it("changes nothing on a second --force run over the app it made", () => {
+    const target = withFiles({ "package.json": JSON.stringify({ name: "mine", dependencies: { lodash: "4.17.21" } }) });
+    create({ target, templateDir: TEMPLATE, skillDir: SKILL, frameworkSpec: "0.1.0", force: true });
+    const before = Object.fromEntries(files(target).map((rel) => [rel, readFileSync(join(target, rel), "utf8")]));
+    const result = create({ target, templateDir: TEMPLATE, skillDir: SKILL, frameworkSpec: "0.2.0", force: true }) as { skipped: string[] };
+    expect(Object.fromEntries(files(target).map((rel) => [rel, readFileSync(join(target, rel), "utf8")]))).toEqual(before);
+    expect(result.skipped.length).toBeGreaterThan(Object.keys(USER_FILES).length);
+  });
+
+  it("keeps existing files when creating from the published bundle too", () => {
+    const { template, skill } = bundle(join(root, "b"));
+    const target = withFiles();
+    create({ target, templateDir: template, skillDir: skill, frameworkSpec: "0.1.0", force: true });
+    for (const [rel, content] of Object.entries(USER_FILES)) expect(readFileSync(join(target, rel), "utf8"), rel).toBe(content);
+    expect(existsSync(join(target, ".gitignore"))).toBe(true);
+    expect(existsSync(join(target, "gitignore"))).toBe(false);
+  });
+});

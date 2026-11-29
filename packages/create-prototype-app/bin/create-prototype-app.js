@@ -9,14 +9,17 @@ import { create, firstCommit, initRepo, localSetupLines, nextStep } from "../lib
 
 const USAGE = `usage: create-prototype-app <dir> [--name <app>] [--framework <spec>] [--no-install] [--no-skill] [--force]
 
-  <dir>               new folder for the app (must be empty or not exist)
+  <dir>               new folder for the app (must be empty or not exist, unless --force)
   --name <app>        app name: 1-20 lowercase letters and digits (default: from <dir>)
   --framework <spec>  dependency spec for @lago-morph/prototype-framework
                       (default: this package's version, the matching framework release)
   --no-install        do not run npm install (nor the local setup, which needs it)
   --no-skill          do not copy the Claude Code skill into .claude/skills/
-  --force             overwrite files in a non-empty <dir> (an existing .claude/settings.json
-                      and .gitignore are merged with the template's, not replaced)`;
+  --force             use a non-empty <dir>: add only the template files it lacks and keep
+                      every existing file as it is; an existing package.json (dependencies,
+                      devDependencies and scripts), .claude/settings.json and .gitignore are
+                      merged with the template's, yours winning; an existing skill copy is
+                      kept (npm run upgrade refreshes it); the files skipped are listed`;
 
 function parse(argv) {
   const opts = { install: true, skill: true, force: false, positional: [] };
@@ -76,6 +79,13 @@ const relPath = relative(process.cwd(), result.target) || ".";
 const rel = /[^\w./-]/.test(relPath) ? JSON.stringify(relPath) : relPath;
 console.log(`Created ${result.appName} in ${result.target}.`);
 if (result.skill) console.log("Added the Claude Code skill in .claude/skills/prototype-framework/.");
+// --force keeps every existing file (DEC-0818): say which were merged and which were left alone.
+if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
+if (result.skipped.length > 0) {
+  console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
+  for (const rel of result.skipped) console.log(`  ${rel}`);
+}
+if (result.skillKept) console.log("Kept your skill copy in .claude/skills/prototype-framework/; `npm run upgrade` refreshes it.");
 
 if (opts.install) {
   console.log("Running npm install ...");
@@ -110,7 +120,7 @@ if (repo.status === "initialized") {
   else console.error(commit.message);
 }
 
-if (!result.skill) {
+if (!result.skill && !result.skillKept) {
   console.log(`Claude Code: install the skill as a plugin for this project only. In a Claude Code session in the app's folder:
   /plugin marketplace add lago-morph/cloud-app
   /plugin install prototype-framework@lago-morph
