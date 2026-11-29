@@ -18,8 +18,9 @@ const ROOT = join(import.meta.dirname, "..", "..", "..");
 /**
  * A fake `docker`. Each call appends one line, its arguments joined by spaces, to $FAKE_DOCKER_LOG.
  * FAKE_DOCKER_DAEMON=down makes `version` fail as a stopped daemon does; FAKE_DOCKER_RUN_EXIT makes
- * `run` fail; FAKE_DOCKER_RUNNING (default true) is what `inspect` reports; FAKE_DOCKER_PS is what
- * `ps -q` prints (a running container's ID, or nothing).
+ * `run` fail; FAKE_DOCKER_RUNNING (default true) is what `inspect` reports, followed by FAKE_DOCKER_IMAGE
+ * when the format asks for `.Config.Image`; FAKE_DOCKER_PS is what `ps -q` prints (a container's ID, or
+ * nothing).
  */
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_DOCKER_LOG"
@@ -27,7 +28,7 @@ case "$1" in
   version) if [ "$FAKE_DOCKER_DAEMON" = down ]; then echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock" >&2; exit 1; fi; echo 29.1.3 ;;
   run) if [ -n "$FAKE_DOCKER_RUN_EXIT" ]; then echo "pull access denied" >&2; exit "$FAKE_DOCKER_RUN_EXIT"; fi; echo 0123456789abcdef ;;
   port) echo "127.0.0.1:$FAKE_DOCKER_PORT" ;;
-  inspect) echo "\${FAKE_DOCKER_RUNNING:-true}" ;;
+  inspect) case "$3" in *Config.Image*) echo "\${FAKE_DOCKER_RUNNING:-true} \${FAKE_DOCKER_IMAGE:-}" ;; *) echo "\${FAKE_DOCKER_RUNNING:-true}" ;; esac ;;
   logs) echo "fake container log line" ;;
   rm) echo "$3" ;;
   ps) [ -n "$FAKE_DOCKER_PS" ] && echo "$FAKE_DOCKER_PS" ;;
@@ -221,8 +222,42 @@ describe("npm run docker:start / docker:stop (a long-lived container for local r
     const d = await discovery();
     vi.stubEnv("FAKE_DOCKER_PORT", String(d.port));
     vi.stubEnv("FAKE_DOCKER_PS", "0123456789ab");
+    vi.stubEnv("FAKE_DOCKER_IMAGE", MOCK_OAUTH2_IMAGE);
     expect(await startLocalMockOAuth2()).toEqual({ baseUrl: `http://127.0.0.1:${d.port}`, started: false });
     expect(calls(w).filter((l) => l.startsWith("run "))).toEqual([]);
+    expect(calls(w).filter((l) => l.startsWith("rm "))).toEqual([]);
+    await d.close();
+  });
+
+  it("when mock-oauth2-local exists but is stopped, removes it and starts it again instead of failing on the name", async () => {
+    const d = await discovery();
+    vi.stubEnv("FAKE_DOCKER_PORT", String(d.port));
+    vi.stubEnv("FAKE_DOCKER_PS", "0123456789ab");
+    vi.stubEnv("FAKE_DOCKER_RUNNING", "false");
+    vi.stubEnv("FAKE_DOCKER_IMAGE", MOCK_OAUTH2_IMAGE);
+    expect(await startLocalMockOAuth2()).toEqual({ baseUrl: `http://127.0.0.1:${d.port}`, started: true, replaced: "it was stopped" });
+    const log = calls(w);
+    const rm = log.indexOf(`rm -f ${MOCK_OAUTH2_LOCAL_NAME}`);
+    const run = log.findIndex((l) => l.startsWith("run "));
+    expect(rm).toBeGreaterThan(-1);
+    expect(run).toBeGreaterThan(rm);
+    expect(log[run]).toContain(MOCK_OAUTH2_IMAGE);
+    await d.close();
+  });
+
+  it("when mock-oauth2-local runs an image other than the pin (an older digest), replaces it with the pinned image", async () => {
+    const d = await discovery();
+    vi.stubEnv("FAKE_DOCKER_PORT", String(d.port));
+    vi.stubEnv("FAKE_DOCKER_PS", "0123456789ab");
+    const older = "ghcr.io/navikt/mock-oauth2-server:6.1.3@sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    vi.stubEnv("FAKE_DOCKER_IMAGE", older);
+    expect(await startLocalMockOAuth2()).toEqual({ baseUrl: `http://127.0.0.1:${d.port}`, started: true, replaced: `it ran ${older}, not the pinned image` });
+    const log = calls(w);
+    const rm = log.indexOf(`rm -f ${MOCK_OAUTH2_LOCAL_NAME}`);
+    const run = log.findIndex((l) => l.startsWith("run "));
+    expect(rm).toBeGreaterThan(-1);
+    expect(run).toBeGreaterThan(rm);
+    expect(log[run]).toContain(MOCK_OAUTH2_IMAGE);
     await d.close();
   });
 

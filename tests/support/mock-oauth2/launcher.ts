@@ -230,14 +230,24 @@ export function removeRunContainerSync(dir: string): void {
 }
 
 /**
- * `npm run docker:start`: the long-lived container `mock-oauth2-local` for local runs, started unless it
- * is already running. Nothing removes it but `npm run docker:stop` (or `docker rm -f`).
+ * `npm run docker:start`: the long-lived container `mock-oauth2-local` for local runs, reused when it is
+ * running the pinned image. A container of that name that is stopped, or that runs another image (an
+ * older pin), is removed and started again from `MOCK_OAUTH2_IMAGE`; `replaced` says why. Nothing removes
+ * it but `npm run docker:stop` (or `docker rm -f`).
  */
-export async function startLocalMockOAuth2(): Promise<{ baseUrl: string; started: boolean }> {
+export async function startLocalMockOAuth2(): Promise<{ baseUrl: string; started: boolean; replaced?: string }> {
   await ensureDocker();
-  const ps = await docker(["ps", "-q", "--filter", `name=^${MOCK_OAUTH2_LOCAL_NAME}$`]);
-  if (ps.code === 0 && ps.stdout.trim() !== "") return { baseUrl: await urlOf(MOCK_OAUTH2_LOCAL_NAME, READY_TIMEOUT_MS), started: false };
-  return { baseUrl: await runContainer(MOCK_OAUTH2_LOCAL_NAME, "local"), started: true };
+  const ps = await docker(["ps", "-a", "-q", "--filter", `name=^${MOCK_OAUTH2_LOCAL_NAME}$`]);
+  let replaced: string | undefined;
+  if (ps.code === 0 && ps.stdout.trim() !== "") {
+    const state = await docker(["inspect", "--format", "{{.State.Running}} {{.Config.Image}}", MOCK_OAUTH2_LOCAL_NAME]);
+    const [running, image] = state.stdout.trim().split(/\s+/);
+    if (state.code === 0 && running === "true" && image === MOCK_OAUTH2_IMAGE) return { baseUrl: await urlOf(MOCK_OAUTH2_LOCAL_NAME, READY_TIMEOUT_MS), started: false };
+    replaced = running !== "true" ? "it was stopped" : `it ran ${image ?? "an unknown image"}, not the pinned image`;
+    await docker(["rm", "-f", MOCK_OAUTH2_LOCAL_NAME]);
+  }
+  const baseUrl = await runContainer(MOCK_OAUTH2_LOCAL_NAME, "local");
+  return replaced === undefined ? { baseUrl, started: true } : { baseUrl, started: true, replaced };
 }
 
 /** `npm run docker:stop`. */
