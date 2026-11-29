@@ -44,6 +44,14 @@ Change the test to select the PreToolUse entries that run `scripts/claude-commit
 
 ## Review
 
-Status: awaiting review
+Verdict: accepted
 
-(The diagnosing agent was itself a subagent and may not spawn a reviewer, TS rule 1; the orchestrator should have an independent reviewer write the verdict here.)
+Reviewer: independent root-cause reviewer subagent (did not diagnose the failure or write the fix), 2026-11-28.
+
+Reasons:
+
+- **Evidence supports every link.** `.claude/settings.json` at e1b71a12 has two PreToolUse entries on `Bash`: the commit hook (timeout 300) and the kit's `beads.sh prepush-hook` (link 1). The old test filtered on `matcher === "Bash"` and expected length 1, which matches the CI assertion "got 2" (link 2). The commit-hook entry is unchanged and still registered once (link 3).
+- **Classification `test-was-wrong` is right.** DEC-0634 requires a PreToolUse hook on `Bash` that runs `scripts/claude-commit-hook.mjs` with timeout 300 and blocks with exit 2. Its phrase "holds only the hook" describes the new file's contents at the time. It states no requirement that no other Bash hook exists. Claude Code runs every matching entry, and a second hook cannot suppress the commit hook's exit-2 block. So the old assertion encoded an incidental fact. DEC-0809 now records the rule: the commit hook is present exactly once on `Bash`, and other tools' hooks may sit beside it.
+- **The fix addresses the cause, and the test is not weakened against the decision.** The reviewer re-ran the changed test against the real file (pass) and against these mutations of `.claude/settings.json` (each fails): the commit hook copied into the beads entry; a second copy in its own entry; matcher `Edit`; entry removed; command changed so that it no longer runs the script; timeout 60. A third, unrelated Bash entry passes, as DEC-0809 intends.
+- **Alternatives ruled out:** agreed. Merging into one entry or changing the kit's matcher would edit generated kit output and hide the check's mistake instead of correcting it.
+- **Open item outside this record (pre-existing, not introduced by e1b71a12):** the timeout floor is `>= 120`. DEC-0634 asks for 300 s because the hook keeps a 280 s budget, so a timeout between 120 and 279 would pass the test and could let a slow commit through. The owner of the commit-hook tests may raise the floor to 300 (`strengthened`).
