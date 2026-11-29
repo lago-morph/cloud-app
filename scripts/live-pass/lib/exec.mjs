@@ -1,11 +1,13 @@
 // How the live-pass runner runs a command, and which environment the framework sees.
 //
-// The framework reads the variables it always has read: CLOUDFLARE_BOOTSTRAP_TOKEN (the starter
-// token), CLOUDFLARE_API_TOKEN (the everyday token) and CLOUDFLARE_ACCOUNT_ID. Each token reaches
-// only the command a step sets it for (DEC-0793): the runner keeps them in its secrets directory,
-// never in its own environment. No CLOUDFLARE_* or LIVE_PASS_* variable of the runner's own
-// environment reaches a command: in a cloud sandbox those can belong to the primary Cloudflare
-// account. A command record holds the arguments, the names of the token variables set, the exit
+// The framework reads one credential, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, from the
+// environment first and then from its secrets file: CLOUDFLARE_SECRETS_FILE, else ~/.secrets/cloudflare
+// (DEC-0795, SETUP-REQ-002). The user's token reaches only the command a step sets it for (DEC-0793,
+// DEC-0813): the runner keeps it in its secrets directory, never in its own environment. No
+// CLOUDFLARE_* or LIVE_PASS_* variable of the runner's own environment reaches a command, and every
+// command's CLOUDFLARE_SECRETS_FILE names a file of the runner's own: in a cloud sandbox the runner's
+// variables and its home directory's ~/.secrets/cloudflare can belong to the primary Cloudflare
+// account. A command record holds the arguments, the names of the credential variables set, the exit
 // code, timing and the scrubbed output; standard input (a generated secret) is never recorded.
 import { spawn } from "node:child_process";
 
@@ -13,7 +15,7 @@ import { spawn } from "node:child_process";
 const RECORDED_VARS = [
   "CLOUDFLARE_ACCOUNT_ID",
   "CLOUDFLARE_API_TOKEN",
-  "CLOUDFLARE_BOOTSTRAP_TOKEN",
+  "CLOUDFLARE_SECRETS_FILE",
   "PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS",
   "NODE_USE_ENV_PROXY",
   "npm_config_yes",
@@ -21,18 +23,24 @@ const RECORDED_VARS = [
 
 /**
  * The environment of a command: the runner's environment without any CLOUDFLARE_* or LIVE_PASS_*
- * variable, the test Cloudflare account's ID, and what the step sets for this command.
+ * variable, the test Cloudflare account's ID, the runner's own secrets file as CLOUDFLARE_SECRETS_FILE,
+ * and what the step sets for this command (a step may take the account ID away, or point the secrets
+ * file at another absolute path of its own, but never unset it).
  * @param {Record<string, string | undefined>} base the runner's own environment
- * @param {{ accountId?: string, set?: Record<string, string | undefined>, protectIds?: string[] }} options
+ * @param {{ accountId?: string, secretsFile?: string, set?: Record<string, string | undefined>, protectIds?: string[] }} options
  */
-export function childEnv(base, { accountId, set = {}, protectIds = [] }) {
+export function childEnv(base, { accountId, secretsFile, set = {}, protectIds = [] }) {
   if (typeof accountId !== "string" || accountId === "") throw new Error("childEnv needs the test Cloudflare account's ID");
+  const absolute = (f) => typeof f === "string" && f.startsWith("/");
+  if (!absolute(secretsFile)) throw new Error("childEnv needs the runner's own secrets file (an absolute path), so the framework never reads ~/.secrets/cloudflare");
+  if ("CLOUDFLARE_SECRETS_FILE" in set && !absolute(set.CLOUDFLARE_SECRETS_FILE)) throw new Error("a step may point the secrets file at another absolute path, never unset it");
   const env = {};
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined || k.startsWith("LIVE_PASS_") || k.startsWith("CLOUDFLARE_")) continue;
     env[k] = v;
   }
   env.CLOUDFLARE_ACCOUNT_ID = accountId;
+  env.CLOUDFLARE_SECRETS_FILE = secretsFile;
   if (env.HTTPS_PROXY || env.https_proxy) env.NODE_USE_ENV_PROXY = "1";
   const ids = [...(env.PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS ?? "").split(",").filter(Boolean), ...protectIds.filter(Boolean)];
   if (ids.length > 0) env.PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS = [...new Set(ids)].join(",");

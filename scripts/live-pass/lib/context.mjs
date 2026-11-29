@@ -1,17 +1,18 @@
-// The tools a step uses (`ctx`): commands, HTTP, the Cloudflare API with the owner's token and the
-// everyday token, the secrets directory, members and roles, snapshots, the server-side collection
-// and the final hand-over. Everything a tool records passes through the run's scrubber.
+// The tools a step uses (`ctx`): commands (the framework's with the user's token from the environment,
+// from the framework's secrets file, or with no credential at all), HTTP, the Cloudflare API with the
+// owner's token, the secrets directory, members and roles, snapshots, the server-side collection and the
+// final hand-over. Everything a tool records passes through the run's scrubber.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { createApi, describe, listAll, verifyToken } from "./cloudflare.mjs";
+import { describe, listAll, verifyToken } from "./cloudflare.mjs";
 import { childEnv, runCommand } from "./exec.mjs";
 import { authDbRows, copyLogBucket, d1Query, ensureObservability, matching, queryWorkersLogs } from "./server.mjs";
-import { diffSnapshots, takeSnapshot } from "./snapshot.mjs";
+import { diffSnapshots, policyView, takeSnapshot } from "./snapshot.mjs";
 import { addProdConfig } from "./steps.mjs";
 
 import { missingGroups, OWNER_GROUPS, OWNER_TOKEN_NAME } from "./groups.mjs";
 import { RewindRequest } from "./engine.mjs";
-import { SECRET } from "./secrets.mjs";
+import { SECRET, writeFrameworkFile } from "./secrets.mjs";
 
 const pad = (n) => String(n).padStart(3, "0");
 
@@ -24,8 +25,9 @@ export function contextFactory(deps) {
   const state = () => holder.state;
   const onApiCall = (c) => recorder.append("api-calls.jsonl", c);
   let lastSnapshot = null;
-  let everyday = null;
-  let everydayValue = null;
+  // The secrets file every command gets unless a step writes the framework's own: a path that never
+  // exists, so the framework never falls back to the runner's home directory's ~/.secrets/cloudflare.
+  const absentFile = join(vault.dir, "cloudflare-none");
 
   const projectDir = () => join(workdir, "project", state().appName);
   const projectReady = () => existsSync(join(projectDir(), "node_modules", "@lago-morph", "prototype-framework", "package.json"));
@@ -43,6 +45,11 @@ export function contextFactory(deps) {
       workdir,
       scrubber,
       onApiCall,
+      absentFile,
+      /** The framework's secrets file (written by `fw` with credential "file"). */
+      get frameworkFile() {
+        return join(vault.dir, "cloudflare");
+      },
       secret(name, value) {
         scrubber.add(name, value);
       },
@@ -53,29 +60,32 @@ export function contextFactory(deps) {
         return vault.values[name];
       },
 
-      /** Saves a value the runner made (mode 600) and keeps it out of every record. */
-      saveSecret(name, value) {
-        scrubber.add(name, value);
-        vault.save(name, value);
-      },
-
-      /** A command; no token reaches it unless `set` names it (DEC-0793). */
+      /** A command; no token reaches it unless `set` names it (DEC-0793), and its secrets file never exists unless `set` names the framework's. */
       async exec(argv, { cwd = projectDir(), set = {}, input, timeoutMs, label = "cmd" } = {}) {
         const protectIds = [state().facts.ownerTokenId].filter(Boolean);
-        const rec = await runCommand({ argv, cwd, env: childEnv(env, { accountId: state().accountId, set, protectIds }), input, timeoutMs, scrubber, label, echo: true });
+        if (existsSync(absentFile)) rmSync(absentFile, { force: true });
+        const rec = await runCommand({ argv, cwd, env: childEnv(env, { accountId: state().accountId, secretsFile: absentFile, set, protectIds }), input, timeoutMs, scrubber, label, echo: true });
         const file = fileName("commands", label);
         recorder.json(file, { step: step.id, ...rec });
         base.addCommand({ file, label, argv: rec.argv, exitCode: rec.exitCode, durationMs: rec.durationMs });
         return rec;
       },
 
-      /** A framework command. A part-2 step's command gets the everyday token; a step passes a starter token itself. */
-      async fw(args, options = {}) {
+      /**
+       * A framework command, with the user's token as `credential` says: "env" (the default:
+       * CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in its environment), "file" (both only in the
+       * framework's secrets file, CLOUDFLARE_SECRETS_FILE) or "none" (no token, no account ID, no file;
+       * `set` may add values of its own, such as S2's bad paste).
+       */
+      async fw(args, { credential = "env", ...options } = {}) {
         if (!projectReady()) await ctx.ensureProject({ force: false });
-        if (step.session === 2) await ctx.ensureEveryday();
-        const value = step.session === 2 ? ctx.secretValue(SECRET.everyday) : undefined;
-        if (step.session === 2 && !value && step.id !== "R1") throw new RewindRequest(["R1"], "the everyday token's value was lost with a container and could not be rolled again through the API: R1 asks for it");
-        const set = { ...(value ? { CLOUDFLARE_API_TOKEN: value } : {}), ...(options.set ?? {}) };
+        let cred = { CLOUDFLARE_ACCOUNT_ID: undefined };
+        if (credential !== "none") {
+          const value = ctx.secretValue(SECRET.user);
+          if (!value) throw new RewindRequest([step.session === 2 ? "R1" : "TOK"], `the user's token is not in this container's secrets directory (${vault.dir}/${SECRET.user}): a lost container took it, so the runner asks for a new one from the same link`);
+          cred = credential === "file" ? { CLOUDFLARE_ACCOUNT_ID: undefined, CLOUDFLARE_SECRETS_FILE: writeFrameworkFile(vault.dir, { token: value, accountId: state().accountId }) } : { CLOUDFLARE_API_TOKEN: value };
+        }
+        const set = { ...cred, ...(options.set ?? {}) };
         return ctx.exec([join(projectDir(), "node_modules", ".bin", "prototype-framework"), ...args], { timeoutMs: 25 * 60_000, ...options, set });
       },
 
@@ -135,35 +145,6 @@ export function contextFactory(deps) {
         return verifyToken(fetch, token, state().accountId, onApiCall);
       },
 
-      everydayApi() {
-        const value = ctx.secretValue(SECRET.everyday) ?? "";
-        if (everyday === null || value !== everydayValue) {
-          everyday = createApi({ token: value, accountId: state().accountId, onCall: onApiCall, label: "everyday" });
-          everydayValue = value;
-        }
-        return everyday;
-      },
-
-      /** Rolls a token's value (PUT …/tokens/<id>/value): { ok, value } or { ok: false, error }. The value is never recorded. */
-      async rollToken(id) {
-        const r = await api.call("PUT", api.account(`/tokens/${id}/value`), { json: {} });
-        const value = typeof r.body?.result === "string" ? r.body.result : undefined;
-        return r.ok && value ? { ok: true, value } : { ok: false, status: r.status, error: describe(r) };
-      },
-
-      /**
-       * The everyday token's value, rolled again (and saved) when the secrets directory lacks it: a new
-       * container starts with only what the agent saved from the owner's first message.
-       */
-      async ensureEveryday() {
-        const id = state().facts.everydayTokenId;
-        if (ctx.secretValue(SECRET.everyday) || !id) return { rolled: false };
-        const r = await ctx.rollToken(id);
-        if (r.ok) ctx.saveSecret(SECRET.everyday, r.value);
-        base.note(r.ok ? "the everyday token's value was not in the secrets directory (a new container): the runner rolled it again" : `the everyday token's value is missing and rolling it failed: ${r.error}`);
-        return { rolled: r.ok, error: r.error };
-      },
-
       /** Every role of the test Cloudflare account (the list has several pages: "Administrator" is not on the first). */
       async roles() {
         const l = await listAll(api, api.account("/roles"));
@@ -186,6 +167,15 @@ export function contextFactory(deps) {
       async wait(ms, why) {
         print(`(waiting ${Math.round(ms / 1000)} s: ${why}; nothing to do)`);
         await new Promise((r) => setTimeout(r, ms));
+      },
+
+      /** A token as the owner's token reads it (GET …/tokens/<id>): name, status, change and expiry times, policies (as the snapshots show them). */
+      async tokenDetails(id) {
+        if (!id) return { ok: false, error: "no token ID" };
+        const r = await api.call("GET", api.account(`/tokens/${id}`));
+        if (!r.ok) return { ok: false, error: describe(r) };
+        const t = r.body.result;
+        return { ok: true, name: t.name, status: t.status, modified_on: t.modified_on, expires_on: t.expires_on ?? null, policies: (t.policies ?? []).map(policyView) };
       },
 
       async tokenGroups(id) {
