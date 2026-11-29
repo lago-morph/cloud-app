@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Changed
 
 - The instructions that say `@latest` now say to use `@next` instead when you are evaluating a development release (release candidate), and the skill knows how to create and upgrade on `next` (DEC-0806).
+- `npm run upgrade` with no version leaves an app on a release candidate that is newer than both npm's `latest` and `next` (for example an unpublished local build) where it is, changes nothing and says it is already ahead of the published versions; `npm run upgrade -- --next` or a named version still moves it (DEC-0808).
 - The plugin instructions recommend installing it at project (or local) scope, not for every project, and say that apps made with `npm create` already carry the skill and need no plugin (DEC-0807).
 
 ## [0.2.0-rc02] - 2026-11-27

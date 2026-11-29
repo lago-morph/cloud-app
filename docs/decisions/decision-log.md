@@ -7607,3 +7607,12 @@ Origin: owner (2026-11-28: "the owner doesn't want the plugin installed for ever
 - **Tests:** the starter's `--no-skill` unit test also expects the project-scope choice and the `--scope project` command (`strengthened`).
 - **To reverse:** restore the previous two-line plugin instructions.
 Item: v0.2.0, development releases on `next`.
+
+### DEC-0808 — Plain `upgrade` leaves a release-candidate app that is ahead of both `latest` and `next` where it is
+Origin: owner (2026-11-28: plain `npm run upgrade` on an app whose candidate is newer than both npm's `latest` and `next`, for example an unpublished local build, "must stay put") · Status: accepted · Builds on: DEC-0806 · Affects: `packages/framework/src/cli/commands/upgrade.ts` and `upgrade.unit.test.ts`; `docs/components/cli.md` (command table)
+
+- **Choice:** with no version and no `--next`, an app whose framework pin is an exact pre-release newer than the newer of `latest` and `next` changes nothing: no pins, no `npm install`, no skill refresh, no `verify`. `upgrade` prints that the app's version is already ahead of the published versions, naming `latest` and `next`, and exits 0. It prints no "moving to it as asked" note, because nothing was asked. Before this, DEC-0806's "move to the newer" moved such an app down onto the published candidate or final.
+- **Unchanged:** `upgrade -- --next` and an explicit version still move the app as asked, even down, with the "older than the app's …; moving to it as asked" note. An app on a final version still follows `latest` only. `version-check` still says nothing in this case (DEC-0806's unit test "a candidate app newer than both tags").
+- **Tests:** a unit test for the new case (red first: `upgrade` installed and verified, then green), and a unit test that `--next` and an explicit version still move such an app down with the note. No once-green test changed.
+- **To reverse:** remove the early return in `upgrade.ts`'s pre-release branch and the two unit tests.
+Item: v0.2.0, development releases on `next`.
