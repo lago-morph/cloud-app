@@ -17,8 +17,9 @@ export const ACCOUNT = "0123456789abcdef0123456789abcdef";
 export const PRIMARY_ACCOUNT = "fedcba9876543210fedcba9876543210";
 export const PRIMARY_TOKEN = "primary-account-token-value-0123456789abcd";
 export const OWNER_GROUPS = ["Account API Tokens Write", "Account Settings Write", "D1 Write", "OAuth Client Write", "Secrets Store Write", "Workers Observability Write", "Workers R2 Storage Write", "Workers Scripts Write"];
-export const BOOT_GROUPS = ["Workers Scripts Write", "OAuth Client Write", "Secrets Store Write", "Account API Tokens Write"];
-export const EVERYDAY_GROUPS = ["Workers Scripts Write", "Workers R2 Storage Write", "D1 Write", "Secrets Store Read"];
+/** The user's token's groups: the framework's TOKEN list (DEC-0797). */
+export const USER_GROUPS = ["Workers Scripts Write", "Workers R2 Storage Write", "D1 Write", "Secrets Store Write", "OAuth Client Write", "Account API Tokens Write"];
+export const USER_TOKEN_NAME = "prototype-framework-cli";
 export const TESTER = "tester@example.com";
 
 export async function harness() {
@@ -36,6 +37,10 @@ export async function harness() {
   w0.members = [{ id: "m1", status: "accepted", user: { id: "u-owner", email: "owner@example.com" }, roles: [{ id: "r1", name: "Super Administrator - All Privileges" }] }];
   const tokens = { owner: fw.addToken(w0, { name: "live-pass-owner", groups: OWNER_GROUPS, expiresInS: 7 * 86_400 }) };
   writeFileSync(worldFile, JSON.stringify(w0));
+  // The sandbox's home directory holds the primary Cloudflare account's ~/.secrets/cloudflare: no command may read it.
+  const home = join(dir, "home");
+  mkdirSync(join(home, ".secrets"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(home, ".secrets", "cloudflare"), `CLOUDFLARE_API_TOKEN=${PRIMARY_TOKEN}\nCLOUDFLARE_ACCOUNT_ID=${PRIMARY_ACCOUNT}\n`, { mode: 0o600 });
 
   /** A new container: an empty work directory with the app the release candidate creates (stand-in CLI), and an empty secrets directory. */
   const container = () => {
@@ -45,7 +50,7 @@ export async function harness() {
     mkdirSync(join(project, "node_modules", "@lago-morph", "prototype-framework"), { recursive: true });
     mkdirSync(join(project, "node_modules", ".bin"), { recursive: true });
     mkdirSync(join(project, "config", "cloudflare"), { recursive: true });
-    writeFileSync(join(project, "node_modules", "@lago-morph", "prototype-framework", "package.json"), JSON.stringify({ version: "0.2.0-rc01" }));
+    writeFileSync(join(project, "node_modules", "@lago-morph", "prototype-framework", "package.json"), JSON.stringify({ version: "0.2.0-rc03" }));
     writeFileSync(join(project, "config", "cloudflare", "test.json"), '{ "values": {}, "framework": {} }\n');
     const bin = join(project, "node_modules", ".bin", "prototype-framework");
     writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${FAKE_FW}" "$@"\n`);
@@ -68,7 +73,7 @@ export async function harness() {
   };
 
   // The sandbox's own environment holds the primary Cloudflare account's token and ID.
-  const env = (c) => ({ PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "/tmp", FAKE_CF_WORLD: worldFile, FAKE_PRIMARY_TOKEN: PRIMARY_TOKEN, LIVE_PASS_WORKDIR: c.workdir, LIVE_PASS_SECRETS_DIR: c.secrets, NODE_OPTIONS: `--import ${pathToFileURL(WORLD_MODULE).href}`, CLOUDFLARE_ACCOUNT_ID: PRIMARY_ACCOUNT, CLOUDFLARE_API_TOKEN: PRIMARY_TOKEN });
+  const env = (c) => ({ PATH: process.env.PATH ?? "", HOME: home, FAKE_CF_WORLD: worldFile, FAKE_PRIMARY_TOKEN: PRIMARY_TOKEN, LIVE_PASS_WORKDIR: c.workdir, LIVE_PASS_SECRETS_DIR: c.secrets, NODE_OPTIONS: `--import ${pathToFileURL(WORLD_MODULE).href}`, CLOUDFLARE_ACCOUNT_ID: PRIMARY_ACCOUNT, CLOUDFLARE_API_TOKEN: PRIMARY_TOKEN });
 
   const runOnce = (c, ...args) => {
     const r = spawnSync(process.execPath, [RUNNER, ...args], { env: env(c), encoding: "utf8", timeout: 240_000 });
@@ -98,7 +103,7 @@ export async function harness() {
     if (r.status !== 10 || !r.out.includes(`OWNER STEP ${step} `)) throw new Error(`expected the owner prompt of ${step}, got exit ${String(r.status)}:\n${transcript.join("\n")}`);
     return r;
   };
-  /** A dashboard-made token (the owner's starter tokens: the API cannot make them). */
+  /** A dashboard-made token (the user's token: the API cannot make one that holds Account API Tokens Write). */
   const dashboardToken = (name, groups, expiresInS) => {
     let v = "";
     change((w) => {
@@ -122,27 +127,9 @@ export async function harness() {
         fw.addEvent(w, "prototype-admin", "GET /callback", 403);
       });
     },
-    accountSetup() {
-      change((w) => {
-        const db = "db-auth-0001";
-        w.d1.push({ uuid: db, name: "prototype-auth" });
-        w.d1Rows[db] = { users: [], registry: [], codes: [], sign_ins: [] };
-        w.workers["prototype-auth"] = { created_on: "x", modified_on: "x", compatibility_flags: ["nodejs_compat"], observability: null, secrets: [], bindings: [{ type: "d1", name: "DB", id: db }, { type: "secrets_store_secret", name: "AUTH_APP_CLIENT_ID" }, { type: "secrets_store_secret", name: "AUTH_APP_CLIENT_SECRET" }, { type: "plain_text", name: "AUTH_APP_ACCOUNT_ID" }, { type: "plain_text", name: "AUTH_APP_ORIGIN" }] };
-        for (const b of ["prototype-logs", "sst-state", "prototype-backups"]) w.buckets[b] = { objects: {}, lifecycle: b === "prototype-backups" ? { rules: [{ id: "expire" }] } : null };
-        w.buckets["sst-state"].objects["framework/account.json"] = { body: JSON.stringify({ setupVersion: 2, frameworkVersion: "0.2.0-rc01" }) };
-        w.buckets["prototype-logs"].objects["livepass/prodcheck/2026/11/03/000000.000-error-r1.json"] = { body: JSON.stringify({ severity: "error", requestId: "r1" }) };
-        fw.addToken(w, { name: "prototype-r2-signing", groups: ["Workers R2 Storage Write"] });
-        const signingId = w.tokens.at(-1).id;
-        w.stores[0].secrets.push({ id: "s5", name: "PROTOTYPE_R2_ACCESS_KEY_ID", comment: signingId }, { id: "s6", name: "PROTOTYPE_R2_SECRET_ACCESS_KEY", comment: signingId });
-      });
-    },
-    /** Page 2 makes the everyday token and shows its value once; returns that value (which the owner never copies). */
-    everydayToken() {
-      let v = "";
-      change((w) => {
-        v = fw.addToken(w, { name: "prototype-framework", groups: EVERYDAY_GROUPS });
-      });
-      return v;
+    /** The test account login makes the user's token from the link setup printed; returns its value. */
+    makeUserToken() {
+      return dashboardToken(USER_TOKEN_NAME, USER_GROUPS, 7 * 86_400);
     },
     ownerSignInAndUpload() {
       change((w) => {
@@ -161,5 +148,5 @@ export async function harness() {
     },
   };
 
-  return { fw, dir, worldFile, tokens, container, paste, firstMessage, env, run, runOnce, world, change, records, prompt, dashboardToken, owner, transcript, printed, invocations: () => invocations };
+  return { fw, dir, home, worldFile, tokens, container, paste, firstMessage, env, run, runOnce, world, change, records, prompt, dashboardToken, owner, transcript, printed, invocations: () => invocations };
 }

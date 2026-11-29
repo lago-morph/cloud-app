@@ -1,5 +1,5 @@
 // Unit tests for the live-pass runner's durable state and checkpoint (scripts/live-pass/lib/checkpoint.mjs).
-// Written from the brief: part 1 (starter tokens, setup) and part 2 (the everyday token), called
+// Written from the brief: part 1 (the setup) and part 2 (stages, sign-ins, removal), called
 // sessions 1 and 2 in the state and run in one Claude session since DEC-0793, are separated by a
 // checkpoint stored in the test Cloudflare account that survives the container being reclaimed, holds
 // everything part 2 needs, and is resumed with one command.

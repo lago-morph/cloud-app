@@ -1,12 +1,13 @@
 // Unit tests for the owner token's permission groups (scripts/live-pass/lib/groups.mjs). Written
 // from the brief and DEC-0793: the owner makes one token, live-pass-owner, in the test Cloudflare
 // account's dashboard from a pre-filled link; it must let the runner do everything that needs no human
-// login (snapshots, logs, R2, cleanup, its probe tokens, rolling the everyday token, inviting the
-// tester and changing the tester's role). The dashboard shows "Edit" where the API says "Write"; a
+// login (snapshots, logs, R2, cleanup, inviting the tester and changing the tester's role). The user's
+// token, the one the framework uses, holds exactly the framework's TOKEN list (DEC-0797, DEC-0813). The dashboard shows "Edit" where the API says "Write"; a
 // group the runner cannot do without stops it, and Workers Observability (server logs only) is
 // recorded as missing without stopping it.
 import { describe, expect, it } from "vitest";
-import { groupKey, missingGroups, OPTIONAL_OWNER_GROUPS, OWNER_GROUP_IDS, OWNER_GROUPS, ownerTokenLink } from "./lib/groups.mjs";
+import { deepLink, TOKEN, TOKEN_NAMES } from "../../packages/framework/src/provision/cloudflare/permissions.js";
+import { groupKey, linkGroups, missingGroups, OPTIONAL_OWNER_GROUPS, OWNER_GROUP_IDS, OWNER_GROUPS, ownerTokenLink, USER_TOKEN_GROUPS, USER_TOKEN_NAME } from "./lib/groups.mjs";
 
 describe("groupKey", () => {
   it("matches API and dashboard names, case-insensitively", () => {
@@ -63,5 +64,23 @@ describe("ownerTokenLink", () => {
     const keys = JSON.parse(url.searchParams.get("permissionGroupKeys") ?? "[]");
     expect(keys.map((k: { key: string }) => k.key).sort()).toEqual(OWNER_GROUPS.map((g) => OWNER_GROUP_IDS[g]).sort());
     for (const k of keys) expect(k.type).toBe("edit");
+  });
+});
+
+describe("the user's token", () => {
+  it("has the name and exactly the groups of the framework's TOKEN list, so the runner checks what the framework asks for", () => {
+    expect(USER_TOKEN_NAME).toBe(TOKEN_NAMES.token);
+    expect([...USER_TOKEN_GROUPS].sort()).toEqual(TOKEN.map((g) => g.name).sort());
+  });
+
+  it("is what the framework's own token link pre-fills, read back by linkGroups", () => {
+    expect(linkGroups(deepLink("token"))).toEqual([...USER_TOKEN_GROUPS].sort());
+    expect(new URL(deepLink("token")).searchParams.get("name")).toBe(USER_TOKEN_NAME);
+  });
+
+  it("linkGroups gives null for a link without readable group keys, and keeps an unknown ID as it is", () => {
+    expect(linkGroups("not a url")).toBeNull();
+    expect(linkGroups("https://dash.cloudflare.com/?permissionGroupKeys=%7B")).toBeNull();
+    expect(linkGroups(`https://dash.cloudflare.com/?permissionGroupKeys=${encodeURIComponent(JSON.stringify([{ key: "abc", type: "edit" }]))}`)).toEqual(["abc"]);
   });
 });

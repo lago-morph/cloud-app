@@ -212,6 +212,7 @@ Expected errors and edge cases:
 - a token missing a permission gets that permission named as the dashboard shows it, with the link; nothing is written and the token is kept;
 - the environment wins over the secrets file; a secrets file others can read is warned about and the run still completes;
 - a setup interrupted while deploying the admin app completes when run again, making nothing twice (one of each client, database and signing token);
+- a second run started while the first is writing the account setup says another setup is running and what to do, writes nothing, and exits 1; the first completes with one of each client (DEC-0811);
 - across every run the user's token is never updated, rolled or deleted, and its policies are unchanged;
 - an anonymous visitor, a member with no administrator role and someone outside the account are refused by the admin app.
 

@@ -18,12 +18,14 @@ import { ACCOUNT } from "../../provision/cloudflare/fake-cloud.test-support.js";
 import { CLIENT_NAMES } from "../../provision/cloudflare/oauth-clients.js";
 import { ACCOUNT_SETUP_VERSION, deepLink, TOKEN, type TokenPolicy } from "../../provision/cloudflare/permissions.js";
 import { readSetupRecord, SETUP_STEPS } from "../../provision/cloudflare/setup-record.js";
+import { acquireSetupLock, LOCK_DATABASE, readSetupLock } from "../../provision/cloudflare/setup-lock.js";
 import { applySetupSteps } from "../../provision/cloudflare/setup-steps.js";
 import { dashboardPolicies, groupNamed, OTHER_ACCOUNT, SetupWorld } from "../../provision/cloudflare/setup-world.test-support.js";
 import { runLocalSetup } from "../../provision/core/local-setup.js";
 import { readDevVars } from "../../secrets/dev-vars.js";
 import { captureIo } from "../io.test-support.js";
-import { cloudflareSetupCommand, type CloudflareSetupCommandDeps } from "./cloudflare-setup.js";
+import { EventEmitter } from "node:events";
+import { cloudflareSetupCommand, processInterrupts, type CloudflareSetupCommandDeps } from "./cloudflare-setup.js";
 
 const TOKEN_VALUE = "MARKER-user-token-value-00000000000001";
 const OTHER_VALUE = "MARKER-other-token-value-0000000000003";
@@ -118,6 +120,8 @@ interface RunOptions {
   reach?: (url: string) => Promise<void>;
   localSetup?: CloudflareSetupCommandDeps["localSetup"];
   apiFor?: CloudflareSetupCommandDeps["apiFor"];
+  /** Further dependencies (the interrupt hook, the lock's holder name). */
+  extra?: Partial<CloudflareSetupCommandDeps>;
 }
 
 async function run(world: SetupWorld, dir: string, options: RunOptions = {}): Promise<{ status: number; io: Io; reached: string[] }> {
@@ -135,6 +139,7 @@ async function run(world: SetupWorld, dir: string, options: RunOptions = {}): Pr
     authAppSource: () => AUTH_SOURCE,
     now: () => NOW,
     ...(options.protectedTokenIds === undefined ? {} : { protectedTokenIds: options.protectedTokenIds }),
+    ...options.extra,
   })(options.args ?? [], io);
   return { status, io, reached };
 }
@@ -268,7 +273,8 @@ describe("cloudflare-setup: a fresh account, set up in one run with the one toke
     expect([...cloud.oauthClients.values()].map((c) => c.name).sort()).toEqual([CLIENT_NAMES.admin, CLIENT_NAMES.signin].sort());
     expect(cloud.workers.has("prototype-admin")).toBe(true);
     expect(cloud.workers.has("prototype-auth")).toBe(true);
-    expect(cloud.d1Databases.map((d) => d.name)).toEqual(["prototype-auth"]);
+    // The auth app's database, and the setup lock's (DEC-0811).
+    expect(cloud.d1Databases.map((d) => d.name).sort()).toEqual(["prototype-auth", "prototype-setup-lock"]);
     const record = await readSetupRecord(cloud.api, ACCOUNT);
     expect(record?.setupVersion).toBe(ACCOUNT_SETUP_VERSION);
     // The user's token: never updated, rolled or deleted; still valid with the same policies.
@@ -328,6 +334,208 @@ describe("cloudflare-setup: a fresh account, set up in one run with the one toke
     await applySetupSteps(api, ACCOUNT, { steps: SETUP_STEPS, setupVersion: ACCOUNT_SETUP_VERSION, frameworkVersion: "0.0.0-test", now: () => NOW, newSubdomain: () => SUB });
     expect(world.cloud().tokens.has("old-sign-id")).toBe(false);
     expect(world.cloud().tokens.has("unrelated-id")).toBe(true);
+  });
+});
+
+describe("cloudflare-setup: one run at a time writes the account setup (DEC-0811)", () => {
+  type Api = ReturnType<SetupWorld["apiFor"]>;
+  /** A run's API that records the run's own requests and stops before the first one `pauseAt` matches until `resume()`. */
+  function paused(world: SetupWorld, pauseAt: (method: string, path: string) => boolean) {
+    const sent: string[] = [];
+    let resume = () => {};
+    const gate = new Promise<void>((r) => (resume = r));
+    let reached = () => {};
+    const atPause = new Promise<void>((r) => (reached = r));
+    let waited = false;
+    const apiFor = (value: string): Api => {
+      const api = world.apiFor(value);
+      return async (method, path, body) => {
+        if (!waited && pauseAt(method, path)) {
+          waited = true;
+          reached();
+          await gate;
+        }
+        sent.push(`${method} ${path}`);
+        return api(method, path, body);
+      };
+    };
+    return { apiFor, sent, atPause, resume: () => resume() };
+  }
+  const recording = (world: SetupWorld) => {
+    const sent: string[] = [];
+    const apiFor = (value: string): Api => {
+      const api = world.apiFor(value);
+      return async (method, path, body) => {
+        sent.push(`${method} ${path}`);
+        return api(method, path, body);
+      };
+    };
+    return { apiFor, sent };
+  };
+  const writesIn = (sent: readonly string[]) => sent.filter((r) => !r.startsWith("GET "));
+  const isLockRequest = (r: string) => /\/d1\/database(\/[^/]+\/query)?$/.test(r.split(" ")[1]!.split("?")[0]!);
+  const atOAuthList = (method: string, path: string) => method === "GET" && path.includes("/oauth_clients");
+  const lockNow = (world: SetupWorld) => readSetupLock(world.cloud().api, ACCOUNT);
+  const expireLock = (world: SetupWorld) => {
+    const cloud = world.cloud();
+    cloud.d1Sql.get(cloud.d1Databases.find((d) => d.name === LOCK_DATABASE)!.uuid)!.exec("UPDATE setup_lock SET expires_at = unixepoch() - 1, acquired_at = unixepoch() - 700");
+  };
+
+  it("two runs on a fresh account at the same time: the second stops with exit 1 and 'another setup is running', writing nothing but its lock attempt; the first completes with one pair of clients; the lock is freed", async () => {
+    const world = freshWorld();
+    world.addToken("token", TOKEN_VALUE, TOKEN_ID);
+    const h = home(credential());
+    const a = paused(world, atOAuthList);
+    const first = run(world, project(), { home: h, apiFor: a.apiFor, extra: { lockHolder: "machine-a" } });
+    await a.atPause;
+    const b = recording(world);
+    const second = await run(world, project(), { home: h, apiFor: b.apiFor, extra: { lockHolder: "machine-b" } });
+    expect(second.status).toBe(1);
+    expect(second.io.out).toContain("Another cloudflare-setup run is setting up this Cloudflare account (on machine-a, started less than a minute ago), so this run changed nothing.");
+    expect(second.io.out).toContain("Wait for it to finish, then run npm run cloudflare-setup again.");
+    expect(second.io.out).toContain("its lock frees itself within 10 minutes");
+    expect(second.io.out).not.toContain("Cloudflare setup is complete.");
+    expect(writesIn(b.sent).filter((r) => !isLockRequest(r))).toEqual([]);
+    expect(b.sent.some((r) => r.includes("/oauth_clients"))).toBe(false);
+    a.resume();
+    const done = await first;
+    expect(done.io.err).toBe("");
+    expect(done.status).toBe(0);
+    const cloud = world.cloud();
+    expect([...cloud.oauthClients.values()].map((c) => c.name).sort()).toEqual([CLIENT_NAMES.admin, CLIENT_NAMES.signin].sort());
+    const store = [...cloud.secretStores.values()];
+    expect(store).toHaveLength(1);
+    for (const c of cloud.oauthClients.values()) expect([...store[0]!.secrets.values()].some((s) => s.value === c.id)).toBe(true);
+    expect(cloud.d1Databases.map((d) => d.name).sort()).toEqual([LOCK_DATABASE, "prototype-auth"].sort());
+    expect(await lockNow(world)).toBeUndefined();
+  });
+
+  it("a run that waited until the other finished finds the account current after taking the lock: nothing more is written", async () => {
+    const world = freshWorld();
+    world.addToken("token", TOKEN_VALUE, TOKEN_ID);
+    const h = home(credential());
+    // Run b reads the setup as not current, then run a does the whole setup before b takes the lock.
+    let aDone: Promise<unknown> | undefined;
+    const b = recording(world);
+    const apiFor = (value: string): Api => {
+      const api = b.apiFor(value);
+      return async (method, path, body) => {
+        if (aDone === undefined && method === "GET" && path.includes("/d1/database?")) {
+          aDone = run(world, project(), { home: h });
+          await aDone;
+          b.sent.length = 0;
+        }
+        return api(method, path, body);
+      };
+    };
+    const second = await run(world, project(), { home: h, apiFor });
+    expect(second.status).toBe(0);
+    expect(second.io.out).toContain("Everything is already set up and current: nothing to do.");
+    expect(writesIn(b.sent).filter((r) => !isLockRequest(r))).toEqual([]);
+    expect([...world.cloud().oauthClients.values()]).toHaveLength(2);
+    expect(await lockNow(world)).toBeUndefined();
+  });
+
+  it("a step that fails: exit 1 with its cause, and the lock is freed", async () => {
+    const world = freshWorld();
+    world.addToken("token", TOKEN_VALUE, TOKEN_ID);
+    const apiFor = (value: string): Api => {
+      const api = world.apiFor(value);
+      return async (method, path, body) =>
+        method === "PUT" && path.endsWith("/workers/scripts/prototype-auth") ? { status: 500, body: { success: false, errors: [{ code: 10000, message: "injected" }], result: null } } : api(method, path, body);
+    };
+    const { status, io } = await run(world, project(), { home: home(credential()), apiFor });
+    expect(status).toBe(1);
+    expect(io.err).toContain("uploading the auth app (Worker prototype-auth) failed");
+    expect(world.cloud().d1Databases.some((d) => d.name === LOCK_DATABASE)).toBe(true);
+    expect(await lockNow(world)).toBeUndefined();
+  });
+
+  it("Ctrl-C during the write phase: the interrupt handler frees the lock; the hook is removed when the run ends", async () => {
+    const world = freshWorld();
+    world.addToken("token", TOKEN_VALUE, TOKEN_ID);
+    let handler: (() => Promise<void>) | undefined;
+    let removed = 0;
+    const onInterrupt = (h: () => Promise<void>) => {
+      handler = h;
+      return () => void removed++;
+    };
+    const a = paused(world, atOAuthList);
+    const first = run(world, project(), { home: home(credential()), apiFor: a.apiFor, extra: { onInterrupt } });
+    await a.atPause;
+    expect(handler).toBeDefined();
+    expect((await lockNow(world))?.holder).toBeDefined();
+    await handler!();
+    expect(await lockNow(world)).toBeUndefined();
+    a.resume();
+    await first;
+    expect(removed).toBe(1);
+  });
+
+  it("the CLI's hook (processInterrupts): SIGINT or SIGTERM frees the lock, then exits 130 or 143; removed, a signal does nothing; a release that hangs is cut off", async () => {
+    const proc = Object.assign(new EventEmitter(), { exitCodes: [] as number[], exit(code: number) { this.exitCodes.push(code); } });
+    let released = 0;
+    const off = processInterrupts(proc, 50)(async () => void released++);
+    proc.emit("SIGINT", "SIGINT");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(released).toBe(1);
+    expect(proc.exitCodes).toEqual([130]);
+    off();
+    expect(proc.listenerCount("SIGINT") + proc.listenerCount("SIGTERM")).toBe(0);
+    processInterrupts(proc, 50)(async () => void released++);
+    proc.emit("SIGTERM", "SIGTERM");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(proc.exitCodes).toEqual([130, 143]);
+    const hanging = Object.assign(new EventEmitter(), { exitCodes: [] as number[], exit(code: number) { this.exitCodes.push(code); } });
+    processInterrupts(hanging, 30)(() => new Promise<void>(() => {}));
+    hanging.emit("SIGINT", "SIGINT");
+    await new Promise((r) => setTimeout(r, 80));
+    expect(hanging.exitCodes).toEqual([130]);
+  });
+
+  it("no interrupt hook before the lock is taken: a current account takes no lock and registers nothing", async () => {
+    const world = await setUpWorld();
+    let registered = 0;
+    const { status } = await run(world, project(), { home: home(credential()), extra: { onInterrupt: () => (registered++, () => {}) } });
+    expect(status).toBe(0);
+    expect(registered).toBe(0);
+    expect(world.cloud().d1Databases.some((d) => d.name === LOCK_DATABASE)).toBe(false);
+  });
+
+  it("a crashed run's lock: a run before its expiry stops and says when it frees itself; a run after it takes it over and completes", async () => {
+    const world = freshWorld();
+    world.addToken("token", TOKEN_VALUE, TOKEN_ID);
+    const h = home(credential());
+    const crashed = await acquireSetupLock(world.cloud().api, ACCOUNT, { owner: "crashed-run", holder: "old-laptop" });
+    expect("lock" in crashed).toBe(true);
+    const blocked = await run(world, project(), { home: h });
+    expect(blocked.status).toBe(1);
+    expect(blocked.io.out).toContain("(on old-laptop, started less than a minute ago)");
+    expect(blocked.io.out).toContain("its lock frees itself within 10 minutes");
+    expect(world.cloud().oauthClients.size).toBe(0);
+    expireLock(world);
+    const after = await run(world, project(), { home: h });
+    expect(after.io.err).toBe("");
+    expect(after.status).toBe(0);
+    expect(after.io.out).toContain("Cloudflare setup is complete.");
+    expect(await lockNow(world)).toBeUndefined();
+  });
+
+  it("a run whose lock expired and was taken over stops at its next step with exit 1, and leaves the other run's lock", async () => {
+    const world = freshWorld();
+    world.addToken("token", TOKEN_VALUE, TOKEN_ID);
+    const a = paused(world, atOAuthList);
+    const first = run(world, project(), { home: home(credential()), apiFor: a.apiFor });
+    await a.atPause;
+    expireLock(world);
+    const other = await acquireSetupLock(world.cloud().api, ACCOUNT, { owner: "run-c", holder: "machine-c" });
+    expect("lock" in other).toBe(true);
+    a.resume();
+    const done = await first;
+    expect(done.status).toBe(1);
+    expect(done.io.err).toContain("this run's setup lock expired and another cloudflare-setup run took it over");
+    expect(world.cloud().workers.has("prototype-admin")).toBe(false);
+    expect((await lockNow(world))?.owner).toBe("run-c");
   });
 });
 

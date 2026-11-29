@@ -15,7 +15,8 @@ const USAGE = `usage: create-prototype-app <dir> [--name <app>] [--framework <sp
                       (default: this package's version, the matching framework release)
   --no-install        do not run npm install (nor the local setup, which needs it)
   --no-skill          do not copy the Claude Code skill into .claude/skills/
-  --force             overwrite files in a non-empty <dir>`;
+  --force             overwrite files in a non-empty <dir> (an existing .claude/settings.json
+                      and .gitignore are merged with the template's, not replaced)`;
 
 function parse(argv) {
   const opts = { install: true, skill: true, force: false, positional: [] };

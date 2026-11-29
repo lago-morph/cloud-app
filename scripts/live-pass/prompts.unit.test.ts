@@ -1,24 +1,25 @@
 // Unit tests for the owner prompts of every step (scripts/live-pass/lib/steps.mjs). Written from the
-// owner's rules (DEC-0793): every human prompt names the login whose browser profile it is for, and a
-// prompt that makes a token gives one dashboard link for the test Cloudflare account that pre-fills the
-// token's name and every permission group it needs, so nobody reads a permission list and clicks it
-// together by hand; what the link cannot fill in (the end date) is said in one line.
+// owner's rules (DEC-0793) and the one-token setup (DEC-0795, DEC-0813): every human prompt names the
+// login whose browser profile it is for; the one token the owner makes during the pass, the user's
+// token, is made from the very link cloudflare-setup printed (S1), which pre-fills its name and every
+// permission, so nobody reads a permission list and clicks it together by hand; what the link cannot
+// fill in (the end date) is said in one line. No prompt asks for a starter, bootstrap or everyday token.
 import { describe, expect, it } from "vitest";
+import { deepLink } from "../../packages/framework/src/provision/cloudflare/permissions.js";
 import { formatPrompt } from "./lib/engine.mjs";
-import { OWNER_GROUP_IDS } from "./lib/groups.mjs";
 import { STEPS } from "./lib/steps.mjs";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
-const STARTER_GROUPS = ["Account API Tokens Write", "OAuth Client Write", "Secrets Store Write", "Workers Scripts Write"];
+const LINK = deepLink("token");
 
 const ctx = {
   state: { accountId: ACCOUNT, appName: "livepass" },
-  facts: { adminUrl: "https://prototype-admin.sub.workers.dev", appUrl: "https://livepass-prodcheck.sub.workers.dev", testerEmail: "p@example.com", owner: { email: "t@example.com" }, tester: { email: "p@example.com", roles: ["HTTP Applications Read"] }, roleChangedAt: new Date().toISOString(), everydayTokenId: "e1" },
+  facts: { adminUrl: "https://prototype-admin.sub.workers.dev", appUrl: "https://livepass-prodcheck.sub.workers.dev", testerEmail: "p@example.com", owner: { email: "t@example.com" }, tester: { email: "p@example.com", roles: ["HTTP Applications Read"] }, roleChangedAt: new Date().toISOString(), tokenLink: LINK, userToken: { id: "u1" } },
   vault: { dir: "/s" },
 };
 type Part = { prompt: (c: typeof ctx) => unknown; saveAs?: string };
 const parts = STEPS.flatMap((s: { id: string; owner?: Part[] }) => (s.owner ?? []).map((p, i) => ({ step: s.id, part: i + 1, p })));
-const tokenParts = parts.filter((x) => x.p.saveAs?.startsWith("LIVE_PASS_STARTER"));
+const tokenParts = parts.filter((x) => x.p.saveAs !== undefined);
 
 describe("every owner prompt", () => {
   it("starts by naming the login whose browser profile it is for", () => {
@@ -31,23 +32,19 @@ describe("every owner prompt", () => {
 });
 
 describe("every token prompt", () => {
-  it("covers both starter tokens, TOK-S4 and TOK-S5, and nothing asks for S1's token or runs E-10 or U1", () => {
-    expect(tokenParts.map((x) => x.step)).toEqual(["TOK-S4", "TOK-S5"]);
-    expect(STEPS.map((s: { id: string }) => s.id)).not.toEqual(expect.arrayContaining(["S1"]));
-    expect(STEPS.map((s: { id: string }) => s.id)).not.toContain("TOK-S1");
-    expect(STEPS.map((s: { id: string }) => s.id)).not.toContain("E-10");
-    expect(STEPS.map((s: { id: string }) => s.id)).not.toContain("U1");
+  it("asks only for the user's token: in TOK, and again in R1 when a lost container took it; no starter, bootstrap or everyday token, and no S7, E-1, S8 or U3", () => {
+    expect(tokenParts.map((x) => [x.step, x.p.saveAs])).toEqual([
+      ["TOK", "LIVE_PASS_USER_TOKEN"],
+      ["R1", "LIVE_PASS_USER_TOKEN"],
+    ]);
+    const ids = STEPS.map((s: { id: string }) => s.id);
+    for (const gone of ["TOK-S4", "TOK-S5", "C-1", "S7", "E-1", "S8", "U3", "E-10", "U1"]) expect(ids, gone).not.toContain(gone);
   });
 
-  it("links to the test Cloudflare account's token page with the token's name and exactly its required groups", () => {
+  it("links to the link cloudflare-setup printed in S1, as it is", () => {
     for (const { step, p } of tokenParts) {
-      const prompt = p.prompt(ctx) as { link: string; text: string[] };
-      const url = new URL(prompt.link);
-      expect(`${url.origin}${url.pathname}`, step).toBe(`https://dash.cloudflare.com/${ACCOUNT}/api-tokens`);
-      expect(url.searchParams.get("name"), step).toBe("prototype-framework-bootstrap");
-      const keys = JSON.parse(url.searchParams.get("permissionGroupKeys") ?? "[]");
-      expect(keys.map((k: { key: string }) => k.key).sort(), step).toEqual(STARTER_GROUPS.map((g) => OWNER_GROUP_IDS[g]).sort());
-      for (const k of keys) expect(k.type, step).toBe("edit");
+      const prompt = p.prompt(ctx) as { link: string };
+      expect(prompt.link, step).toBe(LINK);
     }
   });
 
@@ -57,6 +54,7 @@ describe("every token prompt", () => {
       const text = prompt.text.join("\n");
       expect(text.split("\n").filter((l) => /end date/i.test(l)), step).toHaveLength(1);
       expect(text, step).not.toMatch(/Account Resources|add (it|them|any) by hand|permission list/i);
+      expect(text, step).not.toMatch(/starter|bootstrap|everyday|\broll/i);
     }
   });
 });

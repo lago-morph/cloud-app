@@ -19,11 +19,15 @@
  * 4. **Its permissions** (DEC-0797): its own policies (`GET …/tokens/<its ID>`), compared with
  *    `TOKEN`. More than needed: nothing is said. Any missing: exactly which, and the deep link; stop.
  *    Policies it cannot read mean "Account API Tokens Write" is missing.
- * 5. **The account setup**, when the setup record is not current (`checkAccountSetup`): the
- *    `workers.dev` subdomain, the admin and sign-in OAuth clients with their secrets in Secrets
+ * 5. **The account setup**, when the setup record is not current (`checkAccountSetup`), under the
+ *    account's setup lock (`setup-lock.ts`, DEC-0811): held by another run, it says so and stops
+ *    with nothing written; taken, the setup record is read again (another run may just have
+ *    finished it), then the `workers.dev` subdomain, the admin and sign-in OAuth clients with their secrets in Secrets
  *    Store, the admin app (v0.2.0 plan §5.1's bootstrap, DEC-0684…DEC-0686), then the account setup
  *    the admin app's page 1 also runs (`runAccountSetup`: the auth app, the shared buckets, the
- *    signing credential, the setup record; DEC-0798). Current: nothing is written.
+ *    signing credential, the setup record; DEC-0798). The lock is renewed between the parts and
+ *    freed at the end, on a failure, and on Ctrl-C (`onInterrupt`); a run that crashed leaves it
+ *    to expire. Current: nothing is written and no lock is taken.
  * 6. **Network**: `api.cloudflare.com`, the account's R2 storage host and its `workers.dev`
  *    subdomain, each named by its kind only.
  * 7. **Summary** and the next step.
@@ -39,6 +43,8 @@
  * Exit status: 0 when the account is set up and reachable, 1 when the run stopped for something the
  * user must do or failed (DEC-0588).
  */
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { formatGitWarning } from "../../cli/cloudflare-settings.js";
 import { bundleAuthApp, frameworkVersion as packageVersion } from "../../admin-app/bundle.js";
 import { describeLocalSetup, runLocalSetup, type EnsureIgnoredResult, type LocalSetupDeps, type LocalSetupOutcome } from "../core/local-setup.js";
@@ -53,6 +59,8 @@ import { ACCOUNT_SETUP_VERSION, comparePolicies, dashboardName, deepLink, TOKEN,
 import { APP_SCRIPTS, CLIENT_NAMES, ensureOAuthClients, ensureSubdomain, type ClientKind } from "./oauth-clients.js";
 import { SIGNING_TOKEN_NAME } from "./r2-token.js";
 import { ensureStore } from "./secrets-store.js";
+import { SETUP_COMMAND } from "./names.js";
+import { acquireSetupLock, LOCK_TTL_SECONDS, lockHeldText, type SetupLock } from "./setup-lock.js";
 import { checkAccountSetup, type SetupStepOptions } from "./setup-steps.js";
 import { CREDENTIAL_TEMPLATE, describeSource, readCloudflareSettings, SETTING_NAMES, type CloudflareSettings, type SettingName } from "./token-sources.js";
 
@@ -101,6 +109,13 @@ export interface CloudflareSetupDeps {
   readonly now?: () => Date;
   /** Why this process cannot reach Cloudflare (`cloudProcessProblems`): checked before the first request, after the steps that need none. */
   readonly unreachable?: string;
+  /**
+   * Registers what Ctrl-C (or a stop signal) must do while the setup lock is held: free the lock.
+   * Returns the function that removes the registration. Default: none (the CLI binding gives one).
+   */
+  onInterrupt?(release: () => Promise<void>): () => void;
+  /** Where this run runs, shown to a run that finds the lock held (default the host name). */
+  readonly lockHolder?: string;
 }
 
 interface Account {
@@ -377,8 +392,24 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
     let changed = false;
     const status = await checkAccountSetup(api, account.id, ACCOUNT_SETUP_VERSION, deps.stepOptions ?? {});
     if (!status.current) {
-      adminUrl = await setUpAccount(account);
-      changed = true;
+      // One run at a time writes the account setup (DEC-0811).
+      const attempt = await acquireSetupLock(api, account.id, { owner: randomUUID(), holder: deps.lockHolder ?? hostname() });
+      if ("held" in attempt) return stop(lockHeldText(attempt.held, SETUP_COMMAND));
+      const lock = attempt.lock;
+      const unhook = deps.onInterrupt?.(async () => {
+        await lock.release();
+        warn(`interrupted: the setup lock is freed; run ${SETUP_COMMAND} again to finish the setup`);
+      });
+      try {
+        // Another run may have finished the setup while this one waited for the lock.
+        if (!(await checkAccountSetup(api, account.id, ACCOUNT_SETUP_VERSION, deps.stepOptions ?? {})).current) {
+          adminUrl = await setUpAccount(account, lock);
+          changed = true;
+        }
+      } finally {
+        unhook?.();
+        await lock.release().catch((error: unknown) => warn(`could not free the setup lock (${messageOf(error)}); it frees itself within ${String(Math.ceil(LOCK_TTL_SECONDS / 60))} minutes`));
+      }
     }
 
     // 6. Network.
@@ -407,16 +438,19 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
      * the admin app; DEC-0684…DEC-0686), then the account setup (`runAccountSetup`, DEC-0798). Each
      * part finds what exists and makes only what is missing. Returns the admin app's URL.
      */
-    async function setUpAccount(to: Account): Promise<string> {
+    async function setUpAccount(to: Account, lock: SetupLock): Promise<string> {
       // The subdomain stays in the redaction (DEC-0590); only the summary's admin app line prints it (DEC-0686).
       const subdomain = await ensureSubdomain(api, to.id, deps.stepOptions?.newSubdomain);
       hidden.add(subdomain);
+      await lock.renew();
       const clients = await ensureOAuthClients(api, to.id, { subdomain, onSecret: (value) => hidden.add(value) });
+      await lock.renew();
       const both = (kinds: readonly ClientKind[]) => kinds.map((k) => CLIENT_NAMES[k]).join(" and ");
       if (clients.created.length > 0) say(`OAuth clients: created ${both(clients.created)}; their IDs and secrets are in Secrets Store`);
       if (clients.kept.length > 0) say(`OAuth clients: ${both(clients.kept)} already exist${clients.kept.length === 1 ? "s" : ""}, with their secrets in Secrets Store`);
       const url = await deployAdminApp(api, to.id, { storeId: await ensureStore(api, to.id), subdomain });
       say(`admin app: deployed (Worker ${APP_SCRIPTS.admin}), bound to the admin client's ID and secret in Secrets Store`);
+      await lock.renew();
       const done = await runAccountSetup(api, to.id, {
         authAppSource: deps.authAppSource ?? bundleAuthApp,
         frameworkVersion: deps.frameworkVersion ?? packageVersion(),
