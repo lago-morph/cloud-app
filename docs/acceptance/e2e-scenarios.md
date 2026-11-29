@@ -250,8 +250,8 @@ Origin: ai-proposed
 The baseline is 0.2.0-rc02, the oldest published release whose `npm create` installs cleanly (DEC-0804, DEC-0816). Locally, with no cloud credentials and with the npm registry:
 1. Make an app with the published 0.2.0-rc02 `npm create` starter, which installs the published 0.2.0-rc02 framework. Use it under `dev` and store some of the app's own data.
 2. Upgrade it with its own `npm run upgrade -- next` (0.2.0-rc02's command) to this repository's build, packed as `npm publish` packs it and served for the framework's scope by a local registry on npm's `next`, as a release candidate is published (DEC-0792). The build's version is the repository's, or the next release candidate while the repository is still at the baseline's version.
-3. Run `dev` again.
-4. With the build not published (npm's `next` back at the baseline), run the build's plain `npm run upgrade` and `version-check`; then, with a newer candidate on `next`, `version-check` again (DEC-0806, DEC-0808).
+3. Add a migration of the app's own (the baseline already applied every migration the build ships), and run `dev` again.
+4. With the build not published (npm's `next` back at the baseline), run the build's plain `npm run upgrade` and `version-check`; then, with a newer candidate on `next` (the build packed once more under the next candidate's version), `version-check` again, and the build's `npm run upgrade -- --next` (DEC-0806, DEC-0808).
 
 Expected errors (0.2.0-rc02's command; each stops before changing anything):
 - `npm run upgrade -- --next`, which 0.2.0-rc02 predates: it is refused as a usage mistake (that release takes `next`);
@@ -261,8 +261,9 @@ Pass:
 - the framework pin moves to the build's version and every companion pin to the build's own dependency version, `@vitest/browser-playwright` included (set to another version before the upgrade, so that its move is seen);
 - the committed skill copy (`.claude/skills/prototype-framework`) is the build's `skill/`, byte for byte, with its version marker;
 - the upgrade's `verify` passes;
-- the next `dev` has applied every framework migration of the build and every migration of the app, each recorded with its file's checksum, and the app's data survives;
-- step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`.
+- the next `dev` has applied every framework migration of the build and every migration of the app, the one added in step 3 included, each recorded with its file's checksum, and the app's data survives;
+- step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
+- that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
 ## Retired scenarios
 

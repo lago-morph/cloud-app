@@ -14,10 +14,14 @@
  * pin move to the build's (`@vitest/browser-playwright` is first set to another version, so its
  * move is seen); the committed skill copy is the build's; the upgrade's `verify` passes; the next
  * `dev` applies the build's framework migrations and the app's own, and the app's data survives.
+ * The baseline already applied every migration the build ships, so before that `dev` the app adds
+ * a migration of its own, which the build's `dev` must apply to the existing database.
  * Then the build's own commands on the upgraded app (DEC-0806, DEC-0808): with the build not
  * published (npm's `next` back at the baseline), plain `upgrade` leaves the app where it is and
- * changes nothing, and `version-check` reports nothing newer; with a newer candidate on `next`,
- * `version-check` names it and `npm run upgrade -- --next`.
+ * changes nothing, and `version-check` reports nothing newer; with a newer candidate on `next`
+ * (the build repacked once more), `version-check` names it and `npm run upgrade -- --next`, and
+ * that command, the build's own, moves the app to it: pins (a companion set off again first),
+ * skill copy and `verify`. Without this step only the baseline's `upgrade` would move anything.
  *
  * Expected errors (rc02's command; each stops before changing anything): `upgrade -- --next`,
  * which rc02 predates (DEC-0806; rc02 takes `next`); a version the registry does not have.
@@ -36,7 +40,7 @@
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -183,20 +187,27 @@ test(tag("E2E-020", `an app made with the published ${BASELINE} starter upgrades
   const latest = tags.latest ?? "";
   const publishedVersions = [...new Set([latest, BASELINE])];
   const published = await Promise.all(publishedVersions.map((v) => npmJson<Record<string, unknown>>(["view", `${FRAMEWORK_PACKAGE}@${v}`])));
-  // A newer candidate than the build, for version-check's lookup only (no tarball).
+  // A newer candidate than the build: the build repacked once more, which the build's own upgrade moves to (step 6).
   const newer = nextCandidate(target);
-  registry = await startLocalRegistry({ tarballs: [tarball], published: [...published, { name: FRAMEWORK_PACKAGE, version: newer, dependencies: buildPkg.dependencies ?? {} }], distTags: { latest, next: target } });
+  const newerTarball = await packFramework(root, newer);
+  const newerBuild = join(root, "newer-build");
+  mkdirSync(newerBuild);
+  execFileSync("tar", ["xzf", newerTarball, "-C", newerBuild, "--strip-components=1"]);
+  registry = await startLocalRegistry({ tarballs: [tarball, newerTarball], published, distTags: { latest, next: target } });
   writeFileSync(join(appDir, ".npmrc"), `@lago-morph:registry=${registry.url}\n`);
   const upgrade = (args: readonly string[]) => run("npm", ["run", "upgrade", ...(args.length === 0 ? [] : ["--", ...args])], { cwd: appDir, env, timeoutMs: 20 * 60_000 });
 
   // A companion pin the app has at another version than its framework's release (moved back below).
   const pkgFile = join(appDir, "package.json");
-  const appPkg = readJson<Pkg>(pkgFile);
-  expect(pinOf(appPkg, DRIFTED), `the ${BASELINE} app pins ${DRIFTED}`).toBeDefined();
-  if (appPkg.devDependencies?.[DRIFTED] !== undefined) appPkg.devDependencies[DRIFTED] = "5.0.0";
-  else if (appPkg.dependencies?.[DRIFTED] !== undefined) appPkg.dependencies[DRIFTED] = "5.0.0";
-  writeFileSync(pkgFile, `${JSON.stringify(appPkg, null, 2)}\n`);
-  expect(pinOf(readJson<Pkg>(pkgFile), DRIFTED)).not.toBe(pinOf(buildPkg, DRIFTED));
+  const drift = (): void => {
+    const appPkg = readJson<Pkg>(pkgFile);
+    expect(pinOf(appPkg, DRIFTED), `the app pins ${DRIFTED}`).toBeDefined();
+    if (appPkg.devDependencies?.[DRIFTED] !== undefined) appPkg.devDependencies[DRIFTED] = "5.0.0";
+    else if (appPkg.dependencies?.[DRIFTED] !== undefined) appPkg.dependencies[DRIFTED] = "5.0.0";
+    writeFileSync(pkgFile, `${JSON.stringify(appPkg, null, 2)}\n`);
+    expect(pinOf(readJson<Pkg>(pkgFile), DRIFTED)).not.toBe(pinOf(buildPkg, DRIFTED));
+  };
+  drift();
 
   await test.step(`expected errors of ${BASELINE}'s upgrade change nothing`, async () => {
     const pkgBefore = readFileSync(pkgFile, "utf8");
@@ -235,7 +246,25 @@ test(tag("E2E-020", `an app made with the published ${BASELINE} starter upgrades
     expect(readFileSync(join(appDir, SKILL_DIR, "SKILL.md"), "utf8")).toBe(readFileSync(join(REPO_ROOT, "skill", "SKILL.md"), "utf8"));
   });
 
-  // 5. The next dev applies the build's migrations; the note stays.
+  // 5. The app adds a migration of its own (the baseline already applied every one the build ships,
+  // so without it the build's dev would have nothing to apply); the next dev applies it and the
+  // build's migrations, and the note stays.
+  const appMigrations = join(appDir, "migrations");
+  const number = String(readdirSync(join(appMigrations, "sqlite")).filter((f) => f.endsWith(".sql")).length).padStart(4, "0");
+  const added = `${number}_after_upgrade`;
+  await test.step(`the app adds its migration ${added} after the upgrade`, async () => {
+    const sums = join(appMigrations, "checksums.json");
+    const recorded = readJson<Record<string, string>>(sums);
+    for (const [dialect, sql] of [
+      ["sqlite", 'CREATE TABLE `after_upgrade` (\n\t`id` text PRIMARY KEY NOT NULL\n);\n'],
+      ["postgres", 'CREATE TABLE "after_upgrade" (\n\t"id" text PRIMARY KEY NOT NULL\n);\n'],
+    ] as const) {
+      writeFileSync(join(appMigrations, dialect, `${added}.sql`), sql);
+      recorded[`${dialect}/${added}.sql`] = createHash("sha256").update(sql).digest("hex");
+    }
+    writeFileSync(sums, `${JSON.stringify(recorded, null, 2)}\n`);
+    expect(migrationRecords(appDir).has(`app/${added}`), "not applied before the next dev").toBe(false);
+  });
   await test.step("the next dev applies the migrations and keeps the note", async () => {
     const second = await startDev(appDir, { command: devCommand, env });
     try {
@@ -248,6 +277,7 @@ test(tag("E2E-020", `an app made with the published ${BASELINE} starter upgrades
     const records = migrationRecords(appDir);
     const wanted = new Map([...history(join(build, "migrations", "sqlite"), "framework"), ...history(join(appDir, "migrations", "sqlite"), "app")]);
     expect(wanted.size).toBeGreaterThan(2);
+    expect(wanted.has(`app/${added}`)).toBe(true);
     for (const [id, checksum] of wanted) expect(records.get(id), `migration ${id} applied with the build's file`).toBe(checksum);
   });
 
@@ -275,5 +305,21 @@ test(tag("E2E-020", `an app made with the published ${BASELINE} starter upgrades
     expect(told.status, tail(told.output)).toBe(0);
     expect(told.output).toContain(`A newer release candidate, ${newer}, is on npm (dist-tag next)`);
     expect(told.output).toContain("npm run upgrade -- --next");
+  });
+  await test.step(`the build's own npm run upgrade -- --next moves the app to ${newer}`, async () => {
+    drift();
+    const moved = await upgrade(["--next"]);
+    expect(moved.status, tail(moved.output)).toBe(0);
+    expect(moved.output).toMatch(/verify passed/);
+    expect(moved.output).toContain(`upgraded to ${newer}`);
+    expect(installedVersion()).toBe(newer);
+    const after = readJson<Pkg>(pkgFile);
+    expect(pinOf(after, FRAMEWORK_PACKAGE)).toBe(newer);
+    expect(pinOf(after, DRIFTED), `${DRIFTED} moved back by the build's upgrade`).toBe(pinOf(buildPkg, DRIFTED));
+    expect(tree(join(appDir, SKILL_DIR))).toEqual(tree(join(newerBuild, "skill")));
+    expect(skillVersion()).toBe(newer);
+    // The app's own files stay: its added migration and its checksums entry.
+    expect(existsSync(join(appMigrations, "sqlite", `${added}.sql`))).toBe(true);
+    expect(readJson<Record<string, string>>(join(appMigrations, "checksums.json"))[`sqlite/${added}.sql`]).toBeDefined();
   });
 });
