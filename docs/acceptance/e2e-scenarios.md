@@ -242,10 +242,32 @@ One UI test signs in through the sign-in pages in a browser (E2E-005's auth-app 
 
 Pass: each step and each expected error behaves as stated, and no app response carries a provider token or the member's email address.
 
+#### E2E-020 — Upgrade from the oldest release that installs
+Verifies: SYS-REQ-012, SYS-REQ-025, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+The baseline is 0.2.0-rc02, the oldest published release whose `npm create` installs cleanly (DEC-0804, DEC-0816). Locally, with no cloud credentials and with the npm registry:
+1. Make an app with the published 0.2.0-rc02 `npm create` starter, which installs the published 0.2.0-rc02 framework. Use it under `dev` and store some of the app's own data.
+2. Upgrade it with its own `npm run upgrade -- next` (0.2.0-rc02's command) to this repository's build, packed as `npm publish` packs it and served for the framework's scope by a local registry on npm's `next`, as a release candidate is published (DEC-0792). The build's version is the repository's, or the next release candidate while the repository is still at the baseline's version.
+3. Run `dev` again.
+4. With the build not published (npm's `next` back at the baseline), run the build's plain `npm run upgrade` and `version-check`; then, with a newer candidate on `next`, `version-check` again (DEC-0806, DEC-0808).
+
+Expected errors (0.2.0-rc02's command; each stops before changing anything):
+- `npm run upgrade -- --next`, which 0.2.0-rc02 predates: it is refused as a usage mistake (that release takes `next`);
+- a version the registry does not have.
+
+Pass:
+- the framework pin moves to the build's version and every companion pin to the build's own dependency version, `@vitest/browser-playwright` included (set to another version before the upgrade, so that its move is seen);
+- the committed skill copy (`.claude/skills/prototype-framework`) is the build's `skill/`, byte for byte, with its version marker;
+- the upgrade's `verify` passes;
+- the next `dev` has applied every framework migration of the build and every migration of the app, each recorded with its file's checksum, and the app's data survives;
+- step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).
 
 | Retired ID | Former scenario | Former Where | Reason or replacement |
 | --- | --- | --- | --- |
-| E2E-019 | Upgrade from 0.1.x: an app made with the published 0.1.1 starter and framework keeps its data through its own `npm run upgrade -- 0.2.0` and the next `dev`, which drops the Better Auth and test-mail tables | Local | No app was built on 0.1.1, so upgrading from it is not supported or tested (owner, DEC-0804). The published 0.1.1 starter's own `npm install` now fails (npm 10.9.4 edgesOut crash, DEC-0803). The `upgrade` command stays covered by the CLI criteria and its unit tests, and schema evolution with data by E2E-010. |
+| E2E-019 | Upgrade from 0.1.x: an app made with the published 0.1.1 starter and framework keeps its data through its own `npm run upgrade -- 0.2.0` and the next `dev`, which drops the Better Auth and test-mail tables | Local | No app was built on 0.1.1, so upgrading from it is not supported or tested (owner, DEC-0804). The published 0.1.1 starter's own `npm install` now fails (npm 10.9.4 edgesOut crash, DEC-0803). The `upgrade` command stays covered by the CLI criteria and its unit tests, and schema evolution with data by E2E-010. An upgrade from 0.2.0-rc02, the oldest release that installs, is E2E-020 (DEC-0816). |

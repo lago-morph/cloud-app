@@ -7626,3 +7626,23 @@ Origin: ai-proposed (root-cause review of PR #185, `ai/implementation/root-cause
 - **Tests:** the registration test selects the entries that run the commit hook, not every `Bash` entry (`test-was-wrong`, per the record above).
 - **To reverse:** go back to requiring that `.claude/settings.json` hold no `Bash` hook but the commit hook, and move other tools' Bash hooks elsewhere.
 Item: PR #185, beads onboarding.
+
+## Upgrade scenario from 0.2.0-rc02 (2026-11-29)
+
+### DEC-0816 — E2E-020: an app made with the published 0.2.0-rc02 starter upgrades to the current build
+Origin: ai-proposed (bead ca-cvw.10; DEC-0804 named the baseline) · Status: accepted · Builds on: DEC-0804, DEC-0806, DEC-0808 · Affects: `docs/acceptance/e2e-scenarios.md` (E2E-020; E2E-019's retired row names it), `tests/compliance/e2e/E2E-020-upgrade.spec.ts`, `tests/compliance/e2e/support/registry.ts` (restored from E2E-019's, with published manifests and settable dist-tags), `tests/compliance/e2e/support/packs.ts` (its `version` option kept for E2E-020; the E2E-019 mention gone), catalogue and traceability counts
+
+- **Choice:** a new scenario, E2E-020 (019 is never reused), whose baseline is 0.2.0-rc02, the oldest published release whose `npm create` installs cleanly. The app is made with the published rc02 starter from the public registry and upgraded by its own `npm run upgrade -- next` (rc02's command, which predates `--next`) to this repository's build, packed as `npm publish` packs it and served on `next` for the framework's scope by a local registry, which also serves the published `latest` and baseline manifests. While the repository's version is still the baseline's, the build is repacked as the next candidate (`0.2.0-rc03`); otherwise it keeps the repository's version.
+- **Checks:** the framework pin and every companion pin move to the build's (`@vitest/browser-playwright` is set to another version first, so that its move is seen, since no pin changed since rc02); the skill copy is the build's, byte for byte; the upgrade's `verify` passes; the next `dev` records every framework and app migration with its file's checksum, and a note survives. Then the build's own commands: with `next` back at the baseline, plain `upgrade` stays put and changes nothing (DEC-0808) and `version-check` is quiet; with a newer candidate on `next`, `version-check` names it and `npm run upgrade -- --next` (DEC-0806). Expected errors: rc02's `upgrade -- --next` (a usage mistake) and a version the registry lacks, each changing nothing.
+- **Not covered here:** the Cloudflare setup pointer, a failed install or `verify` inside `upgrade` (CLI unit tests), and deploy-time migrations (E2E-010).
+- **Tests changed** (rule 8, `behaviour-changed`, this decision): the catalogue's E2E count 18 → 19 (and it now expects E2E-020 and not E2E-019); the traceability row count 155 → 156.
+- **To reverse:** retire E2E-020 in the scenarios' table and remove its spec and `support/registry.ts`.
+Item: v0.2.0-rc03, bead ca-cvw.10 (with ca-cvw.12).
+
+### DEC-0817 — The commit hook's registration test requires DEC-0634's 300 s timeout
+Origin: ai-proposed (bead ca-cvw.13, open item of the review behind DEC-0809) · Status: accepted · Builds on: DEC-0634, DEC-0809 · Affects: `tests/claude-commit-hook.unit.test.ts`
+
+- **Choice:** the registration test expects the commit hook's timeout to be exactly 300 s, not 120 s or more. The hook's own budget is 280 s, below that timeout; a hook that outruns its timeout is a non-blocking error that lets the commit through, so a lower timeout would let slow commits through unchecked. `.claude/settings.json` already has 300, so nothing else changes.
+- **Tests changed** (rule 8, `strengthened`): that assertion. With the timeout set to 299 the test failed ("expected 299 to be 300"); at 300 it passes.
+- **To reverse:** go back to `toBeGreaterThanOrEqual(120)`.
+Item: v0.2.0-rc03, bead ca-cvw.13.
