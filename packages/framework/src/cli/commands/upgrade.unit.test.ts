@@ -224,6 +224,27 @@ describe("upgrade (plan-setup-wizard §4.8a)", () => {
     }
   });
 
+  it("with no version, an app on a release candidate ahead of next but behind a final release on latest moves to latest, not stays put (DEC-0808)", async () => {
+    const dir = appAt("0.2.0-rc05");
+    const d = fakes(dir, { tags: { latest: at("0.2.0"), next: at("0.2.0-rc03") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect(pinned(dir)).toBe("0.2.0");
+    expect(d.calls).toContain("install");
+    expect(d.calls).toContain("verify");
+    expect(r.out).toContain("npm's latest is 0.2.0 and next is 0.2.0-rc03; moving to the newer, 0.2.0");
+    expect(r.out).not.toContain("already ahead");
+  });
+
+  it("with no version, an app on a release candidate ahead of next does not claim to be ahead when npm's latest cannot be read: it stops, unchanged", async () => {
+    const dir = appAt("0.2.0-rc05");
+    const before = readFileSync(join(dir, "package.json"), "utf8");
+    const d = fakes(dir, { tags: { next: at("0.2.0-rc03") } });
+    await expect(upgrade(dir, d)).rejects.toThrow(/latest/);
+    expect(d.calls).not.toContain("install");
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(before);
+  });
+
   it("with no version, an app on a release candidate stops, unchanged, when npm's next cannot be read", async () => {
     const dir = appAt("0.2.0-rc01");
     const before = readFileSync(join(dir, "package.json"), "utf8");
