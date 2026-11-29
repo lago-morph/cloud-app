@@ -9,9 +9,12 @@
  *
  * Since v0.2.0 it takes no `--email-domain`: there is no email domain (PROV-REQ-004's v0.2.0
  * amendment, DEC-0698; DEC-0689).
+ *
+ * On Cloudflare it takes the account's setup lock before its first write, as `cloudflare-setup`
+ * does (DEC-0819); Ctrl-C or a stop signal frees it (`processInterrupts`).
  */
 import type { Target } from "../../core/identity.js";
-import { runSetupAccount } from "../../provision/core/setup-account.js";
+import { runSetupAccount, type SetupAccountOptions } from "../../provision/core/setup-account.js";
 import type { TargetOperations } from "../../provision/core/operations.js";
 import { parseOptions, TARGETS, UsageError } from "../args.js";
 import { EXIT, type Command } from "../io.js";
@@ -20,6 +23,8 @@ import { refuseUnreachableCloud, type ProcessEnvironment } from "./smoke-cloud.j
 export interface SetupAccountDeps {
   readonly env: ProcessEnvironment;
   operations(input: { readonly appDir: string; readonly target: Target }): TargetOperations;
+  /** Frees the setup lock on Ctrl-C or a stop signal while it is held (the CLI's `processInterrupts`). */
+  readonly onInterrupt?: SetupAccountOptions["onInterrupt"];
 }
 
 export function setupAccountCommand(deps: SetupAccountDeps): Command {
@@ -35,12 +40,13 @@ export function setupAccountCommand(deps: SetupAccountDeps): Command {
     const refused = refuseUnreachableCloud("setup-account", deps.env, io);
     if (refused !== undefined) return refused;
     const ops = deps.operations({ appDir: io.cwd, target: target as Target });
-    return (await runSetupAccount(ops, io)).status;
+    return (await runSetupAccount(ops, io, deps.onInterrupt === undefined ? {} : { onInterrupt: deps.onInterrupt })).status;
   };
 }
 
 /** `setup-account` bound to the target's operations from the process environment. */
 export async function setupAccountBinding(env: ProcessEnvironment = process.env): Promise<Command> {
   const { targetOperations } = await import("./operations.js");
-  return setupAccountCommand({ env, operations: targetOperations({ env, requireCredentials: true }) });
+  const { processInterrupts } = await import("./cloudflare-setup.js");
+  return setupAccountCommand({ env, operations: targetOperations({ env, requireCredentials: true }), onInterrupt: processInterrupts() });
 }

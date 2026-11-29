@@ -17,14 +17,22 @@
  *    invented, and a record a newer release wrote is left as it is.
  * Each step is idempotent, so it can be run again. No secret value is returned. The lines are plain
  * text; the admin app escapes them.
+ *
+ * With `lock` (the admin app's page, DEC-0819), the account's setup lock (`setup-lock.ts`) is taken
+ * after the read-only part and before the first write; held by another run, it throws
+ * `SetupLockHeld` having written nothing. Under the lock the read-only part runs again (another run
+ * may have finished meanwhile), the lock is renewed between the parts, and it is freed in `finally`
+ * (a Worker gets no stop signal: a run that dies holds it until its expiry). `cloudflare-setup`
+ * passes none: it holds the lock already.
  */
 import { ACCOUNT_SETTINGS_KEY } from "./account-settings.js";
 import { accountSteps, accountSubdomain, type AccountStepId } from "./account.js";
 import { describeFailure, succeeded, type CloudflareApi } from "./api.js";
-import { deployAuthApp } from "./auth-app-deploy.js";
+import { deployAuthApp, requireSignInClient } from "./auth-app-deploy.js";
 import { STATE_BUCKET } from "./names.js";
 import { ACCOUNT_SETUP_VERSION } from "./permissions.js";
 import { createAccountSigningCredential, readSigningPlacement } from "./r2-token.js";
+import { acquireSetupLock, LOCK_TTL_SECONDS, SetupLockHeld, type LockOptions, type SetupLock } from "./setup-lock.js";
 
 /** What must have run first: `cloudflare-setup`, which makes the subdomain, the OAuth clients and Secrets Store. */
 export const SETUP_FIRST = "run npm run cloudflare-setup first";
@@ -36,6 +44,8 @@ export interface AccountSetupOptions {
   readonly frameworkVersion: string;
   /** Milliseconds since the epoch. */
   readonly now: () => number;
+  /** This run's owner ID and holder name: take the account's setup lock around the writes (DEC-0819). */
+  readonly lock?: LockOptions;
 }
 
 export interface AccountSetupResult {
@@ -88,38 +98,66 @@ export async function runAccountSetup(api: CloudflareApi, accountId: string, opt
   const source = await options.authAppSource();
   // Read only, first: what cloudflare-setup made, and every shared resource's state. A foreign
   // bucket stops the run before anything is written.
-  const subdomain = await existingSubdomain(api, a);
-  const storeId = await existingStore(api, a);
   const steps = accountSteps();
-  const states = new Map<AccountStepId, "owned" | "absent" | "foreign">();
-  for (const step of steps) {
-    const state = await step.inspect(api, a, states);
-    if (state === "foreign") throw new Error(`${step.resource} belongs to another account (or cannot be read with this sign-in); nothing was changed`);
-    states.set(step.id, state);
-  }
-  const placement = states.get("signing-record") === "owned" ? await readSigningPlacement(api, a) : undefined;
-
-  const auth = await deployAuthApp(api, a, { source, storeId, subdomain });
-  const lines: string[] = [`The auth app is deployed at ${auth.origin}${auth.databaseCreated ? ", with its new D1 database" : ""}.`];
-  const completed: AccountStepId[] = [];
-  for (const step of steps) {
-    // The signing credential also moves into Secrets Store when it is still held in the record (0.1.x, or an earlier fallback; D7).
-    const move = step.id === "signing-record" && placement?.kind === "worker-secrets";
-    if (states.get(step.id) === "absent" || move) {
-      if (step.id === "signing-record") {
-        const out = await createAccountSigningCredential(api, a, { secretsStore: true });
-        lines.push(`${move ? "Moved" : "Created"} the ${step.resource}${out.where === "record" ? " (Secrets Store was unavailable, so its record holds it; run account setup again later)" : (move ? " into Secrets Store" : " in Secrets Store")}.`);
-        if (out.replaced.length > 0) lines.push("It replaced an older one: redeploy each deployed stage so its file uploads and downloads use the new key.");
-      } else {
-        await step.create(api, a, {}, (m) => lines.push(m));
-        lines.push(`Created the ${step.resource}.`);
-      }
-    } else {
-      lines.push(`The ${step.resource} was already there.`);
+  async function readOnly() {
+    const subdomain = await existingSubdomain(api, a);
+    const storeId = await existingStore(api, a);
+    // Before the lock, so a run without the bootstrap's sign-in client writes nothing at all.
+    await requireSignInClient(api, a, storeId);
+    const states = new Map<AccountStepId, "owned" | "absent" | "foreign">();
+    for (const step of steps) {
+      const state = await step.inspect(api, a, states);
+      if (state === "foreign") throw new Error(`${step.resource} belongs to another account (or cannot be read with this sign-in); nothing was changed`);
+      states.set(step.id, state);
     }
-    completed.push(step.id);
+    const placement = states.get("signing-record") === "owned" ? await readSigningPlacement(api, a) : undefined;
+    return { subdomain, storeId, states, placement };
   }
-  const record = await writeRecord(api, a, completed, options);
-  lines.push(record.written ? `Recorded account setup version ${String(record.version)}.` : `Kept the setup record: a newer framework recorded the newer setup version ${String(record.version)}.`);
-  return { lines, authOrigin: auth.origin };
+  const first = await readOnly();
+  if (options.lock === undefined) return writeAll(first, undefined);
+  const attempt = await acquireSetupLock(api, a, options.lock);
+  if ("held" in attempt) throw new SetupLockHeld(attempt.held);
+  const lock = attempt.lock;
+  let result: AccountSetupResult;
+  try {
+    // Another run may have changed the account while this one waited for the lock.
+    result = await writeAll(await readOnly(), lock);
+  } catch (error) {
+    await lock.release().catch(() => undefined);
+    throw error;
+  }
+  const freed = await lock.release().then(
+    () => true,
+    () => false,
+  );
+  return freed ? result : { ...result, lines: [...result.lines, `Could not free the setup lock; it frees itself within ${String(Math.ceil(LOCK_TTL_SECONDS / 60))} minutes.`] };
+
+  async function writeAll(read: Awaited<ReturnType<typeof readOnly>>, held: SetupLock | undefined): Promise<AccountSetupResult> {
+    const { subdomain, storeId, states, placement } = read;
+    const auth = await deployAuthApp(api, a, { source, storeId, subdomain });
+    await held?.renew();
+    const lines: string[] = [`The auth app is deployed at ${auth.origin}${auth.databaseCreated ? ", with its new D1 database" : ""}.`];
+    const completed: AccountStepId[] = [];
+    for (const step of steps) {
+      // The signing credential also moves into Secrets Store when it is still held in the record (0.1.x, or an earlier fallback; D7).
+      const move = step.id === "signing-record" && placement?.kind === "worker-secrets";
+      if (states.get(step.id) === "absent" || move) {
+        if (step.id === "signing-record") {
+          const out = await createAccountSigningCredential(api, a, { secretsStore: true });
+          lines.push(`${move ? "Moved" : "Created"} the ${step.resource}${out.where === "record" ? " (Secrets Store was unavailable, so its record holds it; run account setup again later)" : (move ? " into Secrets Store" : " in Secrets Store")}.`);
+          if (out.replaced.length > 0) lines.push("It replaced an older one: redeploy each deployed stage so its file uploads and downloads use the new key.");
+        } else {
+          await step.create(api, a, {}, (m) => lines.push(m));
+          lines.push(`Created the ${step.resource}.`);
+        }
+        await held?.renew();
+      } else {
+        lines.push(`The ${step.resource} was already there.`);
+      }
+      completed.push(step.id);
+    }
+    const record = await writeRecord(api, a, completed, options);
+    lines.push(record.written ? `Recorded account setup version ${String(record.version)}.` : `Kept the setup record: a newer framework recorded the newer setup version ${String(record.version)}.`);
+    return { lines, authOrigin: auth.origin };
+  }
 }

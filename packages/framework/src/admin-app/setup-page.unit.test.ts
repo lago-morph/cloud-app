@@ -6,11 +6,12 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { readAccountSettings } from "../provision/cloudflare/account-settings.js";
-import type { ApiReply, CloudflareApi } from "../provision/cloudflare/api.js";
+import type { CloudflareApi } from "../provision/cloudflare/api.js";
 import { ACCOUNT as CLOUD_ACCOUNT, FakeCloud } from "../provision/cloudflare/fake-cloud.test-support.js";
 import { CLIENT_SECRET_NAMES } from "../provision/cloudflare/oauth-clients.js";
 import { ACCOUNT_SETUP_VERSION } from "../provision/cloudflare/permissions.js";
 import { SIGNING_SECRET_NAMES } from "../provision/cloudflare/r2-token.js";
+import { LOCK_DATABASE } from "../provision/cloudflare/setup-lock.js";
 import { handleAdminRequest, type AdminDeps } from "./app.js";
 import { API_BASE, CLIENT_ID, CLIENT_SECRET, DISCOVERY, fakeCloudflare, ORIGIN, type FakeCloudflare } from "./fake-cloudflare.test-support.js";
 import { PAGE_SCOPES } from "./scopes.js";
@@ -18,24 +19,15 @@ import { createSetupPage } from "./setup-page.js";
 
 const ACCOUNT = CLOUD_ACCOUNT;
 const AUTH_SOURCE = 'export default { fetch() { return new Response("auth app"); } };';
-const UUID = "0000aaaa-bbbb-cccc-dddd-eeeeffff0002";
 let cf: FakeCloudflare;
 let cloud: FakeCloud;
-let dbs: { uuid: string; name: string }[];
 let logs: string[];
 const jar = new Map<string, string>();
 
-const ok = (result: unknown): ApiReply => ({ status: 200, body: { success: true, errors: [], result } });
-const account: CloudflareApi = (method, path, body) => {
-  const p = path.split("?")[0];
-  if (p === `/accounts/${ACCOUNT}/d1/database` && method === "GET") return Promise.resolve(ok(dbs));
-  if (p === `/accounts/${ACCOUNT}/d1/database` && method === "POST") {
-    const made = { uuid: UUID, name: (body as { name: string }).name };
-    dbs.push(made);
-    return Promise.resolve(ok(made));
-  }
-  return cloud.api(method, path, body);
-};
+/** The account's API behind the fake Cloudflare: C's FakeCloud, whose D1 runs on real SQLite (the setup lock's too, DEC-0819). */
+const account: CloudflareApi = (method, path, body) => cloud.api(method, path, body);
+/** The account's D1 databases other than the setup lock's. */
+const dbs = () => cloud.d1Databases.filter((d) => d.name !== LOCK_DATABASE);
 
 const setupPage = createSetupPage({ authAppSource: () => AUTH_SOURCE, frameworkVersion: "0.2.0-test" });
 const deps = (): AdminDeps => ({
@@ -79,7 +71,6 @@ function afterBootstrap(): void {
 beforeEach(async () => {
   jar.clear();
   logs = [];
-  dbs = [];
   cloud = new FakeCloud();
   afterBootstrap();
   cf = await fakeCloudflare({ account });
@@ -99,8 +90,8 @@ describe("page 1: account setup", () => {
     expect(r.status, html).toBe(200);
     const auth = cloud.workers.get("prototype-auth")!;
     expect(auth.modules?.get("worker.js")).toBe(AUTH_SOURCE);
-    expect(auth.bindings).toContainEqual({ type: "d1", name: "DB", id: UUID });
-    expect(dbs).toEqual([{ uuid: UUID, name: "prototype-auth" }]);
+    expect(dbs().map((d) => d.name)).toEqual(["prototype-auth"]);
+    expect(auth.bindings).toContainEqual({ type: "d1", name: "DB", id: dbs()[0]!.uuid });
     for (const b of ["prototype-logs", "sst-state", "prototype-backups"]) expect(cloud.buckets.has(b), b).toBe(true);
     expect(cloud.buckets.has("prototype-mailsink")).toBe(false);
     expect(cloud.lifecycles.get("prototype-backups")?.length).toBeGreaterThan(0);
@@ -124,7 +115,7 @@ describe("page 1: account setup", () => {
     expect(r.status).toBe(200);
     expect(await r.text()).toContain("already there");
     expect(cloud.tokens.size).toBe(tokensBefore);
-    expect(dbs).toHaveLength(1);
+    expect(dbs()).toHaveLength(1);
   });
 
   it("keeps the record's other fields and a newer setup version", async () => {
@@ -142,7 +133,7 @@ describe("page 1: account setup", () => {
     expect(r.status).toBe(502);
     expect(await r.text()).toContain("run npm run cloudflare-setup first");
     expect(writes()).toEqual([]);
-    expect(dbs).toEqual([]);
+    expect(cloud.d1Databases).toEqual([]);
   });
 
   it("without a Secrets Store (no bootstrap): points to the bootstrap and creates no store", async () => {
@@ -169,7 +160,7 @@ describe("page 1: account setup", () => {
     expect(r.status).toBe(502);
     expect(await r.text()).toContain("R2 bucket sst-state belongs to another account");
     expect(writes()).toEqual([]);
-    expect(dbs).toEqual([]);
+    expect(cloud.d1Databases).toEqual([]);
   });
 
   it("the record on a new account has no emailDomain, so the deploy preflight's reader accepts it", async () => {

@@ -297,7 +297,7 @@ test(tag("E2E-017", "a second run started while the first writes the account set
   await atPause;
   const second = await setup(other, temp("e2e017-second-"), homeDir);
   expect(second.status, second.out).toBe(1);
-  expect(second.out).toContain("Another cloudflare-setup run is setting up this Cloudflare account");
+  expect(second.out).toContain("Another setup run is setting up this Cloudflare account");
   expect(second.out).toContain("Wait for it to finish, then run npm run cloudflare-setup again.");
   expect(other.cloud().oauthClients.size).toBe(0);
   resume();

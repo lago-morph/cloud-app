@@ -52,7 +52,8 @@
  *   Failures are collected and thrown together; the core then reports leftovers.
  * Names are fixed per stage (`names.ts`), so nothing depends on local CLI state.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { secretLocation } from "../../config/secret-locations.js";
 import { FRAMEWORK_SECRETS } from "../../secrets/names.js";
@@ -60,7 +61,8 @@ import type { DeployedCode, DeployInput, HealthOutcome, Stage, StageDatabase, St
 import { accountSubdomain, createSharedResources, inspectSharedResources, type SharedResourceOptions } from "./account.js";
 import { describeFailure, succeeded, type CloudflareApi, type CloudflareBytesApi } from "./api.js";
 import { backupStage, IN_FLIGHT_DRAIN_MS, listStageBackups } from "./backup.js";
-import { FIRST_SETUP_VERSION, frameworkVersion, SETUP_STEPS, writeSetupRecord } from "./setup-record.js";
+import { FIRST_SETUP_VERSION, frameworkVersion, SETUP_STEPS, setupRecordSays, writeSetupRecord } from "./setup-record.js";
+import { acquireSetupLock, lockHeldText } from "./setup-lock.js";
 import { readStageRecord, writeStageRecord } from "./stage-record.js";
 import type { CloudflareDatabases } from "./databases.js";
 import { missingCredentials, type Environment } from "./environment.js";
@@ -109,12 +111,17 @@ export interface CloudflareTargetOptions {
   /** A production stage's link to the account's auth app (DEC-0725); default `cloudflareAuthAppLink` over `api`. */
   readonly authApp?: AuthAppLink;
   readonly healthTimeoutMs?: number;
+  /** Where `setup-account` runs, shown to a run that finds the setup lock held (default the host name; DEC-0819). */
+  readonly lockHolder?: string;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /** The directory of the stage's generated SST app. */
 export const sstAppDir = (appDir: string): string => join(appDir, ".framework", "provision", "cloudflare");
+
+/** How `setup-account` is run again, as the setup lock's message says it. */
+const SETUP_ACCOUNT_COMMAND = "setup-account --target cloudflare";
 
 export function createCloudflareTarget(options: CloudflareTargetOptions): TargetOperations {
   const { api, accountId, databases } = options;
@@ -205,6 +212,13 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
     },
     async setupProblems() {
       return (await signingCredentialState(api, accountId)) === "absent" ? [...(await tokenWriteProblems(api, accountId))] : [];
+    },
+    async lockSetup(absent) {
+      // DEC-0819: setup-account takes cloudflare-setup's lock (DEC-0811) whenever it would write.
+      const setupVersion = options.setupVersion ?? FIRST_SETUP_VERSION;
+      if (absent.length === 0 && !setupChanged && (await setupRecordSays(api, accountId, { completedSteps: SETUP_STEPS, setupVersion }))) return undefined;
+      const attempt = await acquireSetupLock(api, accountId, { owner: randomUUID(), holder: options.lockHolder ?? hostname() });
+      return "held" in attempt ? { held: lockHeldText(attempt.held, SETUP_ACCOUNT_COMMAND) } : { lock: attempt.lock };
     },
     async recordSetup() {
       const written: string[] = [];
