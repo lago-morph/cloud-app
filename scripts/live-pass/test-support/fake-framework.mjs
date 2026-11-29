@@ -4,7 +4,7 @@
 // a Cloudflare account, and prints the lines the live-pass steps look for.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { addEvent, addToken, idOf, load, save } from "./fake-world.mjs";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -18,14 +18,19 @@ const done = (code) => {
 };
 // The credential as the framework reads it (DEC-0795, SETUP-REQ-002): each setting from the environment
 // first, then from the secrets file, CLOUDFLARE_SECRETS_FILE or else ~/.secrets/cloudflare in the home directory.
-const defaultFile = join(env.HOME ?? "/", ".secrets", "cloudflare");
-const secretsFile = env.CLOUDFLARE_SECRETS_FILE ? (isAbsolute(env.CLOUDFLARE_SECRETS_FILE) ? env.CLOUDFLARE_SECRETS_FILE : join(env.HOME ?? "/", env.CLOUDFLARE_SECRETS_FILE.replace(/^~\//, ""))) : defaultFile;
+// As token-sources.ts resolves it: `~` and `~/…` are the home directory, another relative path is read
+// from the home directory, and a value of only whitespace counts as unset (here and for the two settings).
+const home = (env.HOME ?? "").trim() || "/";
+const defaultFile = join(home, ".secrets", "cloudflare");
+const override = (env.CLOUDFLARE_SECRETS_FILE ?? "").trim();
+const secretsFile = override === "" ? defaultFile : override === "~" ? home : override.startsWith("~/") ? join(home, override.slice(2)) : isAbsolute(override) ? override : resolve(home, override);
 const fileValues = {};
-if (existsSync(secretsFile)) for (const line of readFileSync(secretsFile, "utf8").split("\n")) {
-  const m = line.match(/^\s*(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\s*=\s*(.*?)\s*$/);
-  if (m && m[2] !== "") fileValues[m[1]] = m[2];
+// The file's syntax as token-sources.ts reads it: an optional `export `, optional quotes, a later line wins.
+if (existsSync(secretsFile)) for (const line of readFileSync(secretsFile, "utf8").split(/\r?\n/)) {
+  const m = line.match(/^\s*(?:export\s+)?(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S*))\s*(?:#.*)?$/);
+  if (m) fileValues[m[1]] = m[2] ?? m[3] ?? m[4] ?? "";
 }
-const setting = (n) => (env[n] ? { value: env[n], from: `the environment variable ${n}` } : fileValues[n] ? { value: fileValues[n], from: `the file ${secretsFile}` } : undefined);
+const setting = (n) => ((env[n] ?? "").trim() !== "" ? { value: env[n], from: `the environment variable ${n}` } : fileValues[n] ? { value: fileValues[n], from: `the file ${secretsFile}` } : undefined);
 const tokenSetting = setting("CLOUDFLARE_API_TOKEN");
 const accountSetting = setting("CLOUDFLARE_ACCOUNT_ID");
 const tokenOf = (v) => w.tokens.find((x) => x.value === v);
@@ -41,7 +46,7 @@ for (const [k, v] of Object.entries(env)) {
   else if (v === env.FAKE_PRIMARY_TOKEN) tokenEnv[k] = "primary";
 }
 const tokenId = (v) => (v === undefined ? undefined : tokenOf(v)?.id ?? (v === env.FAKE_PRIMARY_TOKEN ? "primary" : "other"));
-w.frameworkCalls = [...(w.frameworkCalls ?? []), { cmd, args, accountIsTest: accountSetting?.value === w.accountId, secretsFile, defaultFileRead: secretsFile === defaultFile, token: tokenId(tokenSetting?.value), tokenFrom: tokenSetting?.from, accountFrom: accountSetting?.from, tokenEnv }];
+w.frameworkCalls = [...(w.frameworkCalls ?? []), { cmd, args, accountIsTest: accountSetting?.value === w.accountId, secretsFile, defaultFileRead: resolve(secretsFile) === resolve(defaultFile), token: tokenId(tokenSetting?.value), tokenFrom: tokenSetting?.from, accountFrom: accountSetting?.from, tokenEnv }];
 
 const TOKEN_GROUPS = ["Workers Scripts Write", "Workers R2 Storage Write", "D1 Write", "Secrets Store Write", "OAuth Client Write", "Account API Tokens Write"];
 const LINK = `https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=${encodeURIComponent(JSON.stringify(TOKEN_GROUPS.map((g) => ({ key: idOf(g), type: "edit" }))))}&name=prototype-framework-cli`;
@@ -123,6 +128,11 @@ if (cmd === "cloudflare-setup") {
       process.exit(137);
     }
     w.buckets["sst-state"].objects["framework/account.json"] = { body: JSON.stringify({ setupVersion: 2, frameworkVersion: "0.2.0-rc03" }) };
+  }
+  // A framework that edits the user's token (what DEC-0796 forbids): Cloudflare records the edit's time.
+  if (w.editUserTokenOnSetup) {
+    delete w.editUserTokenOnSetup;
+    t.modified_on = new Date(Date.parse(t.modified_on) + 60_000).toISOString();
   }
   w.setupTokensUsed = [...(w.setupTokensUsed ?? []), t.id];
   say("");

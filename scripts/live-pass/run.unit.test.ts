@@ -233,6 +233,28 @@ describe("an offline live pass in one session", () => {
     expect(h.printed.join("\n")).toContain("lacks: OAuth Client Write");
   }, 300_000);
 
+  // SETUP-AC-011, DEC-0796: the runner's check must catch a framework that changes the user's token.
+  it("records SETUP-AC-011 as failed when a setup run changes the user's token", async () => {
+    const h = await harness();
+    const c = h.container();
+    h.firstMessage(c);
+    h.prompt(h.run(c, "start", "--primary-login", TESTER), "P3");
+    h.owner.acceptInvitation();
+    h.prompt(h.run(c, "answer", "ok"), "TOK");
+    h.paste(c, "LIVE_PASS_USER_TOKEN", h.owner.makeUserToken());
+    h.change((w: Record<string, unknown>) => {
+      w.editUserTokenOnSetup = true;
+    });
+    h.prompt(h.run(c, "answer", "saved"), "S6");
+    const state = JSON.parse(Object.entries(h.records()).find(([k]) => k.endsWith("/state.json"))![1]);
+    expect(state.done.S4.result, h.transcript.join("\n")).toBe("fail");
+    expect(state.done.S4.checks["SETUP-AC-011"]).toBe("fail");
+    const s4 = Object.entries(h.records()).filter(([k]) => /\/steps\/\d+-S4\.json$/.test(k)).map(([, b]) => JSON.parse(b)).at(-1);
+    expect(s4.observations).toEqual(expect.arrayContaining([expect.objectContaining({ id: "the user's token unchanged", pass: false })]));
+    // S5's setup run did not change it again: its check compares with the token as it was pasted, so it fails too.
+    expect(state.done.S5.checks["SETUP-AC-011"]).toBe("fail");
+  }, 300_000);
+
   // Edge case of "a pasted token never reaches a record" (DEC-0793): the agent passes the pasted value to
   // `answer` instead of saving it as the prompt says.
   it("keeps the user's token out of every record and the output when the agent passes it to `answer` instead of saving it", async () => {
