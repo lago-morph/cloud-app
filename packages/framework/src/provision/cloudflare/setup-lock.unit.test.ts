@@ -2,7 +2,7 @@
  * The account's setup lock (DEC-0811) on the fake Cloudflare, whose D1 `/query` runs on real SQLite
  * in one transaction per request, as D1 does: one holder at a time, a second taker told who holds
  * it, a lock past its expiry taken over, renew and release only by the owner, a lost create race on
- * the lock database, and an unclear answer retried. No network.
+ * the lock database, an unclear create answer, and an unclear answer retried. No network.
  */
 import { describe, expect, it } from "vitest";
 import { ACCOUNT, FakeCloud } from "./fake-cloud.test-support.js";
@@ -54,6 +54,12 @@ describe("acquireSetupLock (DEC-0811)", () => {
   it("renew extends the owner's lock; once another run took the expired lock over, renew throws SetupLockLost and release leaves the new owner's lock", async () => {
     const cloud = new FakeCloud();
     const a = lockOf(await take(cloud, "run-a", 30));
+    // The TTL is the one asked for, counted on D1's clock.
+    const taken = (await readSetupLock(cloud.api, ACCOUNT))?.remainingSeconds ?? 0;
+    expect(taken).toBeGreaterThan(27);
+    expect(taken).toBeLessThanOrEqual(30);
+    // Renewing a lock close to its expiry moves the expiry a whole TTL on from now.
+    cloud.d1Sql.get(cloud.d1Databases.find((d) => d.name === LOCK_DATABASE)!.uuid)!.exec("UPDATE setup_lock SET expires_at = unixepoch() + 2");
     await a.renew();
     expect((await readSetupLock(cloud.api, ACCOUNT))?.remainingSeconds).toBeGreaterThan(27);
     expire(cloud);
@@ -99,6 +105,17 @@ describe("acquireSetupLock (DEC-0811)", () => {
     expect(b).toEqual({ held: expect.objectContaining({ holder: "host-of-run-a" }) as unknown });
     expect(cloud.d1Databases.map((d) => d.name)).toEqual([LOCK_DATABASE]);
     expect(cloud.requests.filter((r) => r === `POST /accounts/${ACCOUNT}/d1/database`)).toHaveLength(2);
+  });
+
+  it("a create of the lock database whose answer is unclear (a 502 after D1 made it) finds the database it made and takes the lock", async () => {
+    const cloud = new FakeCloud();
+    const unclear: typeof cloud.api = async (method, p, body) => {
+      const reply = await cloud.api(method, p, body);
+      return method === "POST" && p === `/accounts/${ACCOUNT}/d1/database` ? { status: 502, body: "Bad Gateway" } : reply;
+    };
+    const a = await acquireSetupLock(unclear, ACCOUNT, { owner: "run-a", holder: "host-of-run-a" });
+    expect(lockOf(a).owner).toBe("run-a");
+    expect(cloud.d1Databases.map((d) => d.name)).toEqual([LOCK_DATABASE]);
   });
 
   it("a refused D1 request (no D1 Write) fails naming it", async () => {
