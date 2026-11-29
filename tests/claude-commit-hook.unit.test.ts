@@ -533,13 +533,14 @@ describe("the hook script and its registration", () => {
       hooks: { PreToolUse: { matcher: string; hooks: { type: string; command: string; timeout?: number }[] }[] };
     };
     // Other Bash hooks may sit beside it (the beads kit adds one, PR #185); the commit hook itself is
-    // registered exactly once, in an entry of its own on matcher Bash, with a timeout of at least 120 s.
+    // registered exactly once, in an entry of its own on matcher Bash, with DEC-0634's timeout of 300 s:
+    // the hook keeps its own budget of 280 s below it, and a hook that outruns its timeout lets the commit through.
     const isCommitHook = (h: { command: string }) => h.command.includes("scripts/claude-commit-hook.mjs");
     const entries = settings.hooks.PreToolUse.filter((e) => e.hooks.some(isCommitHook));
     expect(entries).toHaveLength(1);
     expect(entries[0]?.matcher).toBe("Bash");
     expect(entries[0]?.hooks).toEqual([expect.objectContaining({ type: "command", command: expect.stringContaining("scripts/claude-commit-hook.mjs") })]);
-    expect(entries[0]?.hooks[0]?.timeout).toBeGreaterThanOrEqual(120);
+    expect(entries[0]?.hooks[0]?.timeout).toBe(300);
   });
 
   it("is never shipped to apps: the template's settings have no hooks (TS-18)", () => {
