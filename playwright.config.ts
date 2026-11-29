@@ -13,8 +13,11 @@ import { defineConfig } from "@playwright/test";
 // (the classifier unit tests parse it first).
 const E2E_UI: string[] = (JSON.parse(readFileSync(new URL("./scripts/ci/path-map.json", import.meta.url), "utf8")) as { e2e: { ui: string[] } }).e2e.ui.map((p) => p.replace(/^tests\/compliance\/e2e\//, ""));
 
+// globalSetup: one mock-oauth2-server container for the whole run, started by the first test that asks
+// for it and removed at the end (tests/support/mock-oauth2/global-setup.ts, DEC-0814).
 export default defineConfig({
   outputDir: "test-results",
+  globalSetup: "./tests/support/mock-oauth2/global-setup.ts",
   projects: [
     {
       name: "integration",

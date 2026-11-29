@@ -2,5 +2,8 @@
   // Root tooling: runner configs and shared test support. The framework has its own project
   // (packages/framework/tsconfig.json); `npm run typecheck` checks both.
   "extends": "./tsconfig.node.json",
+  // Lets a support module that plain `node` also runs (tests/support/mock-oauth2/docker-local.ts for
+  // `npm run docker:start`) import its siblings by their `.ts` name; Node strips the types (DEC-0814).
+  "compilerOptions": { "allowImportingTsExtensions": true },
   "include": ["*.config.ts", "tests/support/**/*.ts", "tests/skill/**/*.ts"]
 }

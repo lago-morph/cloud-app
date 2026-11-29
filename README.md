@@ -87,7 +87,9 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` builds the framework, then typechecks, lints and runs the unit tests and the template and reference apps' checks. Start with [docs/README.md](docs/README.md) for the specification, and [docs/RELEASING.md](docs/RELEASING.md) for how releases are published.
+`npm run verify` builds the framework, then typechecks, lints and runs the unit tests and the template and reference apps' checks. The integration and e2e tests that sign in through the auth app need Docker with its daemon running: they run mock-oauth2-server from its pinned image, one container per test run, started by the first test that needs it and removed at the end (also on Ctrl-C). To keep one running across runs instead, `eval "$(npm run -s docker:start)"` starts it and sets `MOCK_OAUTH2_URL`; `npm run docker:stop` removes it.
+
+Start with [docs/README.md](docs/README.md) for the specification, and [docs/RELEASING.md](docs/RELEASING.md) for how releases are published.
 
 ## License
 
