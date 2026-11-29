@@ -78,6 +78,22 @@ export interface SetupRecordInput {
   readonly now: () => Date;
 }
 
+/** Whether `previous` already says what `input` would record (the same completed steps, a `setupVersion` at least the input's). */
+function recordSays(previous: AccountSetupRecord | undefined, input: Pick<SetupRecordInput, "completedSteps" | "setupVersion">): boolean {
+  const completedSteps = SETUP_STEPS.filter((id) => input.completedSteps.includes(id));
+  return (
+    previous !== undefined &&
+    previous.setupVersion >= input.setupVersion &&
+    previous.completedSteps.length === completedSteps.length &&
+    previous.completedSteps.every((id, i) => id === completedSteps[i])
+  );
+}
+
+/** Whether `writeSetupRecord(…, input, false)` would write nothing now. Reads only. */
+export async function setupRecordSays(api: CloudflareApi, accountId: string, input: Pick<SetupRecordInput, "completedSteps" | "setupVersion">): Promise<boolean> {
+  return recordSays(await readSetupRecord(api, accountId), input);
+}
+
 /**
  * Writes the setup record unless the stored one already says the same: the same completed steps
  * and a `setupVersion` at least the input's (`changed` forces the write: the run applied a step). A stored higher `setupVersion` is kept: an older release re-running setup on
@@ -95,12 +111,7 @@ export async function writeSetupRecord(
   const stored = await readAccountObject(api, accountId);
   const previous = parseSetupRecord(stored);
   const completedSteps = SETUP_STEPS.filter((id) => input.completedSteps.includes(id));
-  const same =
-    previous !== undefined &&
-    previous.setupVersion >= input.setupVersion &&
-    previous.completedSteps.length === completedSteps.length &&
-    previous.completedSteps.every((id, i) => id === completedSteps[i]);
-  if (same && !changed) return previous;
+  if (recordSays(previous, input) && !changed && previous !== undefined) return previous;
   const record: AccountSetupRecord = {
     setupVersion: Math.max(input.setupVersion, previous?.setupVersion ?? 0),
     frameworkVersion: input.frameworkVersion,

@@ -57,6 +57,8 @@ Amendment for v0.2.0 (Origin: owner, plan-v0.2.0 §1 D10, §5.2 · Decision: DEC
 
 Amendment (Origin: owner, SETUP-AC-011 live run · Decision: DEC-0802): on Cloudflare, every message that sends the owner to the account setup (the deploy preflight's missing shared resources, a missing or invalid signing credential or `workers.dev` subdomain, a production `remove` whose backup bucket is missing) names `npm run cloudflare-setup`, the starter's script for `cloudflare-setup`, instead of `setup-account --target cloudflare`. The core takes the command from the target (`TargetOperations.setupCommand`, default `setup-account --target <target>`) and still never branches on the target. Where this document says a message points to `setup-account`, on Cloudflare it points to `npm run cloudflare-setup`.
 
+Amendment (Origin: owner, bead ca-cbp.10 · Decision: DEC-0819): `setup-account` takes the target's account setup lock (`TargetOperations.lockSetup`, optional) after its read-only checks and before its first write, only when it would write. Held by another run, it prints that run's message (on Cloudflare the one `cloudflare-setup` and the admin app's Account setup page print, setup.md SETUP-REQ-001), writes nothing and exits 1. Under the lock it inspects the shared resources again; it renews the lock between creating them and recording the setup, and frees it at the end, on a failure and on an interrupt (SIGINT, SIGTERM). A target without a shared account setup (local) has no lock.
+
 #### PROV-REQ-005 — Test stages
 Origin: owner · Derives from: SYS-REQ-020 · Decision: DEC-0081
 

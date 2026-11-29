@@ -50,11 +50,16 @@ export interface AuthAppDeployOptions {
 }
 
 /** Deploys the auth app and its database; its public origin. */
-export async function deployAuthApp(api: CloudflareApi, accountId: string, options: AuthAppDeployOptions): Promise<{ origin: string; databaseId: string; databaseCreated: boolean }> {
-  const stored = await storedSecrets(api, accountId, options.storeId);
+/** Read only: throws, naming it, when the sign-in client's ID or secret is not in Secrets Store (the deploy's prerequisite). */
+export async function requireSignInClient(api: CloudflareApi, accountId: string, storeId: string): Promise<void> {
+  const stored = await storedSecrets(api, accountId, storeId);
   for (const name of [CLIENT_SECRET_NAMES.signin.id, CLIENT_SECRET_NAMES.signin.secret]) {
     if (!stored.has(name)) throw new Error(`the sign-in client's ${name} is not in Secrets Store: run npm run cloudflare-setup first`);
   }
+}
+
+export async function deployAuthApp(api: CloudflareApi, accountId: string, options: AuthAppDeployOptions): Promise<{ origin: string; databaseId: string; databaseCreated: boolean }> {
+  await requireSignInClient(api, accountId, options.storeId);
   const db = await ensureAuthDatabase(api, accountId);
   const origin = appOrigin("signin", options.subdomain);
   const secret = (name: string, secretName: string) => ({ type: "secrets_store_secret", name, store_id: options.storeId, secret_name: secretName });

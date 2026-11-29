@@ -129,7 +129,7 @@ describe("lockHeldText (DEC-0811)", () => {
   it("names where the other run is, how long ago it started, what to do, and when a crashed run's lock frees itself", () => {
     expect(lockHeldText({ holder: "laptop", ageSeconds: 130, remainingSeconds: 470 }, "npm run cloudflare-setup")).toBe(
       [
-        "Another cloudflare-setup run is setting up this Cloudflare account (on laptop, started 2 minutes ago), so this run changed nothing.",
+        "Another setup run is setting up this Cloudflare account (on laptop, started 2 minutes ago), so this run changed nothing.",
         "Wait for it to finish, then run npm run cloudflare-setup again.",
         "If no other run is going on (one crashed or was stopped), its lock frees itself within 8 minutes; then run npm run cloudflare-setup again.",
       ].join("\n"),

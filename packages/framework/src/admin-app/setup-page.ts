@@ -4,8 +4,15 @@
  * this page is optional. With the person's grant (PAR-447 `setup`), in order:
  * the steps that module lists.
  * Each step is idempotent, so the page can be run again. No secret value is shown or logged.
+ *
+ * The page always writes (it uploads the auth app again and writes the setup record), so it always
+ * takes the account's setup lock (DEC-0811, DEC-0819) after the read-only checks, over the same
+ * HTTP API with the page's grant (`d1.write`; no D1 binding). Another run holding it: the same
+ * message as `cloudflare-setup`'s, nothing written. A Worker gets no stop signal: the lock is freed
+ * in `finally`, and a request that dies holds it until its expiry.
  */
 import { runAccountSetup } from "../provision/cloudflare/account-setup-run.js";
+import { lockHeldText, SetupLockHeld } from "../provision/cloudflare/setup-lock.js";
 import type { AdminPage, GrantContext } from "./app.js";
 import { esc } from "./html.js";
 
@@ -16,10 +23,24 @@ export interface SetupPageOptions {
   readonly frameworkVersion: string;
 }
 
+/** Where the page's run says it runs, to a run that finds the lock held. */
+export const ADMIN_LOCK_HOLDER = "the admin app";
+/** How a person runs the page again, as the lock's message says it. */
+const AGAIN = "Account setup on the admin app";
+
 export function createSetupPage(options: SetupPageOptions): AdminPage {
   async function run(ctx: GrantContext): Promise<string> {
     // The same account setup `cloudflare-setup` runs with the user's token (DEC-0798).
-    const { lines } = await runAccountSetup(ctx.api, ctx.accountId, { authAppSource: options.authAppSource, frameworkVersion: options.frameworkVersion, now: ctx.now });
+    let lines: readonly string[];
+    try {
+      ({ lines } = await runAccountSetup(ctx.api, ctx.accountId, { authAppSource: options.authAppSource, frameworkVersion: options.frameworkVersion, now: ctx.now, lock: { owner: crypto.randomUUID(), holder: ADMIN_LOCK_HOLDER } }));
+    } catch (error) {
+      if (!(error instanceof SetupLockHeld)) throw error;
+      return lockHeldText(error.held, AGAIN)
+        .split("\n")
+        .map((l, i) => `<p${i === 0 ? ' class="warn"' : ""}>${esc(l)}</p>`)
+        .join("");
+    }
     return `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><p>Next: create the everyday token on <a href="/everyday">Everyday token</a>.</p>`;
   }
   return {

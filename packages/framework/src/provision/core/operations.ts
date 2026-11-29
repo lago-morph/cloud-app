@@ -131,6 +131,18 @@ export interface MigrationCheckInput {
   readonly migrations: Histories;
 }
 
+/** `lockSetup`'s answer: the lock this run holds, or the message for a lock another run holds. */
+export type SetupLockGate =
+  | {
+      readonly lock: {
+        /** Extends the lock; throws when another run took it over after it expired. */
+        renew(): Promise<void>;
+        /** Frees it; never frees another run's. */
+        release(): Promise<void>;
+      };
+    }
+  | { readonly held: string };
+
 export interface TargetOperations {
   /** The target's name, for messages only (`cloudflare`). The core never branches on it. */
   readonly target: string;
@@ -170,6 +182,14 @@ export interface TargetOperations {
    * names of what it wrote.
    */
   recordSetup(): Promise<readonly string[]>;
+  /**
+   * `setup-account`, after its read-only checks and before its first write: the account's setup
+   * lock, which every path that writes the account setup takes (Cloudflare: DEC-0811, DEC-0819).
+   * `undefined` when there is nothing to write (`absent` is empty and the setup record already
+   * says so): no lock is taken. `held`: another run holds it; the text says so, and how to retry.
+   * A target without a shared account setup has none.
+   */
+  lockSetup?(absent: readonly SharedResource[]): Promise<SetupLockGate | undefined>;
 
   /** Deploy step 3: long-lived infrastructure only (buckets, roles), no new app code. */
   deployInfrastructure(input: DeployInput): Promise<void>;

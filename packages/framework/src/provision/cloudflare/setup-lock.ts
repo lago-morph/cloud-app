@@ -1,8 +1,10 @@
 /**
- * The account's setup lock (DEC-0811): one `cloudflare-setup` run at a time writes the account
- * setup. Without it, two runs on a new or outdated account delete each other's OAuth clients, leave
- * the signing record naming a token the other run deleted, race on the setup record, and can make
- * two Secrets Stores.
+ * The account's setup lock (DEC-0811, DEC-0819): one run at a time writes the account setup, of
+ * all three paths that write it: `cloudflare-setup`, `setup-account --target cloudflare`
+ * (`target.ts`) and the admin app's Account setup page (`account-setup-run.ts`, in the Worker, over
+ * the same HTTP API with the page's grant). Without it, two runs on a new or outdated account delete
+ * each other's OAuth clients, leave the signing record naming a token the other run deleted, race
+ * on the setup record, and can make two Secrets Stores.
  *
  * The lock is one row in the D1 database `LOCK_DATABASE`, table `setup_lock` (`id` always 1). A D1
  * `/query` request runs as one transaction, so each operation below is one atomic compare-and-set,
@@ -19,7 +21,7 @@
  * Not an R2 object with a conditional write: the R2 object endpoints of `api.cloudflare.com` ignore
  * conditional headers (a GET with a non-matching `If-Match` answers 200, read-only live check
  * 2026-11-29), and the API seam sends none. Bucket or object creation alone cannot take over a
- * stale lock without a race. No Node module is used, so the admin app could share this.
+ * stale lock without a race. No Node module is used, so the admin app's Worker runs it too (DEC-0819).
  */
 import type { CloudflareApi } from "./api.js";
 import { d1Client, D1RequestError, type D1Row } from "./d1/client.js";
@@ -64,8 +66,16 @@ export type LockAttempt = { readonly lock: SetupLock } | { readonly held: LockHo
 
 export class SetupLockLost extends Error {
   constructor() {
-    super(`this run's setup lock expired and another cloudflare-setup run took it over; that run finishes the setup (or run npm run cloudflare-setup again once it has)`);
+    super(`this run's setup lock expired and another setup run took it over; that run finishes the setup (or run npm run cloudflare-setup again once it has)`);
     this.name = "SetupLockLost";
+  }
+}
+
+/** Thrown where a path's flow cannot return early (`runAccountSetup`): another run holds the lock. */
+export class SetupLockHeld extends Error {
+  constructor(readonly held: LockHolder) {
+    super(`another setup run is setting up this Cloudflare account (on ${held.holder}), so this run changed nothing`);
+    this.name = "SetupLockHeld";
   }
 }
 
@@ -143,11 +153,11 @@ export async function readSetupLock(api: CloudflareApi, accountId: string): Prom
   return row === undefined ? undefined : { owner: String(row.owner), holder: String(row.holder), remainingSeconds: num(row.remaining) };
 }
 
-/** What a run that finds the lock held prints (DEC-0811). */
+/** What a run of any path that finds the lock held says (DEC-0811, DEC-0819); `setupCommand` is how to run that path again. */
 export function lockHeldText(held: LockHolder, setupCommand: string): string {
   const minutes = (s: number) => Math.max(1, Math.ceil(s / 60));
   return [
-    `Another cloudflare-setup run is setting up this Cloudflare account (on ${held.holder}, started ${held.ageSeconds < 60 ? "less than a minute" : `${String(Math.floor(held.ageSeconds / 60))} minute${held.ageSeconds < 120 ? "" : "s"}`} ago), so this run changed nothing.`,
+    `Another setup run is setting up this Cloudflare account (on ${held.holder}, started ${held.ageSeconds < 60 ? "less than a minute" : `${String(Math.floor(held.ageSeconds / 60))} minute${held.ageSeconds < 120 ? "" : "s"}`} ago), so this run changed nothing.`,
     `Wait for it to finish, then run ${setupCommand} again.`,
     `If no other run is going on (one crashed or was stopped), its lock frees itself within ${String(minutes(held.remainingSeconds))} minute${minutes(held.remainingSeconds) === 1 ? "" : "s"}; then run ${setupCommand} again.`,
   ].join("\n");

@@ -245,7 +245,8 @@ describe("setup-account --target cloudflare on the steps (PROV-REQ-004, DEC-0577
       frameworkVersion: "0.1.0",
     });
     expect((await runSetupAccount(target, captureIo())).status).toBe(0);
-    expect(writes(cloud).at(-1)).toBe(`PUT /accounts/${ACCOUNT}/r2/buckets/sst-state/objects/framework%2Faccount.json`);
+    // The last write but the setup lock's (DEC-0819), which is freed after it.
+    expect(writes(cloud).filter((r) => !r.includes("/d1/database")).at(-1)).toBe(`PUT /accounts/${ACCOUNT}/r2/buckets/sst-state/objects/framework%2Faccount.json`);
     expect(await checkAccountSetup(cloud.everydayApi, ACCOUNT, 1)).toEqual({
       record: { setupVersion: 1, frameworkVersion: "0.1.0", appliedAt: NOW.toISOString(), completedSteps: [...SETUP_STEPS] },
       current: true,

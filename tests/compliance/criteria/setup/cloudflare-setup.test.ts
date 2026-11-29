@@ -587,7 +587,7 @@ if (isLocal()) {
     const notLock = (r: string) => !/\/d1\/database(\/[^/?]+\/query)?(\?|$)/.test(r.split(" ")[1] ?? "");
     const lockOf = (world: SetupWorld) => readSetupLock(world.cloud().api, ACCOUNT);
 
-    it(tag("SETUP-AC-012", "two runs interleaved on a new account: the second says another cloudflare-setup run is setting up the account, where, and when a crashed run's lock frees itself; it writes nothing but its lock attempt and exits 1; the first completes with one admin and one sign-in client in one Secrets Store; the lock is then free"), async () => {
+    it(tag("SETUP-AC-012", "two runs interleaved on a new account: the second says another setup run is setting up the account, where, and when a crashed run's lock frees itself; it writes nothing but its lock attempt and exits 1; the first completes with one admin and one sign-in client in one Secrets Store; the lock is then free"), async () => {
       const world = freshWorld();
       const t = addToken(world, "ac012");
       const homeDir = home(credential(t.value));
@@ -597,7 +597,7 @@ if (isLocal()) {
       const b = heldRun(world);
       const second = await runSetup("AC-012 second run", world, await project(), { home: homeDir, apiFor: b.apiFor, lockHolder: "machine-two" });
       expect(second.status, second.all).toBe(1);
-      expect(second.out).toMatch(/Another cloudflare-setup run is setting up this Cloudflare account \(on machine-one, started [^)]+ ago\)/);
+      expect(second.out).toMatch(/Another setup run is setting up this Cloudflare account \(on machine-one, started [^)]+ ago\)/);
       expect(second.out).toContain("npm run cloudflare-setup again");
       expect(second.out).toMatch(/frees itself within 10 minutes/);
       expect(b.sent.filter((r) => !r.startsWith("GET ")).filter(notLock), "the second run's writes").toEqual([]);
