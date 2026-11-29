@@ -158,6 +158,33 @@ describe("version-check (plan-setup-wizard §4.8a)", () => {
     expect(quiet.out).toContain("Nothing to do");
   });
 
+  it("an app on a release candidate is told about a final release on latest that is newer than a newer candidate on next, with plain npm run upgrade", async () => {
+    const d = deps(temp(), "0.2.0", {}, "0.2.0-rc03");
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), d);
+    expect(r.out).toContain("A newer release, 0.2.0, is on npm: Faster deploys. To move this app to it: `npm run upgrade`.");
+    expect(r.out).not.toContain("0.2.0-rc03");
+    expect(r.out).not.toContain("--next");
+    expect(d.headlines).toEqual(["0.2.0"]);
+  });
+
+  it("an app on a release candidate whose latest lookup fails is still told about a newer candidate on next", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), new Error("timeout"), {}, "0.2.0-rc03"));
+    expect(r.err).toBe("");
+    expect(r.out).toContain("A newer release candidate, 0.2.0-rc03, is on npm (dist-tag next)");
+  });
+
+  it("an app on a release candidate ignores a malformed version on next and still compares against latest", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), "0.2.0", {}, "9.9.9-"));
+    expect(r.err).toBe("");
+    expect(r.out).toContain("A newer release, 0.2.0, is on npm");
+    expect(r.out).not.toContain("--next");
+  });
+
+  it("an app on a release candidate newer than both latest and next is told nothing", async () => {
+    const r = await check(app("0.3.0-rc01", "0.3.0-rc01"), deps(temp(), "0.2.0", {}, "0.2.0-rc05"));
+    expect(r.out).toContain("Nothing to do");
+  });
+
   it("an app without the framework installed but pinned at a release candidate follows next too", async () => {
     const dir = app(undefined, "0.2.0-rc01");
     writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { "@lago-morph/prototype-framework": "0.2.0-rc01" } }));

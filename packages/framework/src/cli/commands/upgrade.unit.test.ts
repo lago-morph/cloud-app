@@ -204,6 +204,26 @@ describe("upgrade (plan-setup-wizard §4.8a)", () => {
     expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(before);
   });
 
+  it("with no version, an app on a release candidate takes a final release on latest that is newer than the candidate on next", async () => {
+    const dir = appAt("0.2.0-rc01");
+    const d = fakes(dir, { tags: { latest: at("0.2.0"), next: at("0.2.0-rc02") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect(pinned(dir)).toBe("0.2.0");
+    expect(r.out).toContain("npm's latest is 0.2.0 and next is 0.2.0-rc02; moving to the newer, 0.2.0");
+  });
+
+  it("with no version, an app on a release candidate stops, unchanged, when npm's latest cannot be read or npm names a malformed version", async () => {
+    for (const tags of [{ next: at("0.2.0-rc02") }, { latest: at("0.1.1"), next: at("not-a-version") }, { latest: at("^0.2.0"), next: at("0.2.0-rc02") }]) {
+      const dir = appAt("0.2.0-rc01");
+      const before = readFileSync(join(dir, "package.json"), "utf8");
+      const d = fakes(dir, { tags });
+      await expect(upgrade(dir, d), JSON.stringify(tags)).rejects.toThrow();
+      expect(d.calls, JSON.stringify(tags)).not.toContain("install");
+      expect(readFileSync(join(dir, "package.json"), "utf8"), JSON.stringify(tags)).toBe(before);
+    }
+  });
+
   it("a failed verify exits 1, keeps the upgrade, and says how to go back", async () => {
     const dir = app();
     const r = await upgrade(dir, fakes(dir, { verify: false }));
