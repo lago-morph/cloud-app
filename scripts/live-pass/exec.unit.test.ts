@@ -1,8 +1,10 @@
 // Unit tests for how the live-pass runner runs commands (scripts/live-pass/lib/exec.mjs): which
 // environment the framework sees, and what a command record holds. Written from the brief: the
-// framework keeps reading the variables it already reads, each set only for the command that needs it
-// (DEC-0793); the owner's token is for the runner only; records hold arguments, exit code, timing and
-// scrubbed output.
+// framework reads its one credential from the environment, then from the secrets file
+// (CLOUDFLARE_SECRETS_FILE, else ~/.secrets/cloudflare; DEC-0795, SETUP-REQ-002); the user's token is
+// set only for the command that needs it (DEC-0793, DEC-0813); the runner's own home directory's secrets
+// file (the primary Cloudflare account's) is never read; the owner's token is for the runner only;
+// records hold arguments, exit code, timing and scrubbed output.
 import { describe, expect, it, vi } from "vitest";
 import { childEnv, runCommand } from "./lib/exec.mjs";
 import { createScrubber } from "./lib/scrub.mjs";
@@ -15,48 +17,61 @@ const BASE = {
   LIVE_PASS_OWNER_TOKEN: "owner-token-value-0123456789",
   CLOUDFLARE_ACCOUNT_ID: "primary-account-id",
   CLOUDFLARE_API_TOKEN: "primary-account-token-0123456789",
-  CLOUDFLARE_BOOTSTRAP_TOKEN: "stale-boot-token-value-0123456789",
+  CLOUDFLARE_SECRETS_FILE: "/root/.secrets/other-cloudflare",
   CLOUDFLARE_EMAIL: "someone@example.com",
 };
 const TEST_ACCOUNT = "test-account-id";
+const FILE = "/run/secrets/cloudflare";
+const opts = (o: Record<string, unknown> = {}) => ({ accountId: TEST_ACCOUNT, secretsFile: FILE, ...o });
 
 describe("childEnv", () => {
   it("never passes the runner's own variables to a command", () => {
-    const env = childEnv(BASE, { accountId: TEST_ACCOUNT });
+    const env = childEnv(BASE, opts());
     expect(Object.keys(env).filter((k) => k.startsWith("LIVE_PASS_"))).toEqual([]);
   });
 
   it("never passes a Cloudflare variable of the sandbox's own environment (the primary Cloudflare account's), only the test Cloudflare account's ID", () => {
-    const env = childEnv(BASE, { accountId: TEST_ACCOUNT });
+    const env = childEnv(BASE, opts());
     expect(env.CLOUDFLARE_API_TOKEN).toBeUndefined();
-    expect(env.CLOUDFLARE_BOOTSTRAP_TOKEN).toBeUndefined();
     expect(env.CLOUDFLARE_EMAIL).toBeUndefined();
     expect(env.CLOUDFLARE_ACCOUNT_ID).toBe(TEST_ACCOUNT);
   });
 
   it("passes a token only when the step sets it, for that one command", () => {
-    expect(childEnv(BASE, { accountId: TEST_ACCOUNT, set: { CLOUDFLARE_BOOTSTRAP_TOKEN: "starter-value-0123456789" } }).CLOUDFLARE_BOOTSTRAP_TOKEN).toBe("starter-value-0123456789");
-    const everyday = childEnv(BASE, { accountId: TEST_ACCOUNT, set: { CLOUDFLARE_API_TOKEN: "everyday-value-0123456789" } });
-    expect(everyday.CLOUDFLARE_API_TOKEN).toBe("everyday-value-0123456789");
-    expect(everyday.CLOUDFLARE_BOOTSTRAP_TOKEN).toBeUndefined();
+    const user = childEnv(BASE, opts({ set: { CLOUDFLARE_API_TOKEN: "user-value-0123456789" } }));
+    expect(user.CLOUDFLARE_API_TOKEN).toBe("user-value-0123456789");
+    expect(childEnv(BASE, opts()).CLOUDFLARE_API_TOKEN).toBeUndefined();
   });
 
-  it("refuses to build an environment without the test Cloudflare account's ID", () => {
-    expect(() => childEnv(BASE, {})).toThrow(/account/);
+  it("always points the framework's secrets file at the runner's own file, never at the home directory's ~/.secrets/cloudflare or the sandbox's CLOUDFLARE_SECRETS_FILE", () => {
+    expect(childEnv(BASE, opts()).CLOUDFLARE_SECRETS_FILE).toBe(FILE);
+    // A step may point it at another file of its own (S1: a file that does not exist), never unset it.
+    expect(childEnv(BASE, opts({ set: { CLOUDFLARE_SECRETS_FILE: "/run/secrets/absent" } })).CLOUDFLARE_SECRETS_FILE).toBe("/run/secrets/absent");
+    expect(() => childEnv(BASE, opts({ set: { CLOUDFLARE_SECRETS_FILE: undefined } }))).toThrow(/secrets file/);
+  });
+
+  it("a step may take the account ID away (S1: no credential at all)", () => {
+    expect(childEnv(BASE, opts({ set: { CLOUDFLARE_ACCOUNT_ID: undefined } })).CLOUDFLARE_ACCOUNT_ID).toBeUndefined();
+  });
+
+  it("refuses to build an environment without the test Cloudflare account's ID or the runner's secrets file", () => {
+    expect(() => childEnv(BASE, { secretsFile: FILE })).toThrow(/account/);
+    expect(() => childEnv(BASE, { accountId: TEST_ACCOUNT })).toThrow(/secrets file/);
+    expect(() => childEnv(BASE, { accountId: TEST_ACCOUNT, secretsFile: "relative/cloudflare" })).toThrow(/secrets file/);
   });
 
   it("protects the owner token's ID from the framework (PAR-361), and keeps any IDs already protected", () => {
-    expect(childEnv(BASE, { accountId: TEST_ACCOUNT, protectIds: ["id1"] }).PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS).toBe("id1");
-    expect(childEnv({ ...BASE, PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS: "id0" }, { accountId: TEST_ACCOUNT, protectIds: ["id1"] }).PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS).toBe("id0,id1");
+    expect(childEnv(BASE, opts({ protectIds: ["id1"] })).PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS).toBe("id1");
+    expect(childEnv({ ...BASE, PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS: "id0" }, opts({ protectIds: ["id1"] })).PROTOTYPE_FRAMEWORK_PROTECTED_TOKEN_IDS).toBe("id0,id1");
   });
 
   it("behind a proxy, sets NODE_USE_ENV_PROXY=1 as the framework requires", () => {
-    expect(childEnv({ ...BASE, HTTPS_PROXY: "http://proxy:1" }, { accountId: TEST_ACCOUNT }).NODE_USE_ENV_PROXY).toBe("1");
-    expect(childEnv(BASE, { accountId: TEST_ACCOUNT }).NODE_USE_ENV_PROXY).toBeUndefined();
+    expect(childEnv({ ...BASE, HTTPS_PROXY: "http://proxy:1" }, opts()).NODE_USE_ENV_PROXY).toBe("1");
+    expect(childEnv(BASE, opts()).NODE_USE_ENV_PROXY).toBeUndefined();
   });
 
   it("keeps unrelated variables such as PATH and HOME", () => {
-    expect(childEnv(BASE, { accountId: TEST_ACCOUNT })).toMatchObject({ PATH: "/usr/bin", HOME: "/root" });
+    expect(childEnv(BASE, opts())).toMatchObject({ PATH: "/usr/bin", HOME: "/root" });
   });
 });
 
