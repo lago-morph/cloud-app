@@ -12,7 +12,7 @@ If you are evaluating a development release (release candidate), use `@next` ins
 
 `npm create @lago-morph/prototype-app` runs this package (npm maps `@scope/name` to `@scope/create-name`). It:
 
-1. copies the framework's template app into `my-app` (the folder must be empty or not exist);
+1. copies the framework's template app into `my-app` (the folder must be empty or not exist, unless you pass `--force`, below);
 2. names the app after the folder: `package.json` `name`, and the app name in `src/app.ts` and `index.html` (1 to 20 lowercase letters and digits; pass `--name` to choose another);
 3. pins `@lago-morph/prototype-framework` at the release that matches this package's version;
 4. copies the Claude Code skill for the framework into `.claude/skills/prototype-framework/`, so Claude Code finds it in the app's folder;
@@ -37,7 +37,7 @@ Pass options after `--` with `npm create`, for example `npm create @lago-morph/p
 | `--framework <spec>` | Another dependency spec for the framework, such as a `file:` tarball path |
 | `--no-install` | Skip `npm install`, and the local secrets that need it |
 | `--no-skill` | Do not copy the skill (install the plugin instead, below) |
-| `--force` | Overwrite files in a folder that is not empty. An existing `.claude/settings.json` and `.gitignore` are merged with the template's instead (your keys and lines kept, the template's added); a `.claude/settings.json` that is not valid JSON stops the run with nothing changed |
+| `--force` | Use a folder that is not empty without overwriting anything: every file already there is kept as it is, only the template files it lacks are added, and the files skipped are listed at the end. An existing `package.json` gains the template's missing `dependencies`, `devDependencies` and `scripts` entries (your values and other keys kept; no other template key, such as `"type": "module"`, is added). An existing `.claude/settings.json` and `.gitignore` are merged with the template's (your keys and lines kept, the template's added). An existing skill copy in `.claude/skills/prototype-framework/` is kept; `npm run upgrade` refreshes it. A `package.json` or `.claude/settings.json` that is not valid JSON stops the run with nothing changed |
 
 ## The skill as a Claude Code plugin
 
