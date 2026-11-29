@@ -1,21 +1,23 @@
-// The live pass's steps, in order, all in one Claude session (DEC-0793): part 1 (the starter tokens;
-// setup in the admin app), the checkpoint, part 2 (the everyday token; stages, sign-ins, role change,
-// removal), the finish. In the state and the records a part is a "session" (1 or 2).
+// The live pass's steps, in order, all in one Claude session (DEC-0793, DEC-0813): part 1 (the setup
+// as a new user meets it: no credential, a bad paste, the one token made from the link setup prints,
+// the whole account setup in one run, the re-run; the admin app's sign-in and Status page), the
+// checkpoint, part 2 (stages, sign-ins, role change, removal), the finish. In the state and the records
+// a part is a "session" (1 or 2).
 // Step and check IDs keep the runbook's (ai/implementation/live-pass-v0.2.0.md): S1–S17 are its
-// steps, the others (A-, C-, E-, F-, U-) its checks of points the run left unverified; TOK-… are the
-// owner's starter tokens.
+// steps, the others (A-, C-, E-, F-) its checks of points the run left unverified; TOK is the user's
+// token, the one token the framework uses (DEC-0795).
 //
 // The runner does by API everything that needs no human Cloudflare login: the tester's invitation and
-// role changes, the roll of the everyday token's value, its probe tokens. Each owner prompt is one
-// link, one to three sentences on what to do there and what the owner should see, and the exact reply.
-// Every step records observations: what was expected, what was observed, pass true/false, or null
-// for a fact recorded without a verdict. After a reply the runner verifies what it can through the
-// API, the auth app's database and the Workers logs.
+// role changes, the snapshots, the checks. It never changes the user's token (DEC-0796): it only reads
+// it with the owner's token, and checks after every setup run that it is unchanged (SETUP-AC-011).
+// Each owner prompt is one link, one to three sentences on what to do there and what the owner should
+// see, and the exact reply. Every step records observations: what was expected, what was observed,
+// pass true/false, or null for a fact recorded without a verdict. After a reply the runner verifies
+// what it can through the API, the auth app's database and the Workers logs.
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createApi, describe as describeR } from "./cloudflare.mjs";
-import { OWNER_GROUP_IDS, OWNER_GROUPS } from "./groups.mjs";
+import { linkGroups, OWNER_GROUPS, USER_TOKEN_GROUPS, USER_TOKEN_NAME } from "./groups.mjs";
 import { SECRET } from "./secrets.mjs";
 import { RewindRequest } from "./engine.mjs";
 import { find } from "./snapshot.mjs";
@@ -31,28 +33,17 @@ const STORE = "prototype-framework"; // PAR-437
 const CLIENTS = { admin: "prototype-framework-admin", signin: "prototype-framework-sign-in" };
 const CLIENT_SECRETS = { admin: ["PROTOTYPE_ADMIN_CLIENT_ID", "PROTOTYPE_ADMIN_CLIENT_SECRET"], signin: ["PROTOTYPE_SIGNIN_CLIENT_ID", "PROTOTYPE_SIGNIN_CLIENT_SECRET"] };
 const SIGNING_SECRETS = ["PROTOTYPE_R2_ACCESS_KEY_ID", "PROTOTYPE_R2_SECRET_ACCESS_KEY"];
-const EVERYDAY_NAME = "prototype-framework";
-const EVERYDAY_GROUPS = ["D1 Write", "Secrets Store Read", "Workers R2 Storage Write", "Workers Scripts Write"]; // EVERYDAY_V2, sorted
-const BOOTSTRAP_GROUPS = ["Account API Tokens Write", "OAuth Client Write", "Secrets Store Write", "Workers Scripts Write"];
-/**
- * The starter-token link for the test Cloudflare account (the API cannot make this token, code 1001):
- * the account's own token page, pre-filled with the token's name and its four groups by ID (DEC-0563's
- * link form). The dashboard cannot pre-fill the end date, which the prompt names in one line.
- */
-export function starterTokenLink(accountId) {
-  const keys = BOOTSTRAP_GROUPS.map((g) => ({ key: OWNER_GROUP_IDS[g], type: "edit" }));
-  return `https://dash.cloudflare.com/${accountId}/api-tokens?permissionGroupKeys=${encodeURIComponent(JSON.stringify(keys))}&name=prototype-framework-bootstrap`;
-}
+const SETUP_VERSION = 2; // ACCOUNT_SETUP_VERSION, PAR-332
 export const TESTER_ROLE = "HTTP Applications Read";
 // Every prompt names its login (`who`): "test" is the test account login (the new login whose sign-up made
 // the test Cloudflare account; its Super Administrator), "primary" the primary account login (the login
 // that owns the primary Cloudflare account, invited into the test Cloudflare account). In the records the
 // two are `facts.owner` and `facts.tester`.
 const SHARED_BUCKETS = ["prototype-logs", "sst-state", "prototype-backups"];
-const BOOTSTRAP_MAX_SECONDS = 86_400; // PAR-435
-// Permission group IDs used by the runner's own probe tokens (packages/framework/src/provision/cloudflare/permissions.ts).
-const GROUP_IDS = { workersScriptsWrite: "e086da7e2179491d91ee5f35b3ca210a", r2Write: "bf7481a1826f439697cb59a20b22293e", d1Write: "09b2857d1c31407795e75e3fed8617a1" };
-
+/** Text that belongs to the removed two-token flow (DEC-0796): no setup output may hold it. */
+const TWO_TOKEN_TEXT = ["CLOUDFLARE_BOOTSTRAP_TOKEN", "bootstrap token", "everyday token"];
+/** The token link in setup's output: the dashboard's token page, pre-filled. */
+const TOKEN_LINK = /https:\/\/dash\.cloudflare\.com\/\S*api-tokens\S*/;
 // ---- Small helpers ----
 const out = (rec) => `${rec.stdout}\n${rec.stderr}`;
 const sorted = (a) => [...a].sort();
@@ -61,7 +52,6 @@ const ok = (answer) => /^\s*ok\b/i.test(answer);
 const appUrl = (ctx, stage) => `https://${ctx.state.appName}-${stage}.${ctx.facts.subdomain}.workers.dev`;
 const workerOf = (ctx, stage) => `${ctx.state.appName}-${stage}`;
 const groupsOf = (token) => sorted((token?.policies ?? []).flatMap((p) => p.groups));
-const accountOnly = (token, accountId) => (token?.policies ?? []).every((p) => Object.keys(p.resources ?? {}).every((r) => r === `com.cloudflare.api.account.${accountId}`));
 
 function expectExit(ctx, rec, code, check) {
   ctx.observe("exit code", { check, expected: code, observed: rec.exitCode, pass: rec.exitCode === code });
@@ -79,60 +69,106 @@ function expectNoSecret(ctx, rec, check) {
 const replyCheck = (ctx, answer, what) => ctx.observe("owner reply", { expected: `"ok": ${what}`, observed: answer, pass: ok(answer) });
 const levelOf = (answer) => (/admin/i.test(answer) ? "admin" : /user/i.test(answer) ? "user" : answer);
 
-/** An owner part that asks for a starter token made from the framework's link, pasted into the chat and saved as `name`. */
-function starterTokenPart(name, ttl, { skippable = true } = {}) {
+/** The user's token as the owner's token reads it (never with the user's own token): what SETUP-AC-011 compares before and after. */
+async function userTokenNow(ctx, id) {
+  const t = await ctx.tokenDetails(id);
+  return t.ok ? { id, name: t.name, status: t.status, modified_on: t.modified_on, expires_on: t.expires_on ?? null, policies: t.policies } : { id, error: t.error };
+}
+
+/** The owner part that asks for the user's token, made from the link setup printed (S1), pasted into the chat and saved. */
+function userTokenPart({ when, again = false } = {}) {
   return {
-    saveAs: name,
+    ...(when ? { when } : {}),
+    saveAs: SECRET.user,
     prompt: (ctx) => ({
-      link: starterTokenLink(ctx.state.accountId),
+      link: ctx.facts.tokenLink,
       who: "test",
-      text: [`Set the end date to tomorrow, the one thing the link cannot fill in (${ttl}).`, "Then press \"Continue to summary\" and \"Create Token\", and copy the token's value (only a token made in the dashboard may hold Account API Tokens Edit, so the runner cannot make it)."],
-      reply: skippable ? "paste the value into this chat, or skip" : "paste the value into this chat",
+      text: [
+        ...(again ? ["The user's token was pasted in a container that is gone, and Cloudflare shows a token's value only once, so make a new one from the same link (the analyst deletes the old one)."] : []),
+        `This is the link cloudflare-setup printed: it fills in the name ${USER_TOKEN_NAME} and the six permissions; keep them all, and set the end date to a week from today, as for live-pass-owner.`,
+        "Then press \"Continue to summary\" and \"Create Token\", and copy the token's value.",
+      ],
+      reply: "paste the value into this chat",
     }),
-    async verify(ctx, answer) {
-      if (skippable && /^\s*skip\b/i.test(answer)) {
-        ctx.observe("starter token", { expected: "pasted, or skipped by the owner", observed: "skipped", pass: null });
-        ctx.setFacts({ starterSkipped: { ...(ctx.facts.starterSkipped ?? {}), [name]: true } });
-        return;
-      }
-      if (ctx.facts.starterSkipped?.[name]) ctx.setFacts({ starterSkipped: { ...ctx.facts.starterSkipped, [name]: false } });
-      const value = ctx.secretValue(name);
+    async verify(ctx) {
+      const value = ctx.secretValue(SECRET.user);
       if (!value) {
-        ctx.observe("starter token saved", { expected: `the pasted value saved as ${ctx.vault.dir}/${name}`, observed: "not saved", pass: false });
+        ctx.observe("user's token saved", { check: "TOK", expected: `the pasted value saved as ${ctx.vault.dir}/${SECRET.user}`, observed: "not saved", pass: false });
         return;
       }
-      ctx.secret(name, value);
-      const t = await starterToken(ctx, name, value);
-      ctx.observe("starter token", { expected: "an active account token", observed: { ok: t.ok, status: t.status, kind: t.kind, expiresOn: t.expiresOn, secondsLeft: t.secondsLeft }, pass: t.ok && t.status === "active" });
-      if (t.id) ctx.setFacts({ starterTokenIds: { ...(ctx.facts.starterTokenIds ?? {}), [name]: t.id } });
+      ctx.secret(SECRET.user, value);
+      const v = await ctx.verify(value);
+      ctx.observe("user's token", { check: "TOK", expected: "an active account token of the test Cloudflare account", observed: v.ok ? { id: v.id, status: v.status, kind: v.kind, expiresOn: v.expiresOn } : v.error, pass: v.ok && v.status === "active" && v.kind === "account" });
+      if (!v.ok) return;
+      const t = await userTokenNow(ctx, v.id);
+      const groups = (t.policies ?? []).flatMap((p) => p.groups ?? []).sort();
+      ctx.observe("its name", { check: "TOK", expected: USER_TOKEN_NAME, observed: t.name ?? t.error, pass: t.name === USER_TOKEN_NAME });
+      ctx.observe("its groups", { check: "TOK", expected: USER_TOKEN_GROUPS, observed: groups, pass: same(groups, USER_TOKEN_GROUPS) });
+      const fromLink = linkGroups(ctx.facts.tokenLink ?? "");
+      ctx.observe("the link pre-filled every group", { check: "TOK", expected: fromLink ?? "the groups of the link setup printed", observed: groups, pass: fromLink !== null && same(groups, fromLink) });
+      const earlier = ctx.facts.userToken && ctx.facts.userToken.id !== v.id ? [...(ctx.facts.replacedUserTokenIds ?? []), ctx.facts.userToken.id] : ctx.facts.replacedUserTokenIds;
+      ctx.setFacts({ userToken: { id: v.id, before: t }, ...(earlier ? { replacedUserTokenIds: earlier } : {}) });
     },
   };
 }
 
-/** Why a starter token is asked for again: its value was only in a lost container's secrets directory. */
-function lostStarter(ctx, name) {
-  return `the starter token pasted earlier is not in this container's secrets directory (${ctx.vault.dir}/${name}): a lost container takes it along, so the runner asks for a new one`;
+/** Why the user's token is asked for again: its value was only in a lost container's secrets directory. */
+function lostUserToken(ctx) {
+  return `the user's token pasted earlier is not in this container's secrets directory (${ctx.vault.dir}/${SECRET.user}): a lost container takes it along, so the runner asks for a new one from the same link`;
 }
 
-/** Why a starter token cannot be used: not active, or more than 1 day left (the framework would delete it at once). */
-function unusableStarter(t) {
-  return t.ok ? `the starter token expires ${t.expiresOn ?? "never"} (${t.secondsLeft ?? "no"} s away), more than 1 day: the framework would delete it at once, so nothing ran with it and the runner asks for a new one with tomorrow as the end date` : `the starter token is not usable (${t.error ?? t.status ?? "not active"}), so the runner asks for a new one`;
+/** SETUP-AC-011: the user's token still verifies, with the same ID, status, policies and change time as when it was pasted (the framework never changes it, DEC-0796). */
+async function checkUserTokenUnchanged(ctx, check) {
+  const before = ctx.facts.userToken?.before;
+  const now = await userTokenNow(ctx, ctx.facts.userToken?.id);
+  const value = ctx.secretValue(SECRET.user);
+  const v = value ? await ctx.verify(value) : { ok: false, error: "not in the secrets directory" };
+  const unchanged = !!before && !now.error && now.status === "active" && now.modified_on === before.modified_on && now.expires_on === before.expires_on && JSON.stringify(now.policies) === JSON.stringify(before.policies);
+  ctx.observe("the user's token unchanged", { check, expected: { status: "active", modified_on: before?.modified_on, expires_on: before?.expires_on, policies: "as when it was pasted" }, observed: now.error ?? { status: now.status, modified_on: now.modified_on, expires_on: now.expires_on, policiesSame: JSON.stringify(now.policies) === JSON.stringify(before?.policies) }, pass: unchanged });
+  ctx.observe("the user's token still verifies", { check, expected: `active, ID ${ctx.facts.userToken?.id}`, observed: v.ok ? { id: v.id, status: v.status } : v.error, pass: v.ok && v.id === ctx.facts.userToken?.id, ...(value ? {} : { note: "its value is not in this container: the API record above decides" }) });
 }
 
-/** S4 after a container lost once the bootstrap had finished: the clients and the admin app are there; record it plainly and check them. */
-async function bootstrapAlreadyDone(ctx, snap) {
-  ctx.observe("bootstrap already finished", { check: "S4", expected: "the bootstrap ran in this step", observed: "the admin app and both OAuth clients already exist: the bootstrap finished in a container that was lost before S4 was recorded; it is not run again", pass: null });
-  const id = ctx.facts.starterTokenIds?.[SECRET.starter];
-  ctx.observe("starter token gone from the list", { check: "S4", expected: "absent", observed: find.token(snap, id) ? "present" : "absent", pass: find.token(snap, id) === undefined });
-  const subdomain = snap.subdomain?.subdomain;
-  ctx.observe("workers.dev subdomain", { check: "S4", expected: "registered", observed: subdomain ?? "absent", pass: !!subdomain });
-  if (!subdomain) throw new Error("the test Cloudflare account has no workers.dev subdomain");
-  ctx.setFacts({ subdomain, adminUrl: `https://prototype-admin.${subdomain}.workers.dev`, authUrl: `https://prototype-auth.${subdomain}.workers.dev`, clientIds: Object.fromEntries(["admin", "signin"].map((k) => [k, find.oauthClient(snap, CLIENTS[k])?.client_id ?? find.oauthClient(snap, CLIENTS[k])?.id ?? null])) });
-  checkClients(ctx, snap);
-  await checkSecretsStore(ctx, snap);
-  checkAdminWorker(ctx, snap);
-  const page = await ctx.http(ctx.facts.adminUrl);
-  ctx.observe("admin app answers", { check: "S4", expected: "HTTP 200 sign-in page", observed: page.status, pass: page.status === 200 });
+/** Is the account set up and current (the setup record at SETUP_VERSION, the admin app and both OAuth clients)? */
+const setupCurrent = (snap) => find.bucket(snap, "sst-state")?.frameworkRecords?.["framework/account.json"]?.setupVersion === SETUP_VERSION && !!find.worker(snap, ADMIN_SCRIPT) && !!find.oauthClient(snap, CLIENTS.admin) && !!find.oauthClient(snap, CLIENTS.signin);
+
+/** What the one setup run made (DEC-0798): the auth app with its D1 database, the shared buckets, the setup record, the signing token and its entries. */
+function checkAccountSetup(ctx, s) {
+  const auth = find.worker(s, AUTH_SCRIPT);
+  ctx.observe("auth app Worker", { check: "S4", expected: `Worker ${AUTH_SCRIPT}`, observed: auth ? "deployed" : "absent", pass: auth !== undefined });
+  const db = find.d1(s, AUTH_SCRIPT);
+  ctx.observe("auth app D1", { check: "S4", expected: `D1 database ${AUTH_SCRIPT}`, observed: db ? db.uuid : "absent", pass: db !== undefined });
+  for (const b of SHARED_BUCKETS) ctx.observe(`bucket ${b}`, { check: "S4", expected: "exists", observed: find.bucket(s, b) ? "exists" : "absent", pass: find.bucket(s, b) !== undefined });
+  const backups = find.bucket(s, "prototype-backups");
+  ctx.observe("backup lifecycle rule", { check: "S4", expected: "a lifecycle rule on prototype-backups (PAR-311)", observed: backups?.lifecycle ?? "absent", pass: Array.isArray(backups?.lifecycle?.rules) && backups.lifecycle.rules.length > 0 });
+  const record = find.bucket(s, "sst-state")?.frameworkRecords?.["framework/account.json"];
+  ctx.observe("setup record", { check: "S4", expected: `framework/account.json with setupVersion ${SETUP_VERSION}`, observed: record ?? "absent", pass: record?.setupVersion === SETUP_VERSION });
+  const signing = find.tokens(s, "prototype-r2-signing");
+  ctx.observe("signing token", { check: "S4", expected: "one token prototype-r2-signing, made by setup", observed: signing.map((t) => ({ id: t.id, status: t.status, groups: groupsOf(t) })), pass: signing.length === 1 });
+  const a = find.secret(s, STORE, SIGNING_SECRETS[0]);
+  const b = find.secret(s, STORE, SIGNING_SECRETS[1]);
+  ctx.observe("signing entries' comment", { check: "F-6", expected: `${SIGNING_SECRETS.join(" and ")} carry the same comment, the ID of prototype-r2-signing`, observed: { [SIGNING_SECRETS[0]]: a?.comment ?? "(missing)", [SIGNING_SECRETS[1]]: b?.comment ?? "(missing)", tokenId: signing[0]?.id }, pass: !!a && !!b && a.comment === b.comment && a.comment === signing[0]?.id });
+  if (auth) {
+    const dbb = find.binding(auth, "DB");
+    ctx.observe("auth DB binding", { check: "E-9", expected: "DB as d1", observed: dbb ?? "absent", pass: dbb?.type === "d1" });
+    ctx.observe("D1 binding's ID field", { check: "F-3", expected: "record whether it carries id or database_id", observed: dbb ? { id: dbb.id ?? null, database_id: dbb.database_id ?? null } : "absent", pass: dbb ? (dbb.id ?? dbb.database_id) !== undefined : false });
+    for (const n of ["AUTH_APP_CLIENT_ID", "AUTH_APP_CLIENT_SECRET"]) ctx.observe(`binding ${n}`, { check: "E-9", expected: "secrets_store_secret", observed: find.binding(auth, n)?.type ?? "absent", pass: find.binding(auth, n)?.type === "secrets_store_secret" });
+    for (const n of ["AUTH_APP_ACCOUNT_ID", "AUTH_APP_ORIGIN"]) ctx.observe(`binding ${n}`, { check: "E-9", expected: "plain_text", observed: find.binding(auth, n)?.type ?? "absent", pass: find.binding(auth, n)?.type === "plain_text" });
+  }
+  ctx.setFacts({ authDbId: db?.uuid ?? null, signingTokenId: signing[0]?.id ?? null });
+}
+
+/** The two lines of the credential's sources (SETUP-REQ-002). */
+const sourceLines = (from) => [`CLOUDFLARE_API_TOKEN: from ${from("CLOUDFLARE_API_TOKEN")}`, `CLOUDFLARE_ACCOUNT_ID: from ${from("CLOUDFLARE_ACCOUNT_ID")}`];
+
+/** The user's token for a setup step, or back to TOK when a lost container took it. */
+function needUserToken(ctx) {
+  if (!ctx.secretValue(SECRET.user)) throw new RewindRequest(["TOK"], lostUserToken(ctx));
+}
+
+/** "Nothing created": no resource added or changed between two snapshots (a token's use time is not compared). */
+function nothingCreated(ctx, before, after, check) {
+  const diff = ctx.diff(before, after);
+  ctx.observe("nothing created", { check, expected: "no resource added, removed or changed", observed: diff, pass: diff.added.length === 0 && diff.removed.length === 0 && diff.changed.length === 0 });
 }
 
 /** Sets the primary account login's role back to its first role (S14), and records it. */
@@ -147,23 +183,6 @@ async function restoreRole(ctx) {
   if (r.ok && m) ctx.setFacts({ roleRestored: true, roleRestoredAt: new Date().toISOString() });
 }
 
-/** Rolls the everyday token's value with the owner's token and keeps the new value in the secrets directory (DEC-0793). */
-async function rollEveryday(ctx) {
-  const r = await ctx.rollToken(ctx.facts.everydayTokenId);
-  if (!r.ok) {
-    ctx.observe("everyday token rolled", { check: "U2", expected: "the value rolled with the owner's token (PUT …/tokens/<id>/value)", observed: r.error, pass: null, note: "the owner pastes the value instead" });
-    ctx.setFacts({ everydayRolled: false });
-    return;
-  }
-  ctx.saveSecret(SECRET.everyday, r.value);
-  let v = await ctx.verify(r.value);
-  for (let i = 0; i < 5 && !v.ok; i++) {
-    await new Promise((res) => setTimeout(res, 3000));
-    v = await ctx.verify(r.value);
-  }
-  ctx.observe("everyday token rolled", { check: "U2", expected: `the new value verifies as the same token (${ctx.facts.everydayTokenId})`, observed: v.ok ? { id: v.id, status: v.status } : v.error, pass: v.ok && v.id === ctx.facts.everydayTokenId });
-  ctx.setFacts({ everydayRolled: v.ok && v.id === ctx.facts.everydayTokenId, everydayRolledAt: new Date().toISOString() });
-}
 
 /** The owner and the tester from the members list: owner = Super Administrator, tester = the other accepted member. */
 export function people(snapshot) {
@@ -175,13 +194,6 @@ export function people(snapshot) {
 
 const isAdminRole = (roles) => roles.some((r) => ADMIN_ROLES.includes(r));
 
-/** Verifies a starter token and checks its expiry against PAR-435. */
-async function starterToken(ctx, name, value) {
-  const v = await ctx.verify(value);
-  const now = Date.now();
-  const left = v.expiresOn ? Math.round((Date.parse(v.expiresOn) - now) / 1000) : null;
-  return { ...v, secondsLeft: left, within: left !== null && left <= BOOTSTRAP_MAX_SECONDS && left > 0, name };
-}
 
 /** Polls a condition on fresh snapshots (Cloudflare lists can lag a few seconds). */
 async function eventually(ctx, fn, { tries = 6, waitMs = 5000 } = {}) {
@@ -196,7 +208,7 @@ async function eventually(ctx, fn, { tries = 6, waitMs = 5000 } = {}) {
 
 async function checkSecretsStore(ctx, snap) {
   const store = find.store(snap, STORE);
-  ctx.observe("Secrets Store store", { check: "C-3", expected: `one store named ${STORE} (PAR-437), created by the bootstrap`, observed: (snap.secretsStore.items ?? []).map((s) => s.name), pass: store !== undefined && snap.secretsStore.items.length === 1 });
+  ctx.observe("Secrets Store store", { check: "C-3", expected: `one store named ${STORE} (PAR-437), created by setup`, observed: (snap.secretsStore.items ?? []).map((s) => s.name), pass: store !== undefined && snap.secretsStore.items.length === 1 });
   for (const kind of ["admin", "signin"]) {
     const [idName, secretName] = CLIENT_SECRETS[kind];
     const a = find.secret(snap, STORE, idName);
@@ -244,7 +256,7 @@ function checkClients(ctx, snap) {
 
 /** @type {any[]} */
 export const STEPS = [
-  // ===================== Part 1: the starter tokens and the setup =====================
+  // ===================== Part 1: setup as a new user meets it, and the admin app =====================
   {
     id: "P1",
     session: 1,
@@ -338,120 +350,117 @@ export const STEPS = [
     },
   },
   {
+    id: "S1",
+    session: 1,
+    check: "SETUP-AC-011",
+    title: "No credential: the two template lines, where they go, and the token link",
+    expected: ["the two lines CLOUDFLARE_API_TOKEN= and CLOUDFLARE_ACCOUNT_ID= exactly, one after the other", "where they go: the secrets file's path (CLOUDFLARE_SECRETS_FILE) or a cloud session's environment variables", "the token link, pre-filled with the name prototype-framework-cli and the framework's six permissions", "\"continue prototype setup\"", "nothing about a bootstrap or an everyday token", "exit 1", "no file written, nothing created in the account"],
+    blocking: true,
+    async run(ctx) {
+      const before = await ctx.freshSnapshot();
+      const rec = await ctx.fw(["cloudflare-setup"], { credential: "none", label: "no-credential" });
+      expectExit(ctx, rec, 1, "S1");
+      const template = /^CLOUDFLARE_API_TOKEN=\r?\nCLOUDFLARE_ACCOUNT_ID=\r?$/m.test(rec.stdout);
+      ctx.observe("the two template lines", { check: "S1", expected: "CLOUDFLARE_API_TOKEN= and CLOUDFLARE_ACCOUNT_ID=, alone on two lines, one after the other", observed: template ? "present" : "absent", pass: template });
+      expectText(ctx, rec, [ctx.absentFile, "environment variables", "continue prototype setup"], "S1");
+      expectNoText(ctx, rec, TWO_TOKEN_TEXT, "S1");
+      expectNoSecret(ctx, rec, "S1");
+      const link = out(rec).match(TOKEN_LINK)?.[0];
+      const groups = link ? linkGroups(link) : null;
+      const name = link ? new URL(link).searchParams.get("name") : null;
+      ctx.observe("token link", { check: "S1", expected: { name: USER_TOKEN_NAME, groups: USER_TOKEN_GROUPS }, observed: link ? { link, name, groups } : "no dashboard token link in the output", pass: name === USER_TOKEN_NAME && groups !== null && same(groups, USER_TOKEN_GROUPS) });
+      ctx.observe("no secrets file written", { check: "S1", expected: `${ctx.absentFile} still absent`, observed: existsSync(ctx.absentFile) ? "present" : "absent", pass: !existsSync(ctx.absentFile) });
+      nothingCreated(ctx, before, await ctx.freshSnapshot(), "S1");
+      if (!link) throw new Error("cloudflare-setup printed no token link (the output is in this step's command record), so the user's token cannot be made from it. Tell the owner.");
+      ctx.setFacts({ tokenLink: link });
+    },
+  },
+  {
     id: "S2",
     session: 1,
     check: "SETUP-AC-011",
     title: "Bad paste: a value that is not a token",
-    expected: ["names CLOUDFLARE_BOOTSTRAP_TOKEN and says Cloudflare does not accept it, with the bootstrap link", "exit 1", "nothing created"],
+    expected: ["names CLOUDFLARE_API_TOKEN, where it came from (the environment variable), says Cloudflare does not accept it, and gives the token link", "exit 1", "nothing created"],
     async run(ctx) {
       const before = await ctx.freshSnapshot();
-      const rec = await ctx.fw(["cloudflare-setup"], { set: { CLOUDFLARE_BOOTSTRAP_TOKEN: "not-a-token" }, label: "bad-paste" });
+      const rec = await ctx.fw(["cloudflare-setup"], { credential: "none", set: { CLOUDFLARE_API_TOKEN: "not-a-token", CLOUDFLARE_ACCOUNT_ID: ctx.state.accountId }, label: "bad-paste" });
       expectExit(ctx, rec, 1, "S2");
-      expectText(ctx, rec, ["CLOUDFLARE_BOOTSTRAP_TOKEN", "https://dash.cloudflare.com/"], "S2");
-      const after = await ctx.freshSnapshot();
-      const diff = ctx.diff(before, after);
-      ctx.observe("nothing created", { check: "S2", expected: "no resource added or changed", observed: diff, pass: diff.added.length === 0 && diff.changed.filter((k) => !k.startsWith("token:")).length === 0 });
+      expectText(ctx, rec, ["the environment variable CLOUDFLARE_API_TOKEN", "does not accept", "https://dash.cloudflare.com/"], "S2");
+      expectNoText(ctx, rec, TWO_TOKEN_TEXT, "S2");
+      nothingCreated(ctx, before, await ctx.freshSnapshot(), "S2");
     },
   },
   {
-    id: "TOK-S4",
+    id: "TOK",
     session: 1,
-    title: "The test account login makes the starter token for the bootstrap (S4)",
-    expected: ["a starter token with the framework's four groups and an end date of tomorrow, pasted by the owner and saved in the secrets directory"],
-    owner: [starterTokenPart(SECRET.starter, "the framework refuses a starter token with more than one day left", { skippable: false })],
-  },
-  {
-    id: "C-1",
-    session: 1,
-    check: "C-1",
-    title: "What the dashboard's TTL picker set on the starter tokens (PAR-435)",
-    expected: ["the starter token for S4 is active with expires_on at most 24 h away", "it holds exactly the framework's four groups"],
+    title: "The test account login makes the user's token from the link setup printed",
+    expected: [`an active account token named ${USER_TOKEN_NAME} holding exactly the framework's six permissions, as the link pre-fills them; pasted by the owner and saved in the secrets directory`, "its ID, policies and change time recorded, to show at the end that the framework never changed it (DEC-0796)"],
     blocking: true,
     async run(ctx) {
-      const value = ctx.secretValue(SECRET.starter);
-      if (!value) throw new RewindRequest(["TOK-S4"], lostStarter(ctx, SECRET.starter));
-      const main = await starterToken(ctx, SECRET.starter, value);
-      ctx.observe("starter token expiry", { check: "C-1", expected: `active, expires_on at most ${BOOTSTRAP_MAX_SECONDS} s away`, observed: { status: main.status, expiresOn: main.expiresOn, now: new Date().toISOString(), secondsLeft: main.secondsLeft }, pass: main.ok && main.within });
-      const groups = await ctx.tokenGroups(main.id);
-      ctx.observe("starter token groups", { check: "S3", expected: BOOTSTRAP_GROUPS, observed: groups, pass: same(groups ?? [], BOOTSTRAP_GROUPS) });
-      ctx.setFacts({ starterTokenIds: { ...(ctx.facts.starterTokenIds ?? {}), [SECRET.starter]: main.id ?? null } });
-      // The framework would delete a token with more than 1 day left at once: nothing runs with it, and the owner gets the link again.
-      if (!main.ok || !main.within) throw new RewindRequest(["TOK-S4"], unusableStarter(main));
+      if (!ctx.facts.tokenLink) throw new RewindRequest(["S1"], "the token link S1 recorded is missing");
+    },
+    owner: [userTokenPart()],
+    async after(ctx) {
+      if (!ctx.facts.userToken?.id || !ctx.secretValue(SECRET.user)) throw new Error(`the user's token is not usable (see the observations above). Ask the owner for a new one from the same link: run retry.`);
     },
   },
   {
     id: "S4",
     session: 1,
     check: "SETUP-AC-011",
-    title: "Bootstrap with the starter token",
-    expected: ["\"OAuth clients: created prototype-framework-admin and prototype-framework-sign-in …\"", "\"admin app: deployed (Worker prototype-admin) …\"", "\"the bootstrap token deleted itself\"", "\"The Cloudflare bootstrap is complete.\" and the admin app's URL", "exit 0", "the starter token no longer verifies", "no token value in the output", "two OAuth clients, Secrets Store prototype-framework with four entries, Worker prototype-admin (C-2, C-3, C-4, E-2)"],
+    title: "Setup with the user's token from the secrets file: the whole account setup in one run",
+    expected: ["both settings named \"from the file <the secrets file>\", never their values", "\"has every permission the framework needs\"", "\"Cloudflare setup is complete.\", \"account setup: current (setup version 2)\", the admin app's URL and the next step (--stage test-first)", "exit 0, no token value in the output, nothing about a bootstrap or an everyday token", "both OAuth clients, Secrets Store prototype-framework with six entries, Worker prototype-admin (C-2, C-3, C-4, E-2)", "the auth app with its D1 database, the three shared buckets, the setup record version 2, the signing token (E-9, F-3, F-6)", "the user's token unchanged: same ID, status, policies and change time (SETUP-AC-011, DEC-0796)"],
     blocking: true,
     async run(ctx) {
+      needUserToken(ctx);
       const before = await ctx.freshSnapshot();
-      if (find.worker(before, ADMIN_SCRIPT) && find.oauthClient(before, CLIENTS.admin) && find.oauthClient(before, CLIENTS.signin)) {
-        await bootstrapAlreadyDone(ctx, before);
-        return;
-      }
-      const value = ctx.secretValue(SECRET.starter);
-      if (!value) throw new RewindRequest(["TOK-S4", "C-1"], lostStarter(ctx, SECRET.starter));
-      // A token asked for again (TOK-S4, then C-1) or saved by hand goes through C-1's 1-day check here too.
-      const t = await starterToken(ctx, SECRET.starter, value);
-      if (!t.ok || !t.within) throw new RewindRequest(["TOK-S4", "C-1"], unusableStarter(t));
-      const rec = await ctx.fw(["cloudflare-setup"], { set: { CLOUDFLARE_BOOTSTRAP_TOKEN: value }, label: "bootstrap" });
+      // A container lost after setup finished but before S4 was recorded: the re-run finds everything current.
+      const already = setupCurrent(before);
+      const rec = await ctx.fw(["cloudflare-setup"], { credential: "file", label: "setup" });
       expectExit(ctx, rec, 0, "S4");
-      expectText(ctx, rec, ["OAuth clients: created", "admin app: deployed (Worker prototype-admin)", "the bootstrap token deleted itself", "The Cloudflare bootstrap is complete."], "S4");
+      expectText(ctx, rec, [...sourceLines(() => `the file ${ctx.frameworkFile}`), "has every permission the framework needs", "account setup: current (setup version 2)", "--stage test-first"], "S4");
+      if (already) {
+        ctx.observe("setup already finished", { check: "S4", expected: "the account set up in this step", observed: "the account was already set up and current: setup finished in a container that was lost before S4 was recorded", pass: null });
+        expectText(ctx, rec, ["Everything is already set up and current"], "S4");
+      } else expectText(ctx, rec, ["Cloudflare setup is complete."], "S4");
+      expectNoText(ctx, rec, TWO_TOKEN_TEXT, "S4");
       expectNoSecret(ctx, rec, "S4");
-      ctx.observe("cloud-session note", { check: "S4", expected: "says the environment variable can be deleted (SETUP-REQ-004)", observed: /environment/i.test(out(rec)) ? "mentions the environment" : "no mention", pass: null });
       const m = out(rec).match(/https:\/\/prototype-admin\.([a-z0-9-]+)\.workers\.dev/);
-      const v = await ctx.verify(value);
-      ctx.observe("starter token after", { check: "S4", expected: "no longer verifies (deleted itself)", observed: v.ok ? { status: v.status } : v.error, pass: !v.ok });
-      const after = await ctx.freshSnapshot();
-      const id = ctx.facts.starterTokenIds?.[SECRET.starter];
-      ctx.observe("starter token gone from the list", { check: "S4", expected: "absent", observed: find.token(after, id) ? "present" : "absent", pass: find.token(after, id) === undefined });
-      ctx.observe("what the bootstrap changed", { expected: null, observed: ctx.diff(before, after), pass: null });
+      if (!already) ctx.observe("admin app URL printed", { check: "S4", expected: "the summary names the admin app's URL", observed: m ? m[0] : "absent", pass: !!m });
+      const after = (await eventually(ctx, (s) => (find.worker(s, AUTH_SCRIPT) && find.d1(s, AUTH_SCRIPT) ? s : undefined))) ?? (await ctx.freshSnapshot());
+      ctx.observe("what setup changed", { expected: null, observed: ctx.diff(before, after), pass: null });
       const subdomain = after.subdomain?.subdomain ?? m?.[1];
       ctx.observe("workers.dev subdomain", { check: "S4", expected: "registered, and the printed URL uses it", observed: { api: after.subdomain?.subdomain, printed: m?.[1] }, pass: !!subdomain && (!m || m[1] === subdomain) });
-      if (!subdomain) throw new Error("the bootstrap printed no admin app URL and the test Cloudflare account has no workers.dev subdomain");
-      ctx.setFacts({ subdomain, adminUrl: `https://prototype-admin.${subdomain}.workers.dev`, authUrl: `https://prototype-auth.${subdomain}.workers.dev`, clientIds: Object.fromEntries(["admin", "signin"].map((k) => [k, find.oauthClient(after, CLIENTS[k])?.client_id ?? find.oauthClient(after, CLIENTS[k])?.id ?? null])) });
+      if (subdomain) ctx.setFacts({ subdomain, adminUrl: `https://prototype-admin.${subdomain}.workers.dev`, authUrl: `https://prototype-auth.${subdomain}.workers.dev`, clientIds: Object.fromEntries(["admin", "signin"].map((k) => [k, find.oauthClient(after, CLIENTS[k])?.client_id ?? find.oauthClient(after, CLIENTS[k])?.id ?? null])) });
       checkClients(ctx, after);
       await checkSecretsStore(ctx, after);
       checkAdminWorker(ctx, after);
-      const page = await ctx.http(ctx.facts.adminUrl);
-      ctx.observe("admin app answers", { check: "S4", expected: "HTTP 200 sign-in page", observed: page.status, pass: page.status === 200 });
-      if (rec.exitCode !== 0) throw new Error("the bootstrap did not finish (exit code above); the starter token is kept by the framework for a retry within its expiry");
+      checkAccountSetup(ctx, after);
+      if (subdomain) {
+        const page = await ctx.http(ctx.facts.adminUrl);
+        ctx.observe("admin app answers", { check: "S4", expected: "HTTP 200 sign-in page", observed: page.status, pass: page.status === 200 });
+      }
+      await checkUserTokenUnchanged(ctx, "SETUP-AC-011");
+      if (rec.exitCode !== 0) throw new Error("cloudflare-setup did not finish (exit code and output in this step's command record). Setup does only what is missing, so run retry once; if it blocks again, tell the owner.");
+      if (!subdomain) throw new Error("setup printed no admin app URL and the test Cloudflare account has no workers.dev subdomain");
     },
-  },
-  {
-    id: "TOK-S5",
-    session: 1,
-    title: "The test account login makes the second starter token (for the re-run, S5)",
-    expected: ["a second starter token with the framework's four groups and an end date of tomorrow, pasted by the owner; or skip (S5 n/a)"],
-    owner: [starterTokenPart(SECRET.starterRerun, "S5 runs the bootstrap again with it")],
   },
   {
     id: "S5",
     session: 1,
-    check: "C-2",
-    title: "Bootstrap re-run with a second starter token keeps both clients",
-    expected: ["\"OAuth clients: prototype-framework-admin and prototype-framework-sign-in already exist …\"", "admin app redeployed", "the token deleted itself", "exit 0", "both clients keep their IDs"],
+    check: "SETUP-AC-011",
+    title: "Setup again: nothing to do, nothing changed",
+    expected: ["\"Everything is already set up and current: nothing to do.\"", "exit 0", "no resource added, removed or changed; both OAuth clients keep their IDs; the admin app is not redeployed", "the user's token unchanged"],
     async run(ctx) {
-      const value = ctx.secretValue(SECRET.starterRerun);
-      if (!value && ctx.facts.starterSkipped?.[SECRET.starterRerun]) {
-        ctx.na("the owner skipped the second starter token");
-        return;
-      }
-      if (!value) throw new RewindRequest(["TOK-S5"], lostStarter(ctx, SECRET.starterRerun));
-      const t = await starterToken(ctx, SECRET.starterRerun, value);
-      if (!t.ok || !t.within) throw new RewindRequest(["TOK-S5"], unusableStarter(t));
+      needUserToken(ctx);
       const before = await ctx.freshSnapshot();
-      const rec = await ctx.fw(["cloudflare-setup"], { set: { CLOUDFLARE_BOOTSTRAP_TOKEN: value }, label: "bootstrap-rerun" });
+      const rec = await ctx.fw(["cloudflare-setup"], { credential: "file", label: "setup-again" });
       expectExit(ctx, rec, 0, "S5");
-      expectText(ctx, rec, ["already exist", "admin app: deployed", "the bootstrap token deleted itself"], "S5");
-      expectNoText(ctx, rec, ["OAuth clients: created"], "C-2");
+      expectText(ctx, rec, ["Everything is already set up and current: nothing to do."], "S5");
+      expectNoText(ctx, rec, ["Cloudflare setup is complete.", ...TWO_TOKEN_TEXT], "S5");
       expectNoSecret(ctx, rec, "S5");
-      const v = await ctx.verify(value);
-      ctx.observe("token after", { check: "S5", expected: "no longer verifies", observed: v.ok ? { status: v.status } : v.error, pass: !v.ok });
       const after = await ctx.freshSnapshot();
+      nothingCreated(ctx, before, after, "S5");
       for (const k of ["admin", "signin"]) {
         const c = find.oauthClient(after, CLIENTS[k]);
         const id = c?.client_id ?? c?.id ?? null;
@@ -459,9 +468,8 @@ export const STEPS = [
       }
       const w0 = find.worker(before, ADMIN_SCRIPT);
       const w1 = find.worker(after, ADMIN_SCRIPT);
-      ctx.observe("admin app redeployed", { check: "S5", expected: "modified_on changed", observed: { before: w0?.modified_on, after: w1?.modified_on }, pass: !!w1 && w0?.modified_on !== w1?.modified_on });
-      ctx.observe("observability after a framework redeploy", { expected: null, observed: { before: w0?.observability, after: w1?.observability }, pass: null, note: "whether a framework upload keeps Workers Logs on; the runner turns it on again after every step" });
-      await checkSecretsStore(ctx, after);
+      ctx.observe("admin app not redeployed", { check: "S5", expected: "modified_on unchanged", observed: { before: w0?.modified_on, after: w1?.modified_on }, pass: !!w1 && w0?.modified_on === w1?.modified_on });
+      await checkUserTokenUnchanged(ctx, "SETUP-AC-011");
     },
   },
   {
@@ -498,116 +506,6 @@ export const STEPS = [
     ],
   },
   {
-    id: "S7",
-    session: 1,
-    check: "SETUP-AC-011",
-    title: "Admin app page 1, Account setup",
-    expected: ["consent offers five optional toggles (Workers Scripts, D1, Workers R2, Secrets Store, Account API Tokens), all kept ticked", "\"The auth app is deployed at https://prototype-auth.<subdomain>.workers.dev, with its new D1 database.\"", "one Created/already-there line per shared resource", "\"Created the … signing … in Secrets Store.\"", "\"Recorded account setup version 2.\"", "E-8: the signing token prototype-r2-signing is made (release-blocking)", "E-9/F-3: the auth app's bindings", "F-6: the signing entries' comment"],
-    owner: [
-      {
-        prompt: (ctx) => ({
-          link: ctx.facts.adminUrl,
-          who: "test", text: [`Open "Account setup", press "Continue at Cloudflare", keep all five toggles ticked and approve (sign in again first if it asks).`, "You should see one line per shared resource and, last, \"Recorded account setup version 2.\""],
-          reply: "ok, or the page's text if it says \"That step failed\"",
-        }),
-        async verify(ctx, answer) {
-          replyCheck(ctx, answer, "account setup completed");
-          const snap = await eventually(ctx, (s) => (find.worker(s, AUTH_SCRIPT) && find.d1(s, AUTH_SCRIPT) ? s : undefined));
-          const s = snap ?? (await ctx.freshSnapshot());
-          const auth = find.worker(s, AUTH_SCRIPT);
-          ctx.observe("auth app Worker", { check: "S7", expected: `Worker ${AUTH_SCRIPT}`, observed: auth ? "deployed" : "absent", pass: auth !== undefined });
-          const db = find.d1(s, AUTH_SCRIPT);
-          ctx.observe("auth app D1", { check: "S7", expected: `D1 database ${AUTH_SCRIPT}`, observed: db ? db.uuid : "absent", pass: db !== undefined });
-          for (const b of SHARED_BUCKETS) ctx.observe(`bucket ${b}`, { check: "S7", expected: "exists", observed: find.bucket(s, b) ? "exists" : "absent", pass: find.bucket(s, b) !== undefined });
-          const backups = find.bucket(s, "prototype-backups");
-          ctx.observe("backup lifecycle rule", { check: "S7", expected: "a lifecycle rule on prototype-backups (PAR-311)", observed: backups?.lifecycle ?? "absent", pass: Array.isArray(backups?.lifecycle?.rules) && backups.lifecycle.rules.length > 0 });
-          const record = find.bucket(s, "sst-state")?.frameworkRecords?.["framework/account.json"];
-          ctx.observe("setup record", { check: "S7", expected: "framework/account.json with setupVersion 2", observed: record ?? "absent", pass: record?.setupVersion === 2 });
-          const signing = find.tokens(s, "prototype-r2-signing");
-          ctx.observe("signing token", { check: "E-8", expected: "token prototype-r2-signing made by page 1 (release-blocking: workers-r2.write covers its group)", observed: signing.map((t) => ({ id: t.id, status: t.status, groups: groupsOf(t) })), pass: signing.length === 1 });
-          const a = find.secret(s, STORE, SIGNING_SECRETS[0]);
-          const b = find.secret(s, STORE, SIGNING_SECRETS[1]);
-          ctx.observe("signing entries' comment", { check: "F-6", expected: `${SIGNING_SECRETS.join(" and ")} carry the same comment, the ID of prototype-r2-signing`, observed: { [SIGNING_SECRETS[0]]: a?.comment ?? "(missing)", [SIGNING_SECRETS[1]]: b?.comment ?? "(missing)", tokenId: signing[0]?.id }, pass: !!a && !!b && a.comment === b.comment && a.comment === signing[0]?.id });
-          if (auth) {
-            const dbb = find.binding(auth, "DB");
-            ctx.observe("auth DB binding", { check: "E-9", expected: "DB as d1", observed: dbb ?? "absent", pass: dbb?.type === "d1" });
-            ctx.observe("D1 binding's ID field", { check: "F-3", expected: "record whether it carries id or database_id", observed: dbb ? { id: dbb.id ?? null, database_id: dbb.database_id ?? null } : "absent", pass: dbb ? (dbb.id ?? dbb.database_id) !== undefined : false });
-            for (const n of ["AUTH_APP_CLIENT_ID", "AUTH_APP_CLIENT_SECRET"]) ctx.observe(`binding ${n}`, { check: "E-9", expected: "secrets_store_secret", observed: find.binding(auth, n)?.type ?? "absent", pass: find.binding(auth, n)?.type === "secrets_store_secret" });
-            for (const n of ["AUTH_APP_ACCOUNT_ID", "AUTH_APP_ORIGIN"]) ctx.observe(`binding ${n}`, { check: "E-9", expected: "plain_text", observed: find.binding(auth, n)?.type ?? "absent", pass: find.binding(auth, n)?.type === "plain_text" });
-          }
-          ctx.setFacts({ authDbId: db?.uuid ?? null, signingTokenId: signing[0]?.id ?? null });
-          const ev = await ctx.logsSince(["step failed"], { scripts: [ADMIN_SCRIPT], wait: false });
-          ctx.observe("admin app step failures", { check: "S7", expected: "no \"step failed\" event", observed: `${ev.matched.length} event(s)`, pass: ev.ok ? ev.matched.length === 0 : null });
-        },
-      },
-    ],
-  },
-  {
-    id: "E-1",
-    session: 1,
-    check: "E-1",
-    title: "Page 2 with Secrets Store unticked does nothing",
-    expected: ["\"Nothing was done: at Cloudflare these permissions were not granted, and this step needs them: secrets-store.read\"", "no token named prototype-framework made or changed"],
-    owner: [
-      {
-        prompt: (ctx) => ({
-          link: ctx.facts.adminUrl,
-          who: "test", text: [`Open "Everyday token", press "Continue at Cloudflare", UNTICK "Secrets Store" (keep the others ticked) and approve.`, "You should see \"Nothing was done: …\" naming secrets-store.read."],
-          reply: "ok, or the page's text if it differs",
-        }),
-        async verify(ctx, answer) {
-          replyCheck(ctx, answer, "nothing was done, secrets-store.read named");
-          const s = await ctx.freshSnapshot();
-          const t = find.tokens(s, EVERYDAY_NAME);
-          ctx.observe("no everyday token yet", { check: "E-1", expected: "no token named prototype-framework", observed: t.map((x) => x.id), pass: t.length === 0 });
-        },
-      },
-    ],
-  },
-  {
-    id: "S8",
-    session: 1,
-    check: "U2",
-    title: "Page 2, Everyday token: created with exactly four groups; the runner rolls its value",
-    expected: ["\"The everyday token prototype-framework was created with exactly these permissions:\" and its value, shown once", "the token holds exactly Workers Scripts Write, Workers R2 Storage Write, D1 Write, Secrets Store Read, on the test Cloudflare account only, no zone (U2)", "the runner rolls the token's value with the owner's token (PUT …/tokens/<id>/value) and keeps the new value in the secrets directory; the owner copies nothing (DEC-0793)"],
-    owner: [
-      {
-        prompt: (ctx) => ({
-          link: ctx.facts.adminUrl,
-          who: "test", text: [`Open "Everyday token", press "Continue at Cloudflare", keep every toggle ticked and approve.`, "You should see \"The everyday token prototype-framework was created with exactly these permissions\" and its value; leave the page open, but do not copy the value: the runner replaces it."],
-          reply: "ok",
-        }),
-        async verify(ctx, answer) {
-          replyCheck(ctx, answer, "the token was created");
-          const t = await eventually(ctx, (s) => (find.tokens(s, EVERYDAY_NAME).length > 0 ? find.tokens(s, EVERYDAY_NAME) : undefined));
-          const tokens = t ?? [];
-          ctx.observe("one everyday token", { check: "U2", expected: "exactly one token named prototype-framework, active", observed: tokens.map((x) => ({ id: x.id, status: x.status, expires_on: x.expires_on })), pass: tokens.length === 1 && tokens[0].status === "active" });
-          if (tokens.length < 1) return;
-          const g = groupsOf(tokens[0]);
-          ctx.observe("its groups", { check: "U2", expected: EVERYDAY_GROUPS, observed: g, pass: same(g, EVERYDAY_GROUPS) });
-          ctx.observe("its resources", { check: "U2", expected: "the test Cloudflare account only, no zone", observed: tokens[0].policies.map((p) => p.resources), pass: accountOnly(tokens[0], ctx.state.accountId) });
-          ctx.setFacts({ everydayTokenId: tokens[0].id });
-          await rollEveryday(ctx);
-        },
-      },
-      {
-        when: (ctx) => !!ctx.facts.everydayTokenId && ctx.facts.everydayRolled !== true,
-        saveAs: SECRET.everyday,
-        prompt: (ctx) => ({
-          link: ctx.facts.adminUrl,
-          who: "test",
-          text: ["The runner could not replace the everyday token's value through the API: copy the value the Everyday token page still shows."],
-          reply: "paste the value into this chat",
-        }),
-        async verify(ctx) {
-          const value = ctx.secretValue(SECRET.everyday);
-          const v = value ? await ctx.verify(value) : { ok: false, error: "not saved" };
-          ctx.observe("pasted everyday token", { check: "U2", expected: `active, ID ${ctx.facts.everydayTokenId}`, observed: v.ok ? { id: v.id, status: v.status } : v.error, pass: v.ok && v.id === ctx.facts.everydayTokenId });
-        },
-      },
-    ],
-  },
-  {
     id: "S10",
     session: 1,
     check: "SETUP-AC-011",
@@ -636,7 +534,7 @@ export const STEPS = [
     expected: ["server logs, the auth app's records and a snapshot collected", "the checkpoint stored in the records bucket"],
     async run(ctx) {
       await ctx.collectServer("checkpoint");
-      ctx.observe("facts for part 2", { expected: "admin app URL, subdomain, everyday token ID, both logins", observed: { adminUrl: ctx.facts.adminUrl, subdomain: ctx.facts.subdomain, everydayTokenId: ctx.facts.everydayTokenId, owner: ctx.facts.owner?.email, tester: ctx.facts.tester?.email }, pass: !!(ctx.facts.adminUrl && ctx.facts.everydayTokenId && ctx.facts.owner && ctx.facts.tester) });
+      ctx.observe("facts for part 2", { expected: "admin app URL, subdomain, the user's token's ID, both logins", observed: { adminUrl: ctx.facts.adminUrl, subdomain: ctx.facts.subdomain, userTokenId: ctx.facts.userToken?.id, owner: ctx.facts.owner?.email, tester: ctx.facts.tester?.email }, pass: !!(ctx.facts.adminUrl && ctx.facts.userToken?.id && ctx.facts.owner && ctx.facts.tester) });
     },
   },
 
@@ -644,47 +542,20 @@ export const STEPS = [
   {
     id: "R1",
     session: 2,
-    title: "Part 2 preflight: the everyday token, and no starter token left",
-    expected: ["the everyday token's value in the secrets directory verifies as the token page 2 made (rolled again if a new container lost it)", "every starter token is gone (each deleted itself)", "network reachable"],
+    title: "Part 2 preflight: the user's token, and the network",
+    expected: ["the user's token in the secrets directory verifies as the token TOK recorded (a new one from the same link if a lost container took it)", "network reachable"],
     blocking: true,
     async run(ctx) {
-      await ctx.ensureEveryday();
-      const value = ctx.secretValue(SECRET.everyday);
-      const v = value ? await ctx.verify(value) : { ok: false, error: `no value in ${ctx.vault.dir}/${SECRET.everyday}` };
-      ctx.observe("everyday token", { expected: `active, ID ${ctx.facts.everydayTokenId}`, observed: v.ok ? { id: v.id, status: v.status, kind: v.kind } : v.error, pass: v.ok && v.status === "active" && v.id === ctx.facts.everydayTokenId });
-      for (const name of [SECRET.starter, SECRET.starterRerun]) {
-        const tv = ctx.secretValue(name);
-        if (!tv) {
-          ctx.observe(name, { expected: "gone", observed: "not in the secrets directory", pass: null });
-          continue;
-        }
-        const t = await ctx.verify(tv);
-        ctx.observe(name, { expected: "no longer valid (deleted itself)", observed: t.ok ? `ACTIVE (${t.status})` : "no longer valid", pass: !t.ok, note: "never passed to a part-2 command" });
-      }
+      const value = ctx.secretValue(SECRET.user);
+      const v = value ? await ctx.verify(value) : { ok: false, error: `no value in ${ctx.vault.dir}/${SECRET.user}: asked for below` };
+      ctx.observe("user's token", { expected: `active, ID ${ctx.facts.userToken?.id}`, observed: v.ok ? { id: v.id, status: v.status, kind: v.kind } : v.error, pass: value ? v.ok && v.status === "active" && v.id === ctx.facts.userToken?.id : null });
       for (const url of ["https://api.cloudflare.com/client/v4/ips", "https://registry.npmjs.org/-/ping", `${ctx.facts.adminUrl}/`]) {
         const r = await ctx.http(url);
         ctx.observe(`reach ${new URL(url).host}`, { expected: "HTTP 200", observed: r.status, pass: r.status === 200 });
       }
-      // A value the runner could not roll again (Cloudflare refused the roll) is asked for below, from a link.
-      if (value && (!v.ok || v.id !== ctx.facts.everydayTokenId)) throw new Error(`The everyday token's value in ${ctx.vault.dir}/${SECRET.everyday} is ${v.ok ? `a different token (ID ${v.id}) than the one page 2 made (${ctx.facts.everydayTokenId})` : "not usable"}. Run retry; if it blocks again, tell the owner.`);
+      if (value && (!v.ok || v.id !== ctx.facts.userToken?.id)) throw new Error(`The user's token in ${ctx.vault.dir}/${SECRET.user} is ${v.ok ? `a different token (ID ${v.id}) than the one TOK recorded (${ctx.facts.userToken?.id})` : "not usable"}. Run retry; if it blocks again, tell the owner.`);
     },
-    owner: [
-      {
-        when: (ctx) => !ctx.secretValue(SECRET.everyday),
-        saveAs: SECRET.everyday,
-        prompt: (ctx) => ({
-          who: "test",
-          link: `https://dash.cloudflare.com/${ctx.state.accountId}/api-tokens`,
-          text: ["The everyday token's value was lost with a container and the runner could not replace it through the API.", "On this page, open the token prototype-framework's menu, choose \"Roll\", confirm, and copy the new value."],
-          reply: "paste the value into this chat",
-        }),
-        async verify(ctx) {
-          const value = ctx.secretValue(SECRET.everyday);
-          const v = value ? await ctx.verify(value) : { ok: false, error: "not saved" };
-          ctx.observe("everyday token rolled in the dashboard", { check: "U2", expected: `active, ID ${ctx.facts.everydayTokenId}`, observed: v.ok ? { id: v.id, status: v.status } : v.error, pass: v.ok && v.id === ctx.facts.everydayTokenId });
-        },
-      },
-    ],
+    owner: [userTokenPart({ when: (ctx) => !ctx.secretValue(SECRET.user), again: true })],
   },
   {
     id: "R2",
@@ -700,69 +571,21 @@ export const STEPS = [
     id: "S9",
     session: 2,
     check: "SETUP-AC-011",
-    title: "\"continue prototype setup\" with the everyday token only; A-1a, A-2",
-    expected: ["no question about an email domain", "\"account setup: current (setup version 2)\"", "\"everyday token: passed the quick check …\"", "U2: the everyday token reads Workers, R2, D1 and the Secrets Store list (a Secrets Store Read token can list stores)", "next step npm run deploy -- --target cloudflare --stage test-first", "exit 0", "A-1a: the role list holds exactly \"Administrator\" and \"Super Administrator - All Privileges\" (every page of it)", "A-2: Cloudflare's issuer string recorded"],
+    title: "\"continue prototype setup\" with the user's token from the environment; A-1a, A-2",
+    expected: ["both settings named \"from the environment variable …\", never their values", "\"Everything is already set up and current: nothing to do.\"", "no question about an email domain", "next step npm run deploy -- --target cloudflare --stage test-first", "exit 0", "the user's token unchanged", "A-1a: the role list holds exactly \"Administrator\" and \"Super Administrator - All Privileges\" (every page of it)", "A-2: Cloudflare's issuer string recorded"],
     async run(ctx) {
       const rec = await ctx.fw(["cloudflare-setup"], { label: "continue-setup" });
       expectExit(ctx, rec, 0, "S9");
-      expectText(ctx, rec, ["account setup: current", "everyday token: passed", "--stage test-first"], "S9");
-      expectNoText(ctx, rec, ["email domain", "CLOUDFLARE_EMAIL_DOMAIN"], "S9");
+      expectText(ctx, rec, [...sourceLines((n) => `the environment variable ${n}`), "Everything is already set up and current: nothing to do.", "--stage test-first"], "S9");
+      expectNoText(ctx, rec, ["email domain", "CLOUDFLARE_EMAIL_DOMAIN", ...TWO_TOKEN_TEXT], "S9");
       expectNoSecret(ctx, rec, "S9");
-      // U2: each everyday group answers with the everyday token; the store list needs only Secrets Store Read (C 34a's open item).
-      for (const p of ["/workers/scripts", "/r2/buckets", "/d1/database", "/secrets_store/stores"]) {
-        const r = await ctx.everydayApi().call("GET", ctx.api.account(p));
-        ctx.observe(`everyday token GET ${p}`, { check: "U2", expected: 200, observed: r.ok ? r.status : describeR(r), pass: r.status === 200 && r.ok });
-      }
+      await checkUserTokenUnchanged(ctx, "SETUP-AC-011");
       // The role list has several pages (184 roles on 2026-11-08; "Administrator" is on the last).
       const roles = await ctx.roles();
       const names = roles.items.map((r) => r.name);
       ctx.observe("role names (owner's token)", { check: "A-1", expected: ADMIN_ROLES, observed: roles.ok ? names.filter((n) => ADMIN_ROLES.includes(n) || n === TESTER_ROLE) : roles.error, pass: roles.ok ? ADMIN_ROLES.every((n) => names.includes(n)) : false });
-      const er = await ctx.everydayApi().call("GET", ctx.api.account("/roles?per_page=50"));
-      ctx.observe("role list with the everyday token", { check: "A-1", expected: "recorded (it holds no Account Settings Read)", observed: er.ok ? "readable" : describeR(er), pass: null });
       const issuer = await ctx.http("https://dash.cloudflare.com/.well-known/openid-configuration", { json: true });
       ctx.observe("issuer", { check: "A-2", expected: "recorded (DEC-0653)", observed: issuer.json?.issuer ?? issuer.status, pass: null });
-    },
-  },
-  {
-    id: "U3",
-    session: 2,
-    check: "U3",
-    title: "Does a deploy that binds a Secrets Store secret need Secrets Store Read? (U3, F-7)",
-    expected: ["a 1-day token with Workers Scripts Write, Workers R2 Storage Write and D1 Write only (made by the runner)", "probe upload with a secrets_store_secret binding: recorded (success means Secrets Store Read is not needed at deploy)", "control upload without bindings succeeds", "F-7: the store list answers 403 with an error code to that token", "probe Worker and token deleted"],
-    async run(ctx) {
-      const made = await ctx.api.call("POST", ctx.api.account("/tokens"), {
-        json: { name: "pf-live-no-ssr", expires_on: new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d+Z$/, "Z"), policies: [{ effect: "allow", resources: { [`com.cloudflare.api.account.${ctx.state.accountId}`]: "*" }, permission_groups: Object.values(GROUP_IDS).map((id) => ({ id })) }] },
-      });
-      if (!made.ok) {
-        ctx.observe("probe token", { check: "U3", expected: "made", observed: describeR(made), pass: false });
-        return;
-      }
-      const value = made.body.result.value;
-      const id = made.body.result.id;
-      ctx.secret("pf-live-no-ssr", value);
-      ctx.observe("probe token", { check: "U3", expected: "made", observed: { id, groups: ["Workers Scripts Write", "Workers R2 Storage Write", "D1 Write"] }, pass: true });
-      try {
-        const probe = createApi({ token: value, accountId: ctx.state.accountId, onCall: ctx.onApiCall, label: "pf-live-no-ssr" });
-        for (let i = 0; i < 6 && !(await ctx.verify(value)).ok; i++) await new Promise((r) => setTimeout(r, 5000));
-        const upload = async (bindings) => {
-          const form = new FormData();
-          form.append("metadata", new Blob([JSON.stringify({ main_module: "pf-probe.js", compatibility_date: "2026-10-01", bindings })], { type: "application/json" }), "metadata.json");
-          form.append("pf-probe.js", new Blob(['export default { fetch() { return new Response("ok"); } };\n'], { type: "application/javascript+module" }), "pf-probe.js");
-          return probe.call("PUT", probe.account("/workers/scripts/pf-live-probe"), { body: form });
-        };
-        const withSecret = await upload([{ type: "secrets_store_secret", name: "PROBE", store_id: ctx.facts.storeId, secret_name: "PROTOTYPE_ADMIN_CLIENT_ID" }]);
-        ctx.observe("upload binding a store secret", { check: "U3", expected: "recorded: success → Secrets Store Read is not needed at deploy; failure (with the control passing) → it is", observed: withSecret.ok ? "success" : describeR(withSecret), pass: null });
-        const control = await upload([]);
-        ctx.observe("control upload", { check: "U3", expected: "success", observed: control.ok ? "success" : describeR(control), pass: control.ok });
-        const stores = await probe.call("GET", probe.account("/secrets_store/stores"));
-        ctx.observe("store list without Secrets Store", { check: "F-7", expected: "403 with an error code", observed: { status: stores.status, errors: stores.body?.errors }, pass: stores.status === 403 });
-        ctx.setFacts({ u3: withSecret.ok ? "not needed" : "needed" });
-      } finally {
-        const dw = await ctx.api.call("DELETE", ctx.api.account("/workers/scripts/pf-live-probe"));
-        ctx.observe("probe Worker deleted", { expected: "deleted or absent", observed: dw.status, pass: dw.ok || dw.status === 404 });
-        const dt = await ctx.api.call("DELETE", ctx.api.account(`/tokens/${id}`));
-        ctx.observe("probe token deleted", { expected: "deleted", observed: dt.status, pass: dt.ok });
-      }
     },
   },
   {
@@ -784,7 +607,7 @@ export const STEPS = [
     session: 2,
     check: "F-1",
     title: "Production stage prodcheck: registered with the auth app",
-    expected: ["the first v0.2.0-only production deploy: no email-domain stop, exit 0", "F-1: binding AUTH is a service binding to prototype-auth with entrypoint AuthApp", "F-4: the registry row <app>-prodcheck → <APP>/api/auth/callback, read with the everyday token", "/start with the registered return: 302 to https://dash.cloudflare.com/oauth2/auth…; with a foreign return: 400, no redirect", "no mock login on a production stage", "F-5: n/a (no 0.1.x stage on a new account)"],
+    expected: ["the first v0.2.0-only production deploy: no email-domain stop, exit 0", "F-1: binding AUTH is a service binding to prototype-auth with entrypoint AuthApp", "F-4: the registry row <app>-prodcheck → <APP>/api/auth/callback", "/start with the registered return: 302 to https://dash.cloudflare.com/oauth2/auth…; with a foreign return: 400, no redirect", "no mock login on a production stage", "F-5: n/a (no 0.1.x stage on a new account)"],
     async run(ctx) {
       const rec = await deployStage(ctx, PROD_STAGE);
       expectNoText(ctx, rec, ["email domain", "CLOUDFLARE_EMAIL_DOMAIN"], "S12");
@@ -794,9 +617,9 @@ export const STEPS = [
       const w = find.worker(s, workerOf(ctx, PROD_STAGE));
       const auth = find.binding(w, "AUTH");
       ctx.observe("AUTH binding", { check: "F-1", expected: { type: "service", service: AUTH_SCRIPT, entrypoint: "AuthApp" }, observed: auth ?? "absent", pass: auth?.type === "service" && auth?.service === AUTH_SCRIPT && auth?.entrypoint === "AuthApp" });
-      const reg = await ctx.d1With(ctx.everydayApi(), ctx.facts.authDbId, "SELECT app, return_url FROM registry");
+      const reg = await ctx.d1With(ctx.api, ctx.facts.authDbId, "SELECT app, return_url FROM registry");
       const want = { app: workerOf(ctx, PROD_STAGE), return_url: `${app}/api/auth/callback` };
-      ctx.observe("registry via the everyday token", { check: "F-4", expected: want, observed: reg.ok ? reg.rows : reg.error, pass: reg.ok && reg.rows.some((r) => r.app === want.app && r.return_url === want.return_url) });
+      ctx.observe("registry", { check: "F-4", expected: want, observed: reg.ok ? reg.rows : reg.error, pass: reg.ok && reg.rows.some((r) => r.app === want.app && r.return_url === want.return_url) });
       const ret = encodeURIComponent(`${app}/api/auth/callback`);
       const start = await ctx.http(`${ctx.facts.authUrl}/start?app=${want.app}&return=${ret}&state=x`);
       ctx.observe("/start, registered return", { check: "S12", expected: "302 to https://dash.cloudflare.com/oauth2/auth", observed: { status: start.status, location: start.location }, pass: start.status === 302 && (start.location ?? "").startsWith("https://dash.cloudflare.com/oauth2/auth") });
@@ -977,9 +800,10 @@ export const STEPS = [
     session: 2,
     final: true,
     title: "Finish: collect everything and hand over",
-    expected: ["all Workers logs of the run, the log bucket, the auth app's records and a final snapshot in the records bucket", "the records' bucket and prefix printed; the analysis and the cleanup use the owner's token, no new token"],
+    expected: ["all Workers logs of the run, the log bucket, the auth app's records and a final snapshot in the records bucket", "the user's token still unchanged after every command of the run (SETUP-AC-011, DEC-0796)", "the records' bucket and prefix printed; the analysis and the cleanup use the owner's token, no new token"],
     async run(ctx) {
       await ctx.collectServer("final");
+      await checkUserTokenUnchanged(ctx, "SETUP-AC-011");
       await ctx.finalInstructions();
     },
   },

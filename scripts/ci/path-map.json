@@ -38,6 +38,11 @@
       "integration": ["SKILL"]
     },
     {
+      "paths": ["ai/implementation/live-pass-v0.2.0.md"],
+      "reads": "the live-pass runbook: its section headings and steps, which the runner's printed references and closing text name",
+      "unit": ["scripts/live-pass/run.unit.test.ts", "scripts/live-pass/runbook-refs.unit.test.ts"]
+    },
+    {
       "paths": ["docs/architecture/component-map.md"],
       "reads": "component dependencies, mirrored in this file's dependsOn",
       "unit": ["tests/ci-classify.unit.test.ts"]
