@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The plugin instructions recommend installing it at project (or local) scope, not for every project, and say that apps made with `npm create` already carry the skill and need no plugin (DEC-0807).
 - `npm create @lago-morph/prototype-app <dir> --force` no longer replaces an existing `.claude/settings.json` or `.gitignore`: it merges the template's settings into yours (your keys kept, permission lists united without duplicates, missing keys added) and appends the template's missing ignore lines; a `.claude/settings.json` that is not valid JSON stops it with nothing changed (DEC-0810).
 - `npm run cloudflare-setup` lets only one run at a time set up a Cloudflare account. A second run started meanwhile changes nothing and says another setup is running; run it again once the first is done. The lock is freed when a run ends, fails or is stopped with Ctrl-C, and a crashed run's lock frees itself within 10 minutes. It is kept in a small new D1 database, `prototype-setup-lock` (DEC-0811).
+- `setup-account --target cloudflare` and the admin app's Account setup page now take the same account lock as `npm run cloudflare-setup`, so none of the three can run while another is setting up the account: the later one changes nothing and says another setup run is going on (DEC-0819).
 
 ### Fixed
 
