@@ -51,7 +51,7 @@
   "unitTests": ["**/*.unit.test.ts"],
   "everything": [".github/workflows/**"],
   "shared": [
-    "package.json", "package-lock.json", "tsconfig*.json", "vitest.*.ts", "playwright.config.ts", "eslint.config.js",
+    "tests/support/mock-oauth2/global-setup.ts", "package.json", "package-lock.json", "tsconfig*.json", "vitest.*.ts", "playwright.config.ts", "eslint.config.js",
     "packages/framework/package.json", "packages/framework/tsconfig*.json", "packages/framework/scripts/**",
     "packages/framework/src/index.ts", "packages/framework/src/core/**", "packages/framework/src/config/**", "packages/framework/src/testing/**", "packages/framework/src/build/**",
     "tests/compliance/harness/**", "tests/compliance/criteria/_*/**", "tests/compliance/package.json", "tests/support/**",

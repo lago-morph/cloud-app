@@ -3,7 +3,7 @@
 // server of the test's own, and "never ready" is a port nobody listens on. Interruption runs in a child
 // process, which the test sends SIGTERM.
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -155,8 +155,13 @@ describe("startMockOAuth2 (mock-oauth2-server from its pinned Docker image)", ()
 
 describe("startMockOAuth2 inside a run whose global setup set MOCK_OAUTH2_RUN_DIR (one container per run, DEC-0814)", () => {
   /** The run directory global-setup.ts makes; its basename is the run's ID. */
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
   const runDir = (): { dir: string; id: string } => {
     const dir = mkdtempSync(join(tmpdir(), "mock-oauth2-run-"));
+    dirs.push(dir);
     vi.stubEnv(MOCK_OAUTH2_RUN_ENV, dir);
     return { dir, id: dir.split("/").at(-1)! };
   };
