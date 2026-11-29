@@ -44,6 +44,71 @@ export function copyTree(from, to, skip) {
   });
 }
 
+/** The user's Claude Code settings: with `force`, merged with the template's, never replaced (DEC-0810). */
+export const SETTINGS_FILE = join(".claude", "settings.json");
+
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * `mine` with `theirs` merged in (DEC-0810): every key of `mine` keeps its value and its place;
+ * a key only `theirs` has is added; where both hold an object they merge the same way, and where
+ * both hold a list the result is `mine`'s items then each of `theirs`' not already there. Throws
+ * naming the key when `theirs` holds an object or a list and `mine` holds something else there.
+ */
+export function mergeSettings(mine, theirs, path = "") {
+  const out = { ...mine };
+  for (const [key, value] of Object.entries(theirs)) {
+    const at = path === "" ? key : `${path}.${key}`;
+    if (!(key in mine)) out[key] = value;
+    else if (Array.isArray(value)) {
+      if (!Array.isArray(mine[key])) throw new Error(`${at} is not a list`);
+      const seen = new Set(mine[key].map((x) => JSON.stringify(x)));
+      out[key] = [...mine[key], ...value.filter((x) => !seen.has(JSON.stringify(x)))];
+    } else if (isObject(value)) {
+      if (!isObject(mine[key])) throw new Error(`${at} is not an object`);
+      out[key] = mergeSettings(mine[key], value, at);
+    }
+  }
+  return out;
+}
+
+/**
+ * The existing `.claude/settings.json` in `dir` merged with the template's (DEC-0810), or
+ * undefined when `dir` has none. Throws, before anything is written, when the file is not a JSON
+ * object or a template setting cannot be merged into it.
+ */
+function mergedSettingsFor(dir, templateDir) {
+  const file = join(dir, SETTINGS_FILE);
+  if (!existsSync(file)) return undefined;
+  const stop = (why) => new Error(`${file} ${why}; nothing was changed. Fix or move the file, then run again.`);
+  let mine;
+  try {
+    mine = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    mine = undefined;
+  }
+  if (!isObject(mine)) throw stop("is not a valid JSON object, so the template's settings cannot be merged into it");
+  const template = join(templateDir, SETTINGS_FILE);
+  if (!existsSync(template)) return undefined;
+  try {
+    return mergeSettings(mine, JSON.parse(readFileSync(template, "utf8")));
+  } catch (error) {
+    throw stop(`cannot take the template's settings: ${error.message}`);
+  }
+}
+
+/**
+ * `mine` (an ignore list) with each line of `theirs` that is not a blank, a comment or already in
+ * `mine` appended once (DEC-0810). `mine` itself is kept as it is.
+ */
+export function mergeIgnore(mine, theirs) {
+  const have = new Set(mine.split(/\r?\n/).map((l) => l.trim()));
+  const add = theirs.split(/\r?\n/).filter((l) => l.trim() !== "" && !l.startsWith("#") && !have.has(l.trim()));
+  if (add.length === 0) return mine;
+  const sep = mine === "" || mine.endsWith("\n") ? "" : "\n";
+  return `${mine}${sep}\n# Added by @lago-morph/create-prototype-app (the template's ignore list)\n${add.join("\n")}\n`;
+}
+
 /** The skill's version marker: one line, the version the skill was released at (DEC-0592). */
 export const SKILL_VERSION_FILE = "VERSION";
 
@@ -91,7 +156,9 @@ function replaceOnce(file, from, to) {
 /**
  * Create a new app in `target`.
  * Refuses, before writing anything, when `target` exists and is not empty (unless `force`), or
- * when the app name is not valid.
+ * when the app name is not valid. With `force`, an existing `.claude/settings.json` and
+ * `.gitignore` are merged with the template's (DEC-0810); a settings file that is not a JSON
+ * object stops the run, also before anything is written.
  *
  * @param {{ target: string, templateDir: string, skillDir?: string | null, frameworkSpec: string,
  *           appName?: string, force?: boolean }} options
@@ -114,11 +181,19 @@ export function create({ target, templateDir, skillDir = null, frameworkSpec, ap
     );
   }
 
+  // With force, the user's own settings and ignore list are merged, not replaced (DEC-0810); both
+  // are read, and the settings checked, before anything is written.
+  const settings = mergedSettingsFor(dir, templateDir);
+  const ignoreFile = join(dir, ".gitignore");
+  const ignore = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : undefined;
+
   mkdirSync(dir, { recursive: true });
   copyTree(templateDir, dir, SKIP);
 
   // npm never packs a file named .gitignore, so the published template carries it as `gitignore`.
-  if (existsSync(join(dir, "gitignore"))) renameSync(join(dir, "gitignore"), join(dir, ".gitignore"));
+  if (existsSync(join(dir, "gitignore"))) renameSync(join(dir, "gitignore"), ignoreFile);
+  if (ignore !== undefined) writeFileSync(ignoreFile, mergeIgnore(ignore, readFileSync(ignoreFile, "utf8")));
+  if (settings !== undefined) writeFileSync(join(dir, SETTINGS_FILE), JSON.stringify(settings, null, 2) + "\n");
 
   const pkgFile = join(dir, "package.json");
   const pkg = JSON.parse(readFileSync(pkgFile, "utf8"));

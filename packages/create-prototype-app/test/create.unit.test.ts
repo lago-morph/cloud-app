@@ -173,6 +173,118 @@ describe("create", () => {
   });
 });
 
+// ca-cvw.2 (DEC-0810): with --force, the user's .claude/settings.json and .gitignore are merged with
+// the template's, never replaced.
+describe("--force keeps the user's own settings and ignore list", () => {
+  const TEMPLATE_SETTINGS = JSON.parse(readFileSync(join(TEMPLATE, ".claude", "settings.json"), "utf8")) as { $schema: string; permissions: { deny: string[] } };
+  const settingsOf = (dir: string): Record<string, unknown> => JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8")) as Record<string, unknown>;
+  const withSettings = (text: string): string => {
+    const target = join(root, "app");
+    mkdirSync(join(target, ".claude"), { recursive: true });
+    writeFileSync(join(target, ".claude", "settings.json"), text);
+    return target;
+  };
+
+  it("merges the template's settings into an existing .claude/settings.json: every user key kept, permission lists united without duplicates", () => {
+    const mine = {
+      model: "opus",
+      env: { FOO: "1" },
+      permissions: {
+        allow: ["Bash(npm run *)"],
+        deny: ["Read(./secret.txt)", "Read(.env.cloudflare)"],
+        ask: ["Bash(git push *)"],
+        defaultMode: "acceptEdits",
+      },
+      hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo hi" }] }] },
+    };
+    const target = withSettings(JSON.stringify(mine, null, 2));
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const merged = settingsOf(target) as typeof mine & { $schema?: string };
+    expect(merged.model).toBe("opus");
+    expect(merged.env).toEqual({ FOO: "1" });
+    expect(merged.hooks).toEqual(mine.hooks);
+    expect(merged.permissions.allow).toEqual(["Bash(npm run *)"]);
+    expect(merged.permissions.ask).toEqual(["Bash(git push *)"]);
+    expect(merged.permissions.defaultMode).toBe("acceptEdits");
+    // The user's rules first, in their order, then every template rule not already there.
+    expect(merged.permissions.deny.slice(0, 2)).toEqual(["Read(./secret.txt)", "Read(.env.cloudflare)"]);
+    for (const rule of TEMPLATE_SETTINGS.permissions.deny) expect(merged.permissions.deny).toContain(rule);
+    expect(new Set(merged.permissions.deny).size).toBe(merged.permissions.deny.length);
+    expect(merged.permissions.deny).toHaveLength(1 + TEMPLATE_SETTINGS.permissions.deny.length);
+    // A template key the user lacks is added.
+    expect(merged.$schema).toBe(TEMPLATE_SETTINGS.$schema);
+  });
+
+  it("keeps the user's value where both set the same scalar key", () => {
+    const target = withSettings(JSON.stringify({ $schema: "https://example.invalid/mine.json" }));
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const merged = settingsOf(target) as { $schema: string; permissions: { deny: string[] } };
+    expect(merged.$schema).toBe("https://example.invalid/mine.json");
+    expect(merged.permissions.deny).toEqual(TEMPLATE_SETTINGS.permissions.deny);
+  });
+
+  it("adds the template's permissions to settings that have none, and is unchanged by a second --force run", () => {
+    const target = withSettings(JSON.stringify({ model: "sonnet" }));
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const once = readFileSync(join(target, ".claude", "settings.json"), "utf8");
+    expect(JSON.parse(once)).toEqual({ model: "sonnet", ...TEMPLATE_SETTINGS });
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    expect(readFileSync(join(target, ".claude", "settings.json"), "utf8")).toBe(once);
+  });
+
+  it.each([
+    ["not JSON", "{ model: opus,"],
+    ["empty", ""],
+    ["a JSON array", "[]"],
+    ["JSON null", "null"],
+  ])("stops before changing anything when the existing .claude/settings.json is %s", (_what, text) => {
+    const target = withSettings(text);
+    writeFileSync(join(target, "mine.txt"), "keep");
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(
+      /\.claude[\\/]settings\.json is not a valid JSON object.*nothing was changed/s,
+    );
+    expect(files(target)).toEqual([".claude/settings.json", "mine.txt"]);
+    expect(readFileSync(join(target, ".claude", "settings.json"), "utf8")).toBe(text);
+  });
+
+  it("stops before changing anything when a template setting would change type (for example permissions.deny not a list)", () => {
+    const text = JSON.stringify({ permissions: { deny: "Read(x)" } });
+    const target = withSettings(text);
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(/permissions\.deny.*nothing was changed/s);
+    expect(files(target)).toEqual([".claude/settings.json"]);
+    expect(readFileSync(join(target, ".claude", "settings.json"), "utf8")).toBe(text);
+  });
+
+  it("keeps every line of an existing .gitignore and adds the template's missing lines once", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, ".gitignore"), "# mine\n.env\nnode_modules/\n*.log");
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const lines = readFileSync(join(target, ".gitignore"), "utf8").split("\n");
+    expect(lines.slice(0, 4)).toEqual(["# mine", ".env", "node_modules/", "*.log"]);
+    for (const l of readFileSync(join(TEMPLATE, ".gitignore"), "utf8").split("\n").filter((x) => x.trim() !== "" && !x.startsWith("#"))) {
+      expect(lines.filter((x) => x === l), l).toHaveLength(1);
+    }
+    expect(lines).toContain(".env.cloudflare");
+    expect(lines).toContain(".dev.vars");
+    const once = lines.join("\n");
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    expect(readFileSync(join(target, ".gitignore"), "utf8")).toBe(once);
+  });
+
+  it("merges the .gitignore the same way from the published bundle (template file named gitignore)", () => {
+    const { template } = bundle(join(root, "b"));
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, ".gitignore"), "mine/\n");
+    create({ target, templateDir: template, frameworkSpec: "0.1.0", force: true });
+    const lines = readFileSync(join(target, ".gitignore"), "utf8").split("\n");
+    expect(lines[0]).toBe("mine/");
+    expect(lines).toContain(".env.cloudflare");
+    expect(existsSync(join(target, "gitignore"))).toBe(false);
+  });
+});
+
 describe("bundle (prepack)", () => {
   it("bundles the template with .gitignore stored as gitignore, and the skill without scripts", () => {
     const { template, skill } = bundle(root);
