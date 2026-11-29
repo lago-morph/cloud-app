@@ -23,3 +23,6 @@ playwright/.cache/
 packages/create-prototype-app/template/
 packages/create-prototype-app/skill/
 *.tgz
+# beads (bd) runtime files
+*.gate.lock*
+.beads-credential-key
