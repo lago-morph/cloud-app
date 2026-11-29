@@ -67,6 +67,21 @@ export function isExactVersion(v: string): boolean {
   return parseVersion(v) !== undefined && !v.startsWith("v");
 }
 
+/**
+ * The npm dist-tags the framework is published to (DEC-0792): a release candidate goes to `next`,
+ * a final version to `latest`.
+ */
+export type DistTag = "latest" | "next";
+
+/**
+ * True when `v` is an exact pre-release version (`0.2.0-rc01`). An app on one follows npm's `next`
+ * as well as `latest`, and takes the newer of the two (DEC-0806): `next` keeps naming the last
+ * candidate after the final version is on `latest`.
+ */
+export function isPrerelease(v: string): boolean {
+  return isExactVersion(v) && (parseVersion(v)?.pre.length ?? 0) > 0;
+}
+
 /** Semantic-version order: negative when a < b, 0 when equal, positive when a > b. Unparsable versions sort first. */
 export function compareVersions(a: string, b: string): number {
   const pa = parseVersion(a);

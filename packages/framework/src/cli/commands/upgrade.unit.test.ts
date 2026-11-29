@@ -28,17 +28,23 @@ function app(): string {
 const RELEASE: Release = { version: "0.2.0", dependencies: { hono: "4.14.0", zod: "4.6.7", typescript: "6.0.3", vite: "8.4.0", vitest: "5.0.5", wrangler: "4.150.0" } };
 
 /** A fake npm: `install` puts the release's package (with `skill/` unless `withSkill` is false) into node_modules. */
-function fakes(_dir: string, o: { release?: Release; withSkill?: boolean; verify?: boolean; before?: SetupVersions; after?: SetupVersions } = {}): UpgradeDeps & { calls: string[] } {
+function fakes(_dir: string, o: { release?: Release; tags?: Readonly<Record<string, Release>>; withSkill?: boolean; verify?: boolean; before?: SetupVersions; after?: SetupVersions } = {}): UpgradeDeps & { calls: string[] } {
   const calls: string[] = [];
   let installed = false;
   return {
     calls,
-    view: (spec) => (calls.push(`view ${spec}`), Promise.resolve(o.release ?? RELEASE)),
+    /** With `tags`, npm knows only those specs (a dist-tag or a version); otherwise every spec names `release`. */
+    view: (spec) => {
+      calls.push(`view ${spec}`);
+      if (o.tags === undefined) return Promise.resolve(o.release ?? RELEASE);
+      const r = o.tags[spec];
+      return r === undefined ? Promise.reject(new Error(`npm view ${spec} failed`)) : Promise.resolve(r);
+    },
     install: (d) => {
       calls.push("install");
       const fw = join(d, "node_modules", "@lago-morph", "prototype-framework");
       mkdirSync(fw, { recursive: true });
-      writeFileSync(join(fw, "package.json"), JSON.stringify({ version: (o.release ?? RELEASE).version }));
+      writeFileSync(join(fw, "package.json"), JSON.stringify({ version: (JSON.parse(readFileSync(join(d, "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies[FW] }));
       if (o.withSkill !== false) {
         mkdirSync(join(fw, "skill", "reference"), { recursive: true });
         writeFileSync(join(fw, "skill", "SKILL.md"), "new skill\n");
@@ -109,7 +115,93 @@ describe("upgrade (plan-setup-wizard §4.8a)", () => {
   it("refuses a version that is not latest, next or exact", async () => {
     const dir = app();
     await expect(upgrade(dir, fakes(dir), ["^0.2"])).rejects.toThrow(UsageError);
+    await expect(upgrade(dir, fakes(dir), ["^0.2"])).rejects.toThrow(/--next/);
     await expect(upgrade(dir, fakes(dir), ["0.2.0", "x"])).rejects.toThrow(UsageError);
+  });
+
+  /** An app pinned at `version` (its other pins as `app()` has them). */
+  function appAt(version: string): string {
+    const dir = app();
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies: Record<string, string> };
+    pkg.dependencies[FW] = version;
+    writeFileSync(join(dir, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+    return dir;
+  }
+  const at = (version: string): Release => ({ ...RELEASE, version });
+  const pinned = (dir: string): string => (JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies[FW] ?? "";
+
+  it("--next takes npm's next release, the same as the argument next (DEC-0806)", async () => {
+    for (const args of [["--next"], ["next"]]) {
+      const dir = app();
+      const d = fakes(dir, { tags: { latest: at("0.1.1"), next: at("0.2.0-rc02") } });
+      const r = await upgrade(dir, d, args);
+      expect(r.code, args.join(" ")).toBe(0);
+      expect(d.calls[0], args.join(" ")).toBe("view next");
+      expect(d.calls, args.join(" ")).not.toContain("view latest");
+      expect(pinned(dir), args.join(" ")).toBe("0.2.0-rc02");
+      expect(r.out, args.join(" ")).toContain("npm pack -q @lago-morph/prototype-framework-skill@0.2.0-rc02");
+      expect(r.out, args.join(" ")).toContain("upgraded to 0.2.0-rc02");
+    }
+  });
+
+  it("--next with a version, or any other option, is a usage mistake and changes nothing", async () => {
+    for (const args of [["--next", "0.2.0"], ["0.2.0", "--next"], ["--latest"], ["--next", "--next"]]) {
+      const dir = app();
+      const before = readFileSync(join(dir, "package.json"), "utf8");
+      const d = fakes(dir);
+      await expect(upgrade(dir, d, args), args.join(" ")).rejects.toThrow(UsageError);
+      expect(d.calls, args.join(" ")).toEqual([]);
+      expect(readFileSync(join(dir, "package.json"), "utf8"), args.join(" ")).toBe(before);
+    }
+  });
+
+  it("with no version, an app on a final release follows latest only and never reads next", async () => {
+    const dir = appAt("0.1.1");
+    const d = fakes(dir, { tags: { latest: at("0.2.0"), next: at("0.3.0-rc01") } });
+    expect((await upgrade(dir, d)).code).toBe(0);
+    expect(d.calls.filter((c) => c.startsWith("view"))).toEqual(["view latest"]);
+    expect(pinned(dir)).toBe("0.2.0");
+  });
+
+  it("with no version, an app on a release candidate moves to the newer of latest and next: a newer candidate (DEC-0806)", async () => {
+    const dir = appAt("0.2.0-rc01");
+    const d = fakes(dir, { tags: { latest: at("0.1.1"), next: at("0.2.0-rc02") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect([...d.calls.filter((c) => c.startsWith("view"))].sort()).toEqual(["view latest", "view next"]);
+    expect(pinned(dir)).toBe("0.2.0-rc02");
+    expect(r.out).toContain("this app is on a release candidate, 0.2.0-rc01: npm's latest is 0.1.1 and next is 0.2.0-rc02; moving to the newer, 0.2.0-rc02");
+    expect(r.out).not.toContain("older than the app's");
+    expect(r.out).toContain("upgraded to 0.2.0-rc02");
+  });
+
+  it("with no version, an app on a release candidate moves to the final release once it is on latest (next still names the last candidate)", async () => {
+    const dir = appAt("0.2.0-rc02");
+    const d = fakes(dir, { tags: { latest: at("0.2.0"), next: at("0.2.0-rc02") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect(pinned(dir)).toBe("0.2.0");
+    expect(r.out).toContain("npm's latest is 0.2.0 and next is 0.2.0-rc02; moving to the newer, 0.2.0");
+  });
+
+  it("with no version, an app on a release candidate already at the newest stays there and still refreshes and verifies", async () => {
+    const dir = appAt("0.2.0-rc02");
+    const d = fakes(dir, { tags: { latest: at("0.1.1"), next: at("0.2.0-rc02") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect(pinned(dir)).toBe("0.2.0-rc02");
+    expect(r.out).toContain("moving to the newer, 0.2.0-rc02");
+    expect(r.out).not.toContain(`pinned ${FW}`);
+    expect(d.calls).toContain("verify");
+  });
+
+  it("with no version, an app on a release candidate stops, unchanged, when npm's next cannot be read", async () => {
+    const dir = appAt("0.2.0-rc01");
+    const before = readFileSync(join(dir, "package.json"), "utf8");
+    const d = fakes(dir, { tags: { latest: at("0.1.1") } });
+    await expect(upgrade(dir, d)).rejects.toThrow(/next/);
+    expect(d.calls).not.toContain("install");
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(before);
   });
 
   it("a failed verify exits 1, keeps the upgrade, and says how to go back", async () => {
