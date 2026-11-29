@@ -21,7 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `npm run upgrade` with no version leaves an app on a release candidate that is newer than both npm's `latest` and `next` (for example an unpublished local build) where it is, changes nothing and says it is already ahead of the published versions; `npm run upgrade -- --next` or a named version still moves it (DEC-0808).
 - The plugin instructions recommend installing it at project (or local) scope, not for every project, and say that apps made with `npm create` already carry the skill and need no plugin (DEC-0807).
 
-## [0.2.0-rc02] - 2026-11-27
+## [0.2.0-rc02] - 2026-11-28
 
 Second release candidate of 0.2.0, published to the npm dist-tag `next` (`latest` stays at 0.1.1). It holds what changed since 0.2.0-rc01. Try it with `npm create @lago-morph/prototype-app@0.2.0-rc02 my-app`, or move an app with `npm run upgrade -- 0.2.0-rc02`. **The permission list is now version 3: run `npm run cloudflare-setup` again** after upgrading.
 
@@ -43,7 +43,7 @@ Second release candidate of 0.2.0, published to the npm dist-tag `next` (`latest
 
 ## [0.2.0-rc01] - 2026-11-07
 
-First release candidate of 0.2.0, published to the npm dist-tag `next` (`latest` stays at 0.1.1). It holds the whole release so far. Try it with `npm create @lago-morph/prototype-app@0.2.0-rc01 my-app`, or move an app with `npm run upgrade -- 0.2.0-rc01`.
+First release candidate of 0.2.0. It was tagged (`v0.2.0-rc01`) but never published: both of its release runs failed in verify, so it is not on npm (`next` has no 0.2.0 candidate before 0.2.0-rc02, and `latest` stays at 0.1.1). Try 0.2.0-rc02 or later instead. It holds the whole release so far.
 
 0.2.0 replaces sign-in by email and password with sign-in with Cloudflare. It is a breaking release (before 1.0.0, a minor version may make breaking changes). **Password accounts and sessions are dropped, and Cloudflare setup must be run again** (see "Upgrading an app made with 0.1.x").
 
@@ -76,7 +76,7 @@ First release candidate of 0.2.0, published to the npm dist-tag `next` (`latest`
 
 ### Upgrading an app made with 0.1.x
 
-1. Run `npm run upgrade -- 0.2.0-rc01` (or `npm run upgrade -- next`). It pins the framework, refreshes the skill copy, runs `verify` and says that Cloudflare setup needs re-running.
+1. Run `npm run upgrade -- next` (0.2.0-rc01 itself is not on npm). It pins the framework, refreshes the skill copy, runs `verify` and says that Cloudflare setup needs re-running.
 2. Remove the `mail` and `admins` scripts from `package.json` if they are still there. Optionally copy the template's e2e and fuzz files, its `test:e2e:api` and `test:e2e:ui` scripts and its `@playwright/test` and `fast-check` dev dependencies.
 3. Run Cloudflare setup again, once per account: make a new bootstrap token with an expiry of 1 day or less and run `npm run cloudflare-setup`, which deploys the admin app. Open the admin app, sign in with Cloudflare, and use its **Account setup** and then its **Everyday token** page. If the Everyday token page makes a new token instead of updating yours, save the new value in place of the old one. Then run `npm run cloudflare-setup` again to check.
 4. Everyone signs in again, with Cloudflare. The admin app's **Clean up v0.1.x email** page removes the old email resources if you want it to; it never does so on its own.
