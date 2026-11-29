@@ -3,10 +3,13 @@
  * uses, with the request and response shapes recorded by spikes A-01, A-03, A-04 and A-07, a
  * fake SST CLI that models SST's per-stage state (see `sst` below; like the real one, it
  * leaves the stage's state objects behind), and in-memory D1 database operations
- * standing in for D-04's. No network.
+ * standing in for D-04's. No network. The D1 `/query` endpoint runs its statements on real SQLite
+ * (`node:sqlite`, one in-memory database per D1 database), one request as one transaction, as
+ * D1 does; `cloudflare-setup`'s lock (`setup-lock.ts`, DEC-0811) relies on that atomicity.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Migration } from "../../mig/history.js";
 import type { MigrationDatabase } from "../../mig/apply.js";
 import type { ListedDatabase, StageDatabase } from "../core/operations.js";
@@ -138,8 +141,17 @@ export class FakeCloud {
   readonly failSst = new Set<string>();
   /** SST's state per `<app>/<stage>`: the logical names of the components it holds. */
   readonly sstState = new Map<string, Set<string>>();
-  /** D1 databases (`…/d1/database`): only listed and created. */
+  /** D1 databases (`…/d1/database`): listed, created (a taken name is refused, code 7502) and queried (`d1Sql`). */
   readonly d1Databases: { uuid: string; name: string }[] = [];
+  /** Each D1 database's SQLite, by UUID, made on its first query. */
+  readonly d1Sql = new Map<string, DatabaseSync>();
+  /**
+   * At most this many OAuth clients in the list answer, the oldest first, when set. The live list
+   * (read-only, 2026-11-29) ignores `page`, `per_page` and `cursor` and answers an empty
+   * `result_info`, so nothing tells a reader whether it was cut short; the docs' example shows
+   * `per_page: 20` (DEC-0812). Unset: every client, as on the live account of three.
+   */
+  oauthClientListLimit: number | undefined = undefined;
   /** OAuth clients (`…/oauth_clients`) by client ID: the create body's `client_name` and the secret its create answer showed once. */
   readonly oauthClients = new Map<string, { id: string; name: string; body: Record<string, unknown>; secret: string }>();
   /** Secrets Store stores by ID (one by default, as on the live account), each with its secrets by name; values are write-only on the API. */
@@ -199,6 +211,31 @@ export class FakeCloud {
     return this.api(method, path, body);
   };
 
+  /**
+   * `POST …/d1/database/<uuid>/query` with `{sql, params}` or `{batch: [{sql, params}, …]}`: the
+   * statements run in one transaction; the answer has one `{results, success}` per statement. A
+   * failing statement rolls the whole request back: 400, code 7500, as `fake-d1-api.ts` records.
+   */
+  private d1Query(uuid: string, body: unknown): ApiReply {
+    if (!this.d1Databases.some((d) => d.uuid === uuid)) return err(404, 7404, "database not found");
+    let db = this.d1Sql.get(uuid);
+    if (db === undefined) {
+      db = new DatabaseSync(":memory:");
+      this.d1Sql.set(uuid, db);
+    }
+    const b = body as { sql?: string; params?: unknown[]; batch?: { sql: string; params?: unknown[] }[] };
+    const statements = b.batch ?? [{ sql: String(b.sql), ...(b.params === undefined ? {} : { params: b.params }) }];
+    db.exec("BEGIN");
+    try {
+      const result = statements.map((st) => ({ results: db.prepare(st.sql).all(...((st.params ?? []) as (string | number | null)[])), success: true, meta: {} }));
+      db.exec("COMMIT");
+      return ok(result);
+    } catch (error) {
+      db.exec("ROLLBACK");
+      return { status: 400, body: { success: false, errors: [{ code: 7500, message: error instanceof Error ? error.message : String(error) }], messages: [], result: [] } };
+    }
+  }
+
   private handle(method: string, path: string, body: unknown): ApiReply {
     const url = new URL(`https://api${path}`);
     const p = url.pathname;
@@ -238,10 +275,13 @@ export class FakeCloud {
       return ok(list, { result_info: { page: 1, per_page: list.length, count: list.length, total_count: list.length } });
     }
     if (p === `${A}/d1/database` && method === "POST") {
+      if (this.d1Databases.some((d) => d.name === String(b.name))) return err(400, 7502, "A database with that name already exists");
       const made = { uuid: `00000000-0000-4000-8000-${String(this.d1Databases.length + 1).padStart(12, "0")}`, name: String(b.name) };
       this.d1Databases.push(made);
       return ok(made);
     }
+    m = /^\/accounts\/[^/]+\/d1\/database\/([^/]+)\/query$/.exec(p);
+    if (m && method === "POST") return this.d1Query(m[1]!, body);
     if (p === `${A}/workers/subdomain`) {
       if (method === "PUT") {
         this.subdomain = String(b.subdomain);
@@ -368,7 +408,8 @@ export class FakeCloud {
       if (Array.isArray(rest.response_types) && rest.response_types.includes("id_token") && !all.includes("openid")) all.push("openid");
       return { client_id: c.id, ...rest, client_name: c.name, scopes: all, ...(Array.isArray(optional) && optional.length > 0 ? { optional_scopes: optional } : {}), visibility: "private" };
     };
-    if (p === `${A}/oauth_clients` && method === "GET") return ok([...this.oauthClients.values()].map(shown), { result_info: {} });
+    // The list ignores its query (`page`, `per_page`, `cursor`), as live (DEC-0812).
+    if (p === `${A}/oauth_clients` && method === "GET") return ok([...this.oauthClients.values()].slice(0, this.oauthClientListLimit).map(shown), { result_info: {} });
     if (p === `${A}/oauth_clients` && method === "POST") {
       const b = body as Record<string, unknown>;
       if (typeof b.client_name !== "string" || b.client_name === "") return err(400, 70705, "client_name is required");
@@ -380,6 +421,11 @@ export class FakeCloud {
       return ok({ ...shown(client), client_secret: client.secret });
     }
     const c = /^\/accounts\/[^/]+\/oauth_clients\/([^/]+)$/.exec(p);
+    // One client by ID (read-only live check, 2026-11-29): its fields, or 404 code 70700.
+    if (c && method === "GET") {
+      const one = this.oauthClients.get(c[1]!);
+      return one === undefined ? err(404, 70700, "oauth client not found") : ok(shown(one));
+    }
     if (c && method === "DELETE") return this.oauthClients.delete(c[1]!) ? ok({ client_id: c[1] }) : err(404, 1003, "not found");
     if (p === `${A}/secrets_store/stores` && method === "GET") return ok([...this.secretStores].map(([id, s]) => ({ id, name: s.name })));
     if (p === `${A}/secrets_store/stores` && method === "POST") {

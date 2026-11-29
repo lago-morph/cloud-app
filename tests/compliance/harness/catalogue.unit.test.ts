@@ -134,18 +134,22 @@ describe("[COMPL-AC-002] the real documents", () => {
   it("define every component criterion and scenario once", () => {
     const ids = catalogue.map((e) => e.id);
     // 16, plus E2E-017 (v0.2.0 setup, DEC-0763) and E2E-018 (sign-in, DEC-0764). E2E-019 (upgrade, DEC-0767) is retired (DEC-0804).
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(18);
+    // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(19);
+    expect(ids).toContain("E2E-020");
+    expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);
     // then less the retired DEMO-AC-011, plus AUTH-AC-015, PWD-AC-010, CLI-AC-006 and CLI-AC-007 (DEC-0522, DEC-0526).
     // Then plus SETUP-AC-001…011, CLI-AC-008, SKILL-AC-007 and SKILL-AC-008 (DEC-0603): 155.
     // Then less the retired PWD-AC-001…010 and MAIL-AC-001…007 (v0.2.0, DEC-0696): 138.
     // Then less the retired CLI-AC-006 and CLI-AC-007 (`admins` removed, v0.2.0, DEC-0698): 136.
     // Then plus CLI-AC-009 (the release channel of version-check and upgrade, DEC-0806): 137.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(137);
+    // Then plus SETUP-AC-012 (the setup lock, DEC-0811) and SETUP-AC-013 (the OAuth client lookup, DEC-0812): 139.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(139);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");
-    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009"]) expect(ids).toContain(id);
+    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "SETUP-AC-012", "SETUP-AC-013"]) expect(ids).toContain(id);
     for (const id of ["CLI-AC-006", "CLI-AC-007"]) expect(ids).not.toContain(id);
   });
 

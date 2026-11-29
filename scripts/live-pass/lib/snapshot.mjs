@@ -16,7 +16,7 @@ async function section(fn) {
   }
 }
 
-const policyView = (p) => ({
+export const policyView = (p) => ({
   effect: p.effect,
   groups: (p.permission_groups ?? []).map((g) => g.name ?? g.id).sort(),
   resources: p.resources,

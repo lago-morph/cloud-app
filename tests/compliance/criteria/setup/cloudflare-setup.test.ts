@@ -9,7 +9,10 @@
  * PAR-486, PAR-487), not from the command's code. The command is the framework CLI's own
  * (support/setup-runs.ts says what is injected). Every run's standard output, standard error and the
  * files it leaves are recorded; the last test (SETUP-AC-010) searches all of them for every fake
- * token value, token ID, account ID, zone ID and workers.dev subdomain.
+ * token value, token ID, account ID, zone ID and workers.dev subdomain. SETUP-AC-012 (one run at a
+ * time, DEC-0811) interleaves two runs deterministically: the first is held before its first OAuth
+ * client request until the second has finished. SETUP-AC-013 (DEC-0812) cuts the fake's client list
+ * short, as the live list may without saying so.
  *
  * Readings of the criteria where they leave a choice (recorded here, not as decisions):
  * - "asks for nothing" (SETUP-AC-002): standard input is never read, and no link or next prompt is
@@ -28,6 +31,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { tag } from "../../harness/index.js";
 import { isLocal } from "../core/support/repo.js";
 import { ACCOUNT_SETUP_VERSION, TOKEN } from "../../../../packages/framework/src/provision/cloudflare/permissions.js";
+import type { CloudflareApi } from "../../../../packages/framework/src/provision/cloudflare/api.js";
+import { acquireSetupLock, readSetupLock } from "../../../../packages/framework/src/provision/cloudflare/setup-lock.js";
 import { runLocalSetup } from "../../../../packages/framework/src/provision/core/local-setup.js";
 import {
   ACCOUNT,
@@ -551,6 +556,134 @@ if (isLocal()) {
       const inRepo = await runSetup("AC-009 stop in a repository", freshWorld(), await project());
       const outside = await runSetup("AC-009 stop outside", freshWorld(), await project({ repo: false }));
       expect([inRepo.status, outside.status]).toEqual([1, 1]);
+    });
+  });
+
+  describe("SETUP: one run at a time writes the account setup (SETUP-AC-012)", () => {
+    /** The run's own requests; the first one `pauseAt` matches waits for `resume()`. */
+    function heldRun(world: SetupWorld, pauseAt?: (method: string, path: string) => boolean) {
+      const sent: string[] = [];
+      let resume = () => {};
+      const gate = new Promise<void>((r) => (resume = r));
+      let arrived = () => {};
+      const atPause = new Promise<void>((r) => (arrived = r));
+      let waited = false;
+      const apiFor = (value: string): CloudflareApi => {
+        const api = world.apiFor(value);
+        return async (method, path, body) => {
+          if (!waited && pauseAt?.(method, path) === true) {
+            waited = true;
+            arrived();
+            await gate;
+          }
+          sent.push(`${method} ${path}`);
+          return api(method, path, body);
+        };
+      };
+      return { apiFor, sent, atPause, resume: () => resume() };
+    }
+    const atClients = (method: string, path: string) => method === "GET" && path.includes("/oauth_clients");
+    // The lock's own requests: the D1 database list and create, and its queries (DEC-0811).
+    const notLock = (r: string) => !/\/d1\/database(\/[^/?]+\/query)?(\?|$)/.test(r.split(" ")[1] ?? "");
+    const lockOf = (world: SetupWorld) => readSetupLock(world.cloud().api, ACCOUNT);
+
+    it(tag("SETUP-AC-012", "two runs interleaved on a new account: the second says another cloudflare-setup run is setting up the account, where, and when a crashed run's lock frees itself; it writes nothing but its lock attempt and exits 1; the first completes with one admin and one sign-in client in one Secrets Store; the lock is then free"), async () => {
+      const world = freshWorld();
+      const t = addToken(world, "ac012");
+      const homeDir = home(credential(t.value));
+      const a = heldRun(world, atClients);
+      const first = runSetup("AC-012 first run", world, await project(), { home: homeDir, apiFor: a.apiFor, lockHolder: "machine-one" });
+      await a.atPause;
+      const b = heldRun(world);
+      const second = await runSetup("AC-012 second run", world, await project(), { home: homeDir, apiFor: b.apiFor, lockHolder: "machine-two" });
+      expect(second.status, second.all).toBe(1);
+      expect(second.out).toMatch(/Another cloudflare-setup run is setting up this Cloudflare account \(on machine-one, started [^)]+ ago\)/);
+      expect(second.out).toContain("npm run cloudflare-setup again");
+      expect(second.out).toMatch(/frees itself within 10 minutes/);
+      expect(b.sent.filter((r) => !r.startsWith("GET ")).filter(notLock), "the second run's writes").toEqual([]);
+      a.resume();
+      const done = await first;
+      expect(done.status, done.all).toBe(0);
+      const cloud = world.cloud();
+      expect([...cloud.oauthClients.values()].map((c) => c.name).sort()).toEqual(["prototype-framework-admin", "prototype-framework-sign-in"]);
+      expect(cloud.secretStores.size).toBe(1);
+      const stored = [...[...cloud.secretStores.values()][0]!.secrets.values()].map((s) => s.value);
+      for (const c of cloud.oauthClients.values()) expect(stored).toContain(c.id);
+      expect(await lockOf(world)).toBeUndefined();
+    });
+
+    it(tag("SETUP-AC-012", "the lock is free after a run that failed at a step, and after Ctrl-C during the write phase"), async () => {
+      const world = freshWorld();
+      const t = addToken(world, "ac012fail");
+      const failing = (value: string): CloudflareApi => {
+        const api = world.apiFor(value);
+        return async (method, path, body) => (method === "PUT" && path.endsWith("/workers/scripts/prototype-admin") ? SERVER_ERROR : api(method, path, body));
+      };
+      const failed = await runSetup("AC-012 failed step", world, await project(), { home: home(credential(t.value)), apiFor: failing });
+      expect(failed.status, failed.all).toBe(1);
+      expect(await lockOf(world)).toBeUndefined();
+
+      let interrupt: (() => Promise<void>) | undefined;
+      const a = heldRun(world, atClients);
+      const running = runSetup("AC-012 Ctrl-C", world, await project(), { home: home(credential(t.value)), apiFor: a.apiFor, onInterrupt: (h) => ((interrupt = h), () => undefined) });
+      await a.atPause;
+      expect((await lockOf(world))?.holder, "held while writing").toBeDefined();
+      await interrupt?.();
+      expect(await lockOf(world)).toBeUndefined();
+      a.resume();
+      await running;
+    });
+
+    it(tag("SETUP-AC-012", "a lock left by a run that crashed stops a run until it expires, then is taken over; a run on a current account takes no lock"), async () => {
+      const world = freshWorld();
+      const t = addToken(world, "ac012stale");
+      const homeDir = home(credential(t.value));
+      expect("lock" in (await acquireSetupLock(world.cloud().api, ACCOUNT, { owner: "crashed", holder: "gone-machine" }))).toBe(true);
+      const blocked = await runSetup("AC-012 crashed lock", world, await project(), { home: homeDir });
+      expect(blocked.status, blocked.all).toBe(1);
+      expect(blocked.out).toContain("on gone-machine");
+      expect(world.cloud().oauthClients.size).toBe(0);
+      const cloud = world.cloud();
+      cloud.d1Sql.get(cloud.d1Databases.find((d) => d.name === "prototype-setup-lock")!.uuid)!.exec("UPDATE setup_lock SET expires_at = unixepoch() - 1");
+      const after = await runSetup("AC-012 after expiry", world, await project(), { home: homeDir });
+      expect(after.status, after.all).toBe(0);
+      expect(await lockOf(world)).toBeUndefined();
+
+      const current = freshWorld();
+      await setUpAccount(current);
+      const u = addToken(current, "ac012current");
+      const quiet = await runSetup("AC-012 current", current, await project(), { home: home(credential(u.value)) });
+      expect(quiet.status, quiet.all).toBe(0);
+      expect(quiet.requests.filter((r) => r.includes("/d1/database")), "no lock request").toEqual([]);
+    });
+  });
+
+  describe("SETUP: setup finds its own OAuth clients however the list pages (SETUP-AC-013)", () => {
+    it(tag("SETUP-AC-013", "an outdated setup on an account whose client list shows only its first 20 clients, setup's own beyond them: both clients are kept, no OAuth client is created or deleted, exit 0; a stored client that no longer exists is made anew"), async () => {
+      const world = freshWorld();
+      const t = addToken(world, "ac013");
+      const homeDir = home(credential(t.value));
+      expect((await runSetup("AC-013 first setup", world, await project(), { home: homeDir })).status).toBe(0);
+      const cloud = world.cloud();
+      const ours = new Map(cloud.oauthClients);
+      cloud.oauthClients.clear();
+      for (let i = 0; i < 25; i++) cloud.oauthClients.set(`other-${String(i)}`, { id: `other-${String(i)}`, name: `another-app-${String(i)}`, body: {}, secret: "unknown" });
+      for (const [id, c] of ours) cloud.oauthClients.set(id, c);
+      cloud.oauthClientListLimit = 20;
+      const rec = cloud.objectBodies.get(RECORD_KEY) as Record<string, unknown>;
+      cloud.objectBodies.set(RECORD_KEY, { ...rec, setupVersion: 1 });
+      const again = await runSetup("AC-013 outdated setup", world, await project(), { home: homeDir });
+      expect(again.status, again.all).toBe(0);
+      expect(again.out).toContain("already exist, with their secrets in Secrets Store");
+      expect(again.requests.filter((r) => / (POST|DELETE) \/accounts\/[^/]+\/oauth_clients/.test(r))).toEqual([]);
+      expect(cloud.oauthClients.size).toBe(27);
+
+      const admin = [...ours.values()].find((c) => c.name === "prototype-framework-admin")!;
+      cloud.oauthClients.delete(admin.id);
+      cloud.objectBodies.set(RECORD_KEY, { ...rec, setupVersion: 1 });
+      const replaced = await runSetup("AC-013 client gone", world, await project(), { home: homeDir });
+      expect(replaced.status, replaced.all).toBe(0);
+      expect([...cloud.oauthClients.values()].filter((c) => c.name === "prototype-framework-admin")).toHaveLength(1);
     });
   });
 

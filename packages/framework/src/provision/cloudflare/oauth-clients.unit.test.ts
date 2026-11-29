@@ -164,10 +164,61 @@ describe("ensureOAuthClients (plan §5.1 step 2)", () => {
     expect(cloud.secretStores.get("store1")!.secrets.get(CLIENT_SECRET_NAMES.signin.id)?.value).toBe(fresh.id);
   });
 
-  it("a client list longer than one page is refused rather than read in part (a missed client would be duplicated)", async () => {
+  it("DEC-0812: a list cut short (other clients first, ours not among the first 20, no result_info, as live): both clients are kept by their stored IDs; nothing is deleted or created", async () => {
     const cloud = new FakeCloud();
-    cloud.override.set(`GET /accounts/${ACCOUNT}/oauth_clients?per_page=100`, { status: 200, body: { success: true, errors: [], result: [], result_info: { page: 1, per_page: 100, count: 0, total_count: 101 } } });
-    await expect(ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB })).rejects.toThrow("the account has 101 OAuth clients, more than one page of 100; setup reads one page only");
+    await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB });
+    const ours = new Map(cloud.oauthClients);
+    cloud.oauthClients.clear();
+    for (let i = 0; i < 25; i++) cloud.oauthClients.set(`other${i}`, { id: `other${i}`, name: `someone-elses-app-${i}`, body: {}, secret: "x" });
+    for (const [id, c] of ours) cloud.oauthClients.set(id, c);
+    cloud.oauthClientListLimit = 20;
+    cloud.requests.length = 0;
+    expect(await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB })).toEqual({ created: [], kept: ["admin", "signin"] });
+    expect(writes(cloud)).toEqual([]);
+    expect(cloud.oauthClients.size).toBe(27);
+  });
+
+  it("DEC-0812: a stored ID whose client is gone (404, code 70700) or was renamed is not kept: the client is made anew", async () => {
+    const cloud = new FakeCloud();
+    await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB });
+    const admin = [...cloud.oauthClients.values()].find((c) => c.name === CLIENT_NAMES.admin)!;
+    const signin = [...cloud.oauthClients.values()].find((c) => c.name === CLIENT_NAMES.signin)!;
+    cloud.oauthClients.delete(admin.id);
+    signin.name = "renamed-by-hand";
+    expect(await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB })).toEqual({ created: ["admin", "signin"], kept: [] });
+    expect([...cloud.oauthClients.values()].filter((c) => c.name === CLIENT_NAMES.admin)).toHaveLength(1);
+    expect(cloud.oauthClients.has(signin.id)).toBe(true);
+  });
+
+  it("DEC-0812: a client that cannot be read by its ID (a 500) fails naming it, and nothing is deleted or created", async () => {
+    const cloud = new FakeCloud();
+    await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB });
+    const admin = [...cloud.oauthClients.values()].find((c) => c.name === CLIENT_NAMES.admin)!;
+    cloud.override.set(`GET /accounts/${ACCOUNT}/oauth_clients/${admin.id}`, { status: 500, body: { success: false, errors: [{ code: 1, message: "Internal" }], result: null } });
+    cloud.requests.length = 0;
+    await expect(ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB })).rejects.toThrow(`reading the OAuth client ${CLIENT_NAMES.admin} failed: HTTP 500: Internal (code 1)`);
+    expect(writes(cloud)).toEqual([]);
+  });
+
+  it("DEC-0812: a list that says it has more pages (result_info total_pages) is read page by page; an old client of the name on page 2 is deleted", async () => {
+    const cloud = new FakeCloud();
+    const page = (n: number, result: unknown[]) => ({ status: 200, body: { success: true, errors: [], result, result_info: { page: n, per_page: 1, count: 1, total_count: 2, total_pages: 2 } } });
+    cloud.oauthClients.set("stale-admin", { id: "stale-admin", name: CLIENT_NAMES.admin, body: {}, secret: "lost" });
+    cloud.override.set(`GET /accounts/${ACCOUNT}/oauth_clients?page=1&per_page=100`, page(1, [{ client_id: "unrelated", client_name: "other" }]));
+    cloud.override.set(`GET /accounts/${ACCOUNT}/oauth_clients?page=2&per_page=100`, page(2, [{ client_id: "stale-admin", client_name: CLIENT_NAMES.admin }]));
+    const out = await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB });
+    expect(out.created).toContain("admin");
+    expect(cloud.oauthClients.has("stale-admin")).toBe(false);
+    expect(cloud.requests.filter((r) => r.includes("oauth_clients?page=")).length).toBe(2);
+  });
+
+  it("DEC-0812: a list that says it has more pages but answers the same page again (paging ignored) stops instead of looping", async () => {
+    const cloud = new FakeCloud();
+    cloud.oauthClients.set("stale-admin", { id: "stale-admin", name: CLIENT_NAMES.admin, body: {}, secret: "lost" });
+    const same = () => ({ status: 200, body: { success: true, errors: [], result: [{ client_id: "stale-admin", client_name: CLIENT_NAMES.admin }], result_info: { page: 1, per_page: 1, total_count: 5, total_pages: 5 } } });
+    for (let n = 1; n <= 5; n++) cloud.override.set(`GET /accounts/${ACCOUNT}/oauth_clients?page=${String(n)}&per_page=100`, same);
+    await ensureOAuthClients(cloud.api, ACCOUNT, { subdomain: SUB });
+    expect(cloud.requests.filter((r) => r.includes("oauth_clients?page=")).length).toBe(2);
   });
 
   it("a create answer without a secret: fails naming the client; nothing is stored for it", async () => {

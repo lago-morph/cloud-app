@@ -1,6 +1,6 @@
 /**
  * The framework and the `npm create` starter packed as `npm publish` would pack them, into a temp
- * folder, without writing into the repository (E2E-001, E2E-019; DEC-0767).
+ * folder, without writing into the repository (E2E-001, E2E-020; DEC-0767, DEC-0816).
  * - The framework: `npm pack --ignore-scripts` of `packages/framework` (which needs `dist/` built:
  *   `npm run build -w packages/framework`), plus the skill its `prepack` would bundle. Two `prepack`
  *   steps do not run here: the build (a stale `dist/` is not detected, so build first, as CI and
@@ -31,7 +31,8 @@ async function npmPack(dir: string, into: string): Promise<string> {
  * The framework tarball's path, as `npm publish` packs it: its files plus the skill its `prepack`
  * bundles (`scripts/bundle-skill.mjs`). The pack runs with `--ignore-scripts`, so `dist/` is not
  * rebuilt under other suites, and the skill is added here into a staging copy instead of the package
- * folder. `version` repacks it under another version (E2E-019's "0.2.0"), its skill marker included.
+ * folder. `version` repacks it under another version, its skill marker included: E2E-020 packs the
+ * build as the next release candidate when the repository's version is still the published baseline's.
  */
 export async function packFramework(into: string, version?: string): Promise<string> {
   if (!existsSync(join(FRAMEWORK_DIR, "dist", "index.js"))) throw new Error("build the framework first: npm run build -w packages/framework");

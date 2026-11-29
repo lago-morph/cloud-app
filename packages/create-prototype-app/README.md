@@ -37,7 +37,7 @@ Pass options after `--` with `npm create`, for example `npm create @lago-morph/p
 | `--framework <spec>` | Another dependency spec for the framework, such as a `file:` tarball path |
 | `--no-install` | Skip `npm install`, and the local secrets that need it |
 | `--no-skill` | Do not copy the skill (install the plugin instead, below) |
-| `--force` | Overwrite files in a folder that is not empty |
+| `--force` | Overwrite files in a folder that is not empty. An existing `.claude/settings.json` and `.gitignore` are merged with the template's instead (your keys and lines kept, the template's added); a `.claude/settings.json` that is not valid JSON stops the run with nothing changed |
 
 ## The skill as a Claude Code plugin
 

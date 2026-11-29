@@ -7,10 +7,13 @@
 //
 // Its values live in a secrets directory outside the repository (default ~/.live-pass-secrets, mode
 // 700, one mode-600 file per value; lib/secrets.mjs): CLOUDFLARE_ACCOUNT_ID (the test Cloudflare
-// account's ID) and LIVE_PASS_OWNER_TOKEN (the owner's token live-pass-owner), saved by the agent from
-// the owner's first message; the starter tokens the owner pastes later; the everyday token's value,
-// which the runner rolls itself. No CLOUDFLARE_* variable of the runner's own environment is read or
-// passed on: in a cloud sandbox those can belong to the primary Cloudflare account.
+// account's ID) and LIVE_PASS_OWNER_TOKEN (the owner's token live-pass-owner, the runner's own), saved
+// by the agent from the owner's first message; LIVE_PASS_USER_TOKEN, the one token the framework uses
+// (DEC-0795), which the owner makes from the link cloudflare-setup prints and pastes during the pass.
+// The runner writes the framework's secrets file there too (`cloudflare`) for the commands that read the
+// credential from a file. No CLOUDFLARE_* variable of the runner's own environment, and not its home
+// directory's ~/.secrets/cloudflare, is read or passed on: in a cloud sandbox those can belong to the
+// primary Cloudflare account (DEC-0813).
 //
 // Usage: node scripts/live-pass/live-pass.mjs <command> [options]
 //   start --primary-login <email> [--version <v>] [--app <name>] [--new]
@@ -53,7 +56,7 @@ const { DEFAULT_SECRETS_DIR, loadSecrets, SECRET, saveSecret, secretsProblems, T
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..", "..");
-const DEFAULT_VERSION = "0.2.0-rc01";
+const DEFAULT_VERSION = "0.2.0-rc03";
 const EXIT = { "session-done": 0, finished: 0, owner: 10, more: 11, blocked: 1 };
 
 function parse(argv) {
@@ -105,7 +108,7 @@ const vault = {
 };
 {
   const loaded = loadSecrets(secretsDir);
-  const stop = secretsProblems(loaded, { dir: secretsDir, primaryAccountId: env.CLOUDFLARE_ACCOUNT_ID });
+  const stop = secretsProblems(loaded, { dir: secretsDir, primaryAccountId: env.CLOUDFLARE_ACCOUNT_ID, primaryToken: env.CLOUDFLARE_API_TOKEN });
   if (stop.length > 0) fail(3, `the secrets directory is not as the runbook's section "For the agent in the session", step 1, says:\n  - ${stop.join("\n  - ")}`);
   vault.reload();
 }
