@@ -140,11 +140,12 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus SETUP-AC-001…011, CLI-AC-008, SKILL-AC-007 and SKILL-AC-008 (DEC-0603): 155.
     // Then less the retired PWD-AC-001…010 and MAIL-AC-001…007 (v0.2.0, DEC-0696): 138.
     // Then less the retired CLI-AC-006 and CLI-AC-007 (`admins` removed, v0.2.0, DEC-0698): 136.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(136);
+    // Then plus CLI-AC-009 (the release channel of version-check and upgrade, DEC-0806): 137.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(137);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");
-    for (const id of ["AUTH-AC-015", "CLI-AC-008"]) expect(ids).toContain(id);
+    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009"]) expect(ids).toContain(id);
     for (const id of ["CLI-AC-006", "CLI-AC-007"]) expect(ids).not.toContain(id);
   });
 
