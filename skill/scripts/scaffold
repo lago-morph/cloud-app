@@ -3,6 +3,8 @@
 // Copies apps/template into <new-app-dir>, installs the framework there from an `npm pack`
 // tarball at the template's exact version, and runs `npm install`. Stops without changing
 // anything when <new-app-dir> already has files, unless --force (overwrite) is given.
+// It has no npm channel (latest or next, DEC-0806): the framework is this checkout's own build.
+// To start from a published release candidate, use `npm create @lago-morph/prototype-app@next`.
 const { execFileSync } = await import("node:child_process");
 const { mkdtempSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");

@@ -8,6 +8,8 @@ cd my-app
 npm run dev
 ```
 
+If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: `npm create @lago-morph/prototype-app@next my-app`.
+
 `npm create @lago-morph/prototype-app` runs this package (npm maps `@scope/name` to `@scope/create-name`). It:
 
 1. copies the framework's template app into `my-app` (the folder must be empty or not exist);
@@ -21,13 +23,13 @@ npm run dev
 
 It asks for no account. If git is missing or a git step fails, it warns and carries on. It ends with what to do next: `cd my-app`, then `npm run dev`, or open the folder in Claude Code and say what to build.
 
-Later, `npm run upgrade` moves the app to a newer framework release and refreshes its skill copy, and `npm run version-check` says whether that is worth doing.
+Later, `npm run upgrade` moves the app to a newer framework release and refreshes its skill copy, and `npm run version-check` says whether that is worth doing. If you are evaluating a development release (release candidate), use `npm run upgrade -- --next` instead of `npm run upgrade`; an app already on a candidate follows `next` with plain `npm run upgrade`.
 
 Node.js 22.22.0 is what the framework requires.
 
 ## Options
 
-Pass options after `--` with `npm create`, for example `npm create @lago-morph/prototype-app@latest my-app -- --no-install`.
+Pass options after `--` with `npm create`, for example `npm create @lago-morph/prototype-app@latest my-app -- --no-install` (`@next` for a release candidate).
 
 | Option | Does |
 | --- | --- |
@@ -39,11 +41,18 @@ Pass options after `--` with `npm create`, for example `npm create @lago-morph/p
 
 ## The skill as a Claude Code plugin
 
-Instead of the copied skill, you can install it once for all your apps:
+An app made by this package already carries the skill in `.claude/skills/prototype-framework/`, so it needs no plugin. With `--no-skill`, install the plugin for that project only, not for every session. In a Claude Code session in the app's folder:
 
 ```text
 /plugin marketplace add lago-morph/cloud-app
 /plugin install prototype-framework@lago-morph
+```
+
+and choose **Install for all collaborators on this repository (project scope)** (or **Install for you, in this repo only (local scope)**). From a shell:
+
+```sh
+claude plugin marketplace add lago-morph/cloud-app
+claude plugin install prototype-framework@lago-morph --scope project
 ```
 
 This package has no runtime dependencies.

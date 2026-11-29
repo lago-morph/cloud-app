@@ -29,6 +29,8 @@ cd my-app
 npm run dev
 ```
 
+If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: `npm create @lago-morph/prototype-app@next my-app`.
+
 This makes the folder `my-app` from the template app and installs its dependencies. It copies the Claude Code skill into `.claude/skills/`, gives each secret a random local value and makes a git repository with a first commit. You can also open the folder in Claude Code and say what to build.
 
 ### Put it on Cloudflare
@@ -57,7 +59,7 @@ Locally and on `test-` stages, the authentication mock signs people in instead, 
 
 - **Apps made with `npm create`** already carry the skill in `.claude/skills/prototype-framework/`.
 - **Cloud sessions:** add the setup script in [QUICKSTART.md](QUICKSTART.md#the-skill-in-every-cloud-session-the-setup-script) to your environment's settings.
-- **Command line, as a plugin:** `/plugin marketplace add lago-morph/cloud-app`, then `/plugin install prototype-framework@lago-morph`.
+- **Command line, as a plugin, for one project:** in a Claude Code session in the project's folder, `/plugin marketplace add lago-morph/cloud-app`, then `/plugin install prototype-framework@lago-morph` and choose **Install for all collaborators on this repository (project scope)** (or **Install for you, in this repo only (local scope)**); from a shell, `claude plugin marketplace add lago-morph/cloud-app`, then `claude plugin install prototype-framework@lago-morph --scope project`. Avoid the default user scope, which turns it on in every project. Apps made with `npm create` already carry the skill and need no plugin.
 
 ### Upgrade an app
 
@@ -65,7 +67,7 @@ Locally and on `test-` stages, the authentication mock signs people in instead, 
 npm run upgrade
 ```
 
-This moves the app to the latest framework release, refreshes its skill copy and runs `npm run verify`. `npm run version-check` only reports whether a newer release exists. See [CHANGELOG.md](CHANGELOG.md) for what each release changes.
+This moves the app to the latest framework release, refreshes its skill copy and runs `npm run verify`. If you are evaluating a development release (release candidate), use `npm run upgrade -- --next` instead; an app already on a candidate follows `next` with plain `npm run upgrade`, moving to the newer of `latest` and `next`. `npm run version-check` only reports whether a newer release exists. See [CHANGELOG.md](CHANGELOG.md) for what each release changes.
 
 ### Upgrade from 0.1.x
 

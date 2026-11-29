@@ -14,7 +14,7 @@ npm run build -w packages/framework
 cd apps/template
 ```
 
-An app made with `npm create` is already installed.
+An app made with `npm create @lago-morph/prototype-app@latest my-app` is already installed. If you are evaluating a development release (release candidate), use `@next` instead of `@latest`, and move an existing app to the candidate with `npm run upgrade -- --next`; an app already on a candidate follows `next` with plain `npm run upgrade`.
 
 Set the stage's name in `STAGE` once in each new terminal (`<stage>` is for example `test-abc` or `prod`):
 
