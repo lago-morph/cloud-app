@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "cloud-app",
+  "project_id": "044cf64b-d92a-4b19-b0d1-7873e1f66495"
+}
