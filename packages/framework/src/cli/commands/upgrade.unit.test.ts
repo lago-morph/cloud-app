@@ -195,6 +195,56 @@ describe("upgrade (plan-setup-wizard §4.8a)", () => {
     expect(d.calls).toContain("verify");
   });
 
+  it("with no version, an app on a release candidate newer than both latest and next stays put, changes nothing and says it is ahead (DEC-0808)", async () => {
+    const dir = appAt("0.2.0-rc05");
+    const pkgBefore = readFileSync(join(dir, "package.json"), "utf8");
+    const skillFile = join(dir, ".claude", "skills", "prototype-framework", "SKILL.md");
+    const d = fakes(dir, { tags: { latest: at("0.1.1"), next: at("0.2.0-rc03") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect([...d.calls].sort()).toEqual(["view latest", "view next"]);
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(pkgBefore);
+    expect(readFileSync(skillFile, "utf8")).toBe("old skill\n");
+    expect(existsSync(join(dir, "node_modules"))).toBe(false);
+    expect(r.out).toContain("0.2.0-rc05 is already ahead of the published versions (npm's latest is 0.1.1 and next is 0.2.0-rc03); nothing to do");
+    expect(r.out).not.toContain("moving to it as asked");
+    expect(r.out).not.toContain("moving to the newer");
+    expect(r.out).not.toContain("upgraded to");
+  });
+
+  it("an app on a release candidate newer than both tags still moves down with --next or an explicit version, as asked", async () => {
+    for (const [args, target] of [[["--next"], "0.2.0-rc03"], [["0.1.1"], "0.1.1"]] as const) {
+      const dir = appAt("0.2.0-rc05");
+      const d = fakes(dir, { tags: { latest: at("0.1.1"), next: at("0.2.0-rc03"), "0.1.1": at("0.1.1") } });
+      const r = await upgrade(dir, d, [...args]);
+      expect(r.code, args.join(" ")).toBe(0);
+      expect(pinned(dir), args.join(" ")).toBe(target);
+      expect(r.out, args.join(" ")).toContain(`note: ${target} is older than the app's 0.2.0-rc05; moving to it as asked.`);
+      expect(r.out, args.join(" ")).not.toContain("already ahead");
+    }
+  });
+
+  it("with no version, an app on a release candidate ahead of next but behind a final release on latest moves to latest, not stays put (DEC-0808)", async () => {
+    const dir = appAt("0.2.0-rc05");
+    const d = fakes(dir, { tags: { latest: at("0.2.0"), next: at("0.2.0-rc03") } });
+    const r = await upgrade(dir, d);
+    expect(r.code).toBe(0);
+    expect(pinned(dir)).toBe("0.2.0");
+    expect(d.calls).toContain("install");
+    expect(d.calls).toContain("verify");
+    expect(r.out).toContain("npm's latest is 0.2.0 and next is 0.2.0-rc03; moving to the newer, 0.2.0");
+    expect(r.out).not.toContain("already ahead");
+  });
+
+  it("with no version, an app on a release candidate ahead of next does not claim to be ahead when npm's latest cannot be read: it stops, unchanged", async () => {
+    const dir = appAt("0.2.0-rc05");
+    const before = readFileSync(join(dir, "package.json"), "utf8");
+    const d = fakes(dir, { tags: { next: at("0.2.0-rc03") } });
+    await expect(upgrade(dir, d)).rejects.toThrow(/latest/);
+    expect(d.calls).not.toContain("install");
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(before);
+  });
+
   it("with no version, an app on a release candidate stops, unchanged, when npm's next cannot be read", async () => {
     const dir = appAt("0.2.0-rc01");
     const before = readFileSync(join(dir, "package.json"), "utf8");

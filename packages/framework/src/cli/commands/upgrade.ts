@@ -2,7 +2,8 @@
  * `upgrade [<version>]` (`npm run upgrade`; plan-setup-wizard §4.8a; DEC-0595), run deliberately by
  * the owner or the agent:
  * 1. pins `@lago-morph/prototype-framework` at the version named (`--next` is npm's `next`; default:
- *    npm's `latest`, or for an app on a release candidate the newer of `latest` and `next`, DEC-0806), and
+ *    npm's `latest`, or for an app on a release candidate the newer of `latest` and `next`, DEC-0806;
+ *    a candidate app ahead of both stays put and changes nothing, DEC-0808), and
  *    the app's companion pins (hono, zod, typescript, vite, vitest) at the versions that release
  *    depends on, then runs `npm install`;
  * 2. replaces `.claude/skills/prototype-framework` with the installed framework's `skill/` copy;
@@ -124,6 +125,11 @@ export function upgradeCommand(deps: UpgradeDeps): Command {
       // An app on a release candidate follows both dist-tags (DEC-0806).
       const [latest, next] = await Promise.all([checked("latest"), checked("next")]);
       release = compareVersions(next.version, latest.version) > 0 ? next : latest;
+      // An app ahead of both (an unpublished local build) stays put; only a named version moves it down (DEC-0808).
+      if (compareVersions(release.version, from) < 0) {
+        io.stdout(`this app is on a release candidate, ${from}: ${from} is already ahead of the published versions (npm's latest is ${latest.version} and next is ${next.version}); nothing to do\n`);
+        return EXIT.ok;
+      }
       io.stdout(`this app is on a release candidate, ${from}: npm's latest is ${latest.version} and next is ${next.version}; moving to the newer, ${release.version}\n`);
     } else release = await checked(named ?? "latest");
     if (isExactVersion(from) && compareVersions(release.version, from) < 0) {
