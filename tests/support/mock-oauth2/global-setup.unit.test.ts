@@ -8,7 +8,7 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import setup from "./global-setup.js";
 import { MOCK_OAUTH2_RUN_ENV, startMockOAuth2 } from "./launcher.js";
 
@@ -92,10 +92,15 @@ await setup();
 await startMockOAuth2();
 process.stdout.write(process.env[MOCK_OAUTH2_RUN_ENV] + "\\n");
 ${after}`;
-    return spawn(process.execPath, ["--input-type=module", "-e", script], {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
       env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_DOCKER_LOG: log, FAKE_DOCKER_PORT: String(port), MOCK_OAUTH2_URL: "", [MOCK_OAUTH2_RUN_ENV]: "" },
       stdio: ["ignore", "pipe", "inherit"],
     });
+    // A runner that ignored the signal (the bug under test) must not outlive the test.
+    onTestFinished(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    });
+    return child;
   };
 
   it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("removes the run's container when the runner is interrupted (%s) before teardown, and still dies by the signal", async (signal) => {
