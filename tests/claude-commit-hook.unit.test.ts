@@ -532,8 +532,12 @@ describe("the hook script and its registration", () => {
     const settings = JSON.parse(readFileSync(join(REPO, ".claude/settings.json"), "utf8")) as {
       hooks: { PreToolUse: { matcher: string; hooks: { type: string; command: string; timeout?: number }[] }[] };
     };
-    const entries = settings.hooks.PreToolUse.filter((e) => e.matcher === "Bash");
+    // Other Bash hooks may sit beside it (the beads kit adds one, PR #185); the commit hook itself is
+    // registered exactly once, in an entry of its own on matcher Bash, with a timeout of at least 120 s.
+    const isCommitHook = (h: { command: string }) => h.command.includes("scripts/claude-commit-hook.mjs");
+    const entries = settings.hooks.PreToolUse.filter((e) => e.hooks.some(isCommitHook));
     expect(entries).toHaveLength(1);
+    expect(entries[0]?.matcher).toBe("Bash");
     expect(entries[0]?.hooks).toEqual([expect.objectContaining({ type: "command", command: expect.stringContaining("scripts/claude-commit-hook.mjs") })]);
     expect(entries[0]?.hooks[0]?.timeout).toBeGreaterThanOrEqual(120);
   });

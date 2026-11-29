@@ -5890,7 +5890,7 @@ Reverse: change `PROJECTS` or the eslint file pattern in the hook.
 Item: v0.2.0 S2.
 
 ### DEC-0634 — How the hook is registered and when it blocks
-Origin: ai-proposed · Status: accepted · Affects: plan v0.2.0 §7a.2.5, TS-12, TS-18; `.claude/settings.json`
+Origin: ai-proposed · Status: accepted; amended by DEC-0809 (other tools' hooks may sit beside the commit hook in `.claude/settings.json`) · Affects: plan v0.2.0 §7a.2.5, TS-12, TS-18; `.claude/settings.json`
 
 The new root `.claude/settings.json` holds only the hook: a PreToolUse entry with matcher `Bash` running `node "$CLAUDE_PROJECT_DIR/scripts/claude-commit-hook.mjs"`, timeout 300 s (the framework build plus the three `tsc` runs took 67 s here at load 12, 2026-10-31). The script filters for `git commit` itself and returns at once for every other command. It blocks with exit 2 and the problems on stderr, which Claude Code shows to Claude. It fails closed: once it has found a commit, an error of its own, a missing `node_modules` (eslint or typescript not installed: "run npm ci") or a failed build blocks the commit. A Claude Code hook that exceeds its timeout is treated as a non-blocking error, which would let the commit through, so the hook keeps its own budget of 280 s, below the 300 s timeout: each linter run gets the time that is left, and a run that times out or finds no time left blocks the commit with the command to run by hand. Input that is not hook JSON is let through. `--no-verify` does not skip it, since it is not a git hook; no file under `.git/hooks` is written. The template's `.claude/settings.json` is unchanged and has no hooks (TS-18).
 
@@ -7616,3 +7616,13 @@ Origin: owner (2026-11-28: plain `npm run upgrade` on an app whose candidate is 
 - **Tests:** a unit test for the new case (red first: `upgrade` installed and verified, then green), and a unit test that `--next` and an explicit version still move such an app down with the note. No once-green test changed. Independent review added two unit tests: an app ahead of `next` but behind a final on `latest` moves to `latest` (it failed against a version of the check that compares only `next`), and an app ahead of `next` stops, unchanged, when `latest` cannot be read.
 - **To reverse:** remove the early return in `upgrade.ts`'s pre-release branch and the two unit tests.
 Item: v0.2.0, development releases on `next`.
+
+## Commit hook beside other tools' hooks (2026-11-28)
+
+### DEC-0809 — The commit hook is registered exactly once on `Bash`; other tools' hooks may sit beside it
+Origin: ai-proposed (root-cause review of PR #185, `ai/implementation/root-causes/2026-11-28-beads-onboarding-second-bash-hook.md`) · Status: accepted · Amends: DEC-0634 · Affects: `.claude/settings.json`, `tests/claude-commit-hook.unit.test.ts`
+
+- **Choice:** DEC-0634 said the root `.claude/settings.json` "holds only the hook". That described the file when it was created; it is not a requirement. The requirement is that exactly one PreToolUse entry runs `scripts/claude-commit-hook.mjs`. That entry has matcher `Bash`, holds only the commit hook, and keeps the timeout DEC-0634 sets. Other tools may add their own hooks, settings and permissions to the file, including further PreToolUse entries on `Bash`. An example is the beads repo kit's `beads.sh prepush-hook`, plus its `SessionStart` and `UserPromptSubmit` hooks. Claude Code runs every matching hook, so the commit hook still runs and still blocks with exit 2.
+- **Tests:** the registration test selects the entries that run the commit hook, not every `Bash` entry (`test-was-wrong`, per the record above).
+- **To reverse:** go back to requiring that `.claude/settings.json` hold no `Bash` hook but the commit hook, and move other tools' Bash hooks elsewhere.
+Item: PR #185, beads onboarding.
