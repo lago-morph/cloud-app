@@ -85,22 +85,37 @@ describe("the mock-oauth2 global setup (Vitest globalSetup and Playwright global
     await d.close();
   });
 
-  it("removes the run's container when the runner is interrupted (SIGINT) before teardown, and still dies by the signal", async () => {
-    const d = await discovery();
+  const runner = (port: number, after: string): ReturnType<typeof spawn> => {
     const script = `const setup = (await import(${JSON.stringify(pathToFileURL(SETUP).href)})).default;
 const { startMockOAuth2, MOCK_OAUTH2_RUN_ENV } = await import(${JSON.stringify(pathToFileURL(LAUNCHER).href)});
 await setup();
 await startMockOAuth2();
 process.stdout.write(process.env[MOCK_OAUTH2_RUN_ENV] + "\\n");
-setInterval(() => undefined, 1000);`;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_DOCKER_LOG: log, FAKE_DOCKER_PORT: String(d.port), MOCK_OAUTH2_URL: "", [MOCK_OAUTH2_RUN_ENV]: "" },
+${after}`;
+    return spawn(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_DOCKER_LOG: log, FAKE_DOCKER_PORT: String(port), MOCK_OAUTH2_URL: "", [MOCK_OAUTH2_RUN_ENV]: "" },
       stdio: ["ignore", "pipe", "inherit"],
     });
-    const dir = await new Promise<string>((r) => child.stdout.once("data", (b: Buffer) => r(b.toString().trim())));
-    const exited = new Promise<NodeJS.Signals | null>((r) => child.once("exit", (_code, signal) => r(signal)));
-    child.kill("SIGINT");
-    expect(await exited).toBe("SIGINT");
+  };
+
+  it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("removes the run's container when the runner is interrupted (%s) before teardown, and still dies by the signal", async (signal) => {
+    const d = await discovery();
+    const child = runner(d.port, "setInterval(() => undefined, 1000);");
+    const dir = await new Promise<string>((r) => child.stdout!.once("data", (b: Buffer) => r(b.toString().trim())));
+    const exited = new Promise<NodeJS.Signals | null>((r) => child.once("exit", (_code, sig) => r(sig)));
+    child.kill(signal);
+    expect(await exited).toBe(signal);
+    expect(calls()).toContain(`rm -f ${basename(dir)}`);
+    expect(existsSync(dir)).toBe(false);
+    await d.close();
+  });
+
+  it("removes the run's container when the runner exits without calling teardown", async () => {
+    const d = await discovery();
+    const child = runner(d.port, "setTimeout(() => process.exit(3), 50);");
+    const dir = await new Promise<string>((r) => child.stdout!.once("data", (b: Buffer) => r(b.toString().trim())));
+    const code = await new Promise<number | null>((r) => child.once("exit", (c) => r(c)));
+    expect(code).toBe(3);
     expect(calls()).toContain(`rm -f ${basename(dir)}`);
     expect(existsSync(dir)).toBe(false);
     await d.close();
