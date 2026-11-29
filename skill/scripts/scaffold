@@ -2,7 +2,9 @@
 // Usage: skill/scripts/scaffold <new-app-dir> [--force]
 // Copies apps/template into <new-app-dir>, installs the framework there from an `npm pack`
 // tarball at the template's exact version, and runs `npm install`. Stops without changing
-// anything when <new-app-dir> already has files, unless --force (overwrite) is given.
+// anything when <new-app-dir> already has files, unless --force is given: then every existing file
+// is kept, only missing template files are added, and package.json, .claude/settings.json and
+// .gitignore are merged with the template's, the user's values winning (DEC-0818).
 // It has no npm channel (latest or next, DEC-0806): the framework is this checkout's own build.
 // To start from a published release candidate, use `npm create @lago-morph/prototype-app@next`.
 const { execFileSync } = await import("node:child_process");
@@ -31,8 +33,9 @@ const [packed] = JSON.parse(
   }),
 );
 
+let result;
 try {
-  await scaffold({
+  result = await scaffold({
     target: resolve(positional[0]),
     templateDir: join(repo, "apps", "template"),
     tarball: join(packDir, packed.filename),
@@ -43,5 +46,10 @@ try {
 } catch (err) {
   console.error(`scaffold: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
+}
+if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
+if (result.skipped.length > 0) {
+  console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
+  for (const rel of result.skipped) console.log(`  ${rel}`);
 }
 console.log(`Scaffolded ${resolve(positional[0])}. Next: cd there, then npm run dev / npm run verify.`);
