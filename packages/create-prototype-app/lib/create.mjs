@@ -63,7 +63,7 @@ export function mergeSettings(mine, theirs, path = "") {
     else if (Array.isArray(value)) {
       if (!Array.isArray(mine[key])) throw new Error(`${at} is not a list`);
       const seen = new Set(mine[key].map((x) => JSON.stringify(x)));
-      out[key] = [...mine[key], ...value.filter((x) => !seen.has(JSON.stringify(x)))];
+      out[key] = [...mine[key], ...value.filter((x) => !seen.has(JSON.stringify(x)) && seen.add(JSON.stringify(x)))];
     } else if (isObject(value)) {
       if (!isObject(mine[key])) throw new Error(`${at} is not an object`);
       out[key] = mergeSettings(mine[key], value, at);

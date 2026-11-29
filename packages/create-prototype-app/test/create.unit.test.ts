@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, localSetupLines, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
+import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, localSetupLines, mergeSettings, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
 import { bundle } from "../scripts/bundle.mjs";
 
 const PKG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -272,6 +272,44 @@ describe("--force keeps the user's own settings and ignore list", () => {
     expect(readFileSync(join(target, ".gitignore"), "utf8")).toBe(once);
   });
 
+  it("keeps the user's keys in their order, template-only keys after them", () => {
+    const target = withSettings(JSON.stringify({ permissions: { ask: ["Bash(rm *)"] }, model: "opus" }));
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const merged = settingsOf(target) as { permissions: Record<string, unknown> };
+    expect(Object.keys(merged)).toEqual(["permissions", "model", "$schema"]);
+    expect(Object.keys(merged.permissions)).toEqual(["ask", "deny"]);
+  });
+
+  it.each([
+    ["null", { permissions: null }, /permissions is not an object/],
+    ["a list", { permissions: [] }, /permissions is not an object/],
+    ["a string", { permissions: "none" }, /permissions is not an object/],
+    ["null list", { permissions: { deny: null } }, /permissions\.deny is not a list/],
+    ["an object list", { permissions: { deny: {} } }, /permissions\.deny is not a list/],
+  ])("stops before changing anything when the user's setting is %s where the template has an object or a list", (_what, mine, why) => {
+    const text = JSON.stringify(mine);
+    const target = withSettings(text);
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(why);
+    expect(files(target)).toEqual([".claude/settings.json"]);
+    expect(readFileSync(join(target, ".claude", "settings.json"), "utf8")).toBe(text);
+  });
+
+  it("never touches an existing .claude/settings.local.json", () => {
+    const target = withSettings("{}");
+    const local = '{ "permissions": { "allow": ["Bash(*)"] } }\n';
+    writeFileSync(join(target, ".claude", "settings.local.json"), local);
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    expect(readFileSync(join(target, ".claude", "settings.local.json"), "utf8")).toBe(local);
+  });
+
+  it("leaves an existing .gitignore that already has every template line byte for byte as it was", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    const mine = ["*.tmp", ...readFileSync(join(TEMPLATE, ".gitignore"), "utf8").split("\n").filter((x) => x.trim() !== "" && !x.startsWith("#")).reverse(), "*.tmp"].join("\r\n");
+    writeFileSync(join(target, ".gitignore"), mine);
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    expect(readFileSync(join(target, ".gitignore"), "utf8")).toBe(mine);
+  });
   it("merges the .gitignore the same way from the published bundle (template file named gitignore)", () => {
     const { template } = bundle(join(root, "b"));
     const target = join(root, "app");
@@ -282,6 +320,40 @@ describe("--force keeps the user's own settings and ignore list", () => {
     expect(lines[0]).toBe("mine/");
     expect(lines).toContain(".env.cloudflare");
     expect(existsSync(join(target, "gitignore"))).toBe(false);
+  });
+});
+
+// mergeSettings on its own, with a template richer than apps/template's (hooks, env, nested objects,
+// lists of objects), since the template today holds only $schema and permissions.deny (DEC-0810).
+describe("mergeSettings", () => {
+  const hook = (command: string) => ({ matcher: "Bash", hooks: [{ type: "command", command }] });
+
+  it("unites hook lists by whole entry: an entry the user already has is not added again, a different one is appended", () => {
+    const mine = { hooks: { PreToolUse: [hook("mine.sh"), hook("shared.sh")] } };
+    const theirs = { hooks: { PreToolUse: [hook("shared.sh"), hook("template.sh")], Stop: [hook("stop.sh")] } };
+    expect(mergeSettings(mine, theirs)).toEqual({
+      hooks: { PreToolUse: [hook("mine.sh"), hook("shared.sh"), hook("template.sh")], Stop: [hook("stop.sh")] },
+    });
+  });
+
+  it("merges nested objects such as env key by key, the user's value winning", () => {
+    expect(mergeSettings({ env: { A: "mine", B: "mine" } }, { env: { A: "theirs", C: "theirs" } })).toEqual({ env: { A: "mine", B: "mine", C: "theirs" } });
+  });
+
+  it("keeps a user's null or other scalar where the template has a scalar, and adds a template null the user lacks", () => {
+    expect(mergeSettings({ model: null, cleanupPeriodDays: "30" }, { model: "opus", cleanupPeriodDays: 30, x: null })).toEqual({ model: null, cleanupPeriodDays: "30", x: null });
+  });
+
+  it("does not drop duplicates the user already has in a list", () => {
+    expect(mergeSettings({ l: ["a", "a"] }, { l: ["a", "b", "b"] })).toEqual({ l: ["a", "a", "b"] });
+  });
+
+  it("does not change its inputs", () => {
+    const mine = { p: { deny: ["a"] } };
+    const theirs = { p: { deny: ["b"] }, q: { r: 1 } };
+    const before = JSON.stringify([mine, theirs]);
+    mergeSettings(mine, theirs);
+    expect(JSON.stringify([mine, theirs])).toBe(before);
   });
 });
 
