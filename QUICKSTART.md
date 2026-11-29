@@ -10,6 +10,8 @@ Needs Node 22.22.0 and git. No account of any kind.
 npm create @lago-morph/prototype-app@latest my-app
 ```
 
+If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: `npm create @lago-morph/prototype-app@next my-app`.
+
 This makes the folder `my-app` from the template app, with the Claude Code skill in `.claude/skills/prototype-framework/`, installs it, gives each secret a random local value, and makes a git repository with a first commit. Then `cd my-app` and `npm run dev`, or open the folder in Claude Code and say what to build.
 
 **In a Claude Code cloud session**, start the session on a repository made this way (push `my-app` to an empty repository), or on an empty repository with the setup script below, and ask Claude to make the app.
@@ -54,7 +56,7 @@ The token's permissions (the link ticks them all):
 
 ## The skill in every cloud session: the setup script
 
-Add this to your cloud environment's **Setup script** (environment menu → Edit → Setup script). Replace `<version>` with the exact framework version your apps use, for example `0.2.0`, never `latest`: the script never upgrades by itself. `npm pack` only downloads the archive, so nothing is installed and no package scripts run.
+Add this to your cloud environment's **Setup script** (environment menu → Edit → Setup script). Replace `<version>` with the exact framework version your apps use, for example `0.2.0` (or a release candidate's, such as `0.2.0-rc02`, when you are evaluating a development release), never `latest` or `next`: the script never upgrades by itself. `npm pack` only downloads the archive, so nothing is installed and no package scripts run.
 
 ```sh
 set -euo pipefail
@@ -66,4 +68,6 @@ rm -rf ~/.claude/skills/prototype-framework
 cp -r package/skill ~/.claude/skills/prototype-framework
 ```
 
-The skill's first step in each session, `npm run version-check`, says when this line or the app needs a newer version; `npm run upgrade` moves the app and prints the new line. Apps made with `npm create` also carry their own copy of the skill, and command-line users can install it as a plugin: `/plugin marketplace add lago-morph/cloud-app`, then `/plugin install prototype-framework@lago-morph`.
+The skill's first step in each session, `npm run version-check`, says when this line or the app needs a newer version; `npm run upgrade` moves the app and prints the new line. If you are evaluating a development release (release candidate), use `npm run upgrade -- --next` instead; an app already on a candidate follows `next` with plain `npm run upgrade`.
+
+Apps made with `npm create` already carry their own copy of the skill in `.claude/skills/prototype-framework/`, which Claude Code uses in that repository only, so a session started on such a repository needs neither this script nor the plugin. Command-line users of other repositories can install the skill as a plugin for one project: in a Claude Code session in the project's folder, `/plugin marketplace add lago-morph/cloud-app`, then `/plugin install prototype-framework@lago-morph` and choose **Install for all collaborators on this repository (project scope)** (or **Install for you, in this repo only (local scope)**); from a shell, `claude plugin marketplace add lago-morph/cloud-app`, then `claude plugin install prototype-framework@lago-morph --scope project`. Avoid the default user scope, which turns it on in every project.

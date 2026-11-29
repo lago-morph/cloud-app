@@ -5,7 +5,7 @@
  *   prototype setup", "continue setup" and `/prototype-framework`; the router names
  *   `npm run version-check` (or `npm exec --no -- <package> version-check`) as the first step of a
  *   session, with its newer-npm-release suggestion once per session, names no
- *   `npx prototype-framework`, and says to skip the check while the app is not installed; and its "Cloudflare setup" section runs `npm run cloudflare-setup`
+ *   `npx prototype-framework`, and says to skip the check while the app is not installed; it says that a release candidate is evaluated on npm's `next`, linking the reference that gives `npm create @lago-morph/prototype-app@next`, `npm run upgrade -- --next` and that an app on a candidate follows `next` with plain `npm run upgrade` (DEC-0806); and its "Cloudflare setup" section runs `npm run cloudflare-setup`
  *   on those phrases and says to relay its output as is."
  * - SKILL-AC-008: "The router says never to open, print or search `.env.cloudflare` and never to
  *   echo `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_BOOTSTRAP_TOKEN`; it gives both git commands, when to
@@ -114,6 +114,18 @@ describe("SKILL: Cloudflare setup in the router", () => {
     expect(first, "one sentence makes version-check the first step of every session").toBeDefined();
     expect(flat(routerText()).match(new RegExp(`first step[^.]*session[^.]*${VERSION_CHECK.source}|${VERSION_CHECK.source}[^.]*first step`, "i")), "the command in that statement").not.toBeNull();
     expect(sentenceWith(all, [/npm/i, /newer|new release|latest/i, /once per session/i]), "the newer-npm-release suggestion once per session").toBeDefined();
+  });
+
+  it(tag("SKILL-AC-007", "a release candidate is evaluated on npm's next, linking the reference that gives the create and upgrade commands (DEC-0806)"), () => {
+    const raw = routerText();
+    const line = raw.split("\n").find((l) => /release candidate/i.test(l) && /`next`|@next/.test(l) && /\]\((?:reference\/)?[^)]+\.md[^)]*\)/.test(l));
+    expect(line, "a router paragraph names the release candidate, next, and a reference link").toBeDefined();
+    const links = [...(line ?? "").matchAll(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g)].map((m) => m[1] ?? "");
+    const reference = links.map((l) => join(SKILL_DIR, l)).find((f) => {
+      const t = read(f);
+      return t.includes("npm create @lago-morph/prototype-app@next") && t.includes("npm run upgrade -- --next") && /already on a candidate[^.\n]*`npm run upgrade`/i.test(t);
+    });
+    expect(reference, `one of ${links.join(", ")} gives npm create …@next, npm run upgrade -- --next and plain npm run upgrade for an app on a candidate`).toBeDefined();
   });
 
   it(tag("SKILL-AC-007", 'its "Cloudflare setup" section runs npm run cloudflare-setup on the three phrases and says to relay its output as is'), () => {

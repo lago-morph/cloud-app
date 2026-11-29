@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { captureIo } from "../io.test-support.js";
 import { changelogHeadline, versionCheckBinding, versionCheckCommand, type VersionCheckDeps } from "./version-check.js";
-import { compareVersions, readSkillCopy, setupScript } from "./versions.js";
+import { compareVersions, isPrerelease, readSkillCopy, setupScript } from "./versions.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -36,12 +36,19 @@ function app(framework: string | undefined, committed?: string): string {
   return dir;
 }
 
-function deps(home: string, latest: string | undefined | Error, over: Partial<VersionCheckDeps> = {}): VersionCheckDeps & { headlines: string[] } {
+/** Fakes for npm (`latest`, and `next` for the dist-tag next) and the CHANGELOG; `tags` lists the dist-tags read. */
+function deps(home: string, latest: string | undefined | Error, over: Partial<VersionCheckDeps> = {}, next?: string | Error): VersionCheckDeps & { headlines: string[]; tags: string[] } {
   const headlines: string[] = [];
+  const tags: string[] = [];
   return {
     headlines,
+    tags,
     home: () => home,
-    latestRelease: () => (latest instanceof Error ? Promise.reject(latest) : Promise.resolve(latest)),
+    release: (tag) => {
+      tags.push(tag);
+      const v = tag === "latest" ? latest : next;
+      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v);
+    },
     headline: (v) => (headlines.push(v), Promise.resolve("Faster deploys.")),
     ...over,
   };
@@ -117,6 +124,75 @@ describe("version-check (plan-setup-wizard §4.8a)", () => {
     expect(r.out).toContain("A newer release, 0.4.0, is on npm. To move");
   });
 
+  it("an app on a final release reads only npm's latest: a newer release candidate on next is not mentioned", async () => {
+    const d = deps(temp(), "0.2.0", {}, "0.3.0-rc01");
+    const r = await check(app("0.2.0", "0.2.0"), d);
+    expect(d.tags).toEqual(["latest"]);
+    expect(r.out).toContain("Nothing to do");
+  });
+
+  it("an app on a release candidate also compares against npm's next: a newer candidate suggests npm run upgrade -- --next (DEC-0806)", async () => {
+    const d = deps(temp(), "0.1.1", {}, "0.2.0-rc03");
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), d);
+    expect([...d.tags].sort()).toEqual(["latest", "next"]);
+    expect(r.out).toContain("A newer release candidate, 0.2.0-rc03, is on npm (dist-tag next): Faster deploys. To move this app to it: `npm run upgrade -- --next`.");
+    expect(d.headlines).toEqual(["0.2.0-rc03"]);
+  });
+
+  it("an app on a release candidate is told about the final release once it is on latest, with plain npm run upgrade", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), "0.2.0", {}, "0.2.0-rc02"));
+    expect(r.out).toContain("A newer release, 0.2.0, is on npm: Faster deploys. To move this app to it: `npm run upgrade`.");
+    expect(r.out).not.toContain("--next");
+  });
+
+  it("an app on the newest release candidate is told nothing (latest is older, next is the same)", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), "0.1.1", {}, "0.2.0-rc02"));
+    expect(r.out).toContain("Nothing to do");
+  });
+
+  it("an app on a release candidate whose next lookup fails still compares against latest, quietly", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), "0.2.0", {}, new Error("timeout")));
+    expect(r.err).toBe("");
+    expect(r.out).toContain("A newer release, 0.2.0, is on npm");
+    const quiet = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), new Error("offline"), {}, new Error("offline")));
+    expect(quiet.out).toContain("Nothing to do");
+  });
+
+  it("an app on a release candidate is told about a final release on latest that is newer than a newer candidate on next, with plain npm run upgrade", async () => {
+    const d = deps(temp(), "0.2.0", {}, "0.2.0-rc03");
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), d);
+    expect(r.out).toContain("A newer release, 0.2.0, is on npm: Faster deploys. To move this app to it: `npm run upgrade`.");
+    expect(r.out).not.toContain("0.2.0-rc03");
+    expect(r.out).not.toContain("--next");
+    expect(d.headlines).toEqual(["0.2.0"]);
+  });
+
+  it("an app on a release candidate whose latest lookup fails is still told about a newer candidate on next", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), new Error("timeout"), {}, "0.2.0-rc03"));
+    expect(r.err).toBe("");
+    expect(r.out).toContain("A newer release candidate, 0.2.0-rc03, is on npm (dist-tag next)");
+  });
+
+  it("an app on a release candidate ignores a malformed version on next and still compares against latest", async () => {
+    const r = await check(app("0.2.0-rc02", "0.2.0-rc02"), deps(temp(), "0.2.0", {}, "9.9.9-"));
+    expect(r.err).toBe("");
+    expect(r.out).toContain("A newer release, 0.2.0, is on npm");
+    expect(r.out).not.toContain("--next");
+  });
+
+  it("an app on a release candidate newer than both latest and next is told nothing", async () => {
+    const r = await check(app("0.3.0-rc01", "0.3.0-rc01"), deps(temp(), "0.2.0", {}, "0.2.0-rc05"));
+    expect(r.out).toContain("Nothing to do");
+  });
+
+  it("an app without the framework installed but pinned at a release candidate follows next too", async () => {
+    const dir = app(undefined, "0.2.0-rc01");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { "@lago-morph/prototype-framework": "0.2.0-rc01" } }));
+    const d = deps(temp(), "0.1.1", {}, "0.2.0-rc02");
+    const r = await check(dir, d);
+    expect(r.out).toContain("A newer release candidate, 0.2.0-rc02, is on npm (dist-tag next)");
+  });
+
   it("a failed npm lookup skips that row quietly", async () => {
     const r = await check(app("0.2.0", "0.2.0"), deps(temp(), new Error("getaddrinfo ENOTFOUND registry.npmjs.org")));
     expect(r.code).toBe(0);
@@ -174,6 +250,32 @@ describe("version-check (plan-setup-wizard §4.8a)", () => {
       }
     }
     expect(urls[0]).toBe("https://registry.example/@lago-morph%2Fprototype-framework/latest");
+    expect(urls.some((u) => u.endsWith("/next"))).toBe(false);
+  });
+
+  it("the real binding reads npm's dist-tag next from the registry for an app on a release candidate", async () => {
+    const home = temp();
+    const dir = app("0.2.0-rc01", "0.2.0-rc01");
+    const urls: string[] = [];
+    const fakeFetch = ((input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input);
+      urls.push(url);
+      const body = url.endsWith("/latest") ? JSON.stringify({ version: "0.1.1" }) : url.endsWith("/next") ? JSON.stringify({ version: "0.2.0-rc02" }) : "## [0.2.0-rc02] - 2026-11-20\n\nSecond candidate.\n";
+      return Promise.resolve(new Response(body, { status: 200 }));
+    }) as typeof fetch;
+    const saved = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const io = captureIo(dir);
+      const command = await versionCheckBinding({ npm_config_registry: "https://registry.example" }, fakeFetch);
+      expect(await command([], io)).toBe(0);
+      expect(io.out).toContain("A newer release candidate, 0.2.0-rc02, is on npm (dist-tag next): Second candidate. To move this app to it: `npm run upgrade -- --next`.");
+    } finally {
+      if (saved === undefined) delete process.env.HOME;
+      else process.env.HOME = saved;
+    }
+    expect(urls).toContain("https://registry.example/@lago-morph%2Fprototype-framework/next");
+    expect(urls).toContain("https://raw.githubusercontent.com/lago-morph/cloud-app/v0.2.0-rc02/CHANGELOG.md");
   });
 
   it("takes no options", async () => {
@@ -182,6 +284,11 @@ describe("version-check (plan-setup-wizard §4.8a)", () => {
 });
 
 describe("versions", () => {
+  it("a release candidate is an exact pre-release version; a final version, a range or a tag is not", () => {
+    for (const v of ["0.2.0-rc01", "0.2.0-rc99", "1.0.0-beta.1"]) expect(isPrerelease(v), v).toBe(true);
+    for (const v of ["0.2.0", "^0.2.0-rc01", "latest", "next", "v0.2.0-rc01", "file:vendor/x.tgz", ""]) expect(isPrerelease(v), v).toBe(false);
+  });
+
   it("orders semantic versions, pre-releases before their release", () => {
     expect(compareVersions("0.2.0", "0.10.0")).toBeLessThan(0);
     expect(compareVersions("1.0.0", "1.0.0-rc.2")).toBeGreaterThan(0);

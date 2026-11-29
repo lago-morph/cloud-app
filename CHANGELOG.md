@@ -11,6 +11,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- `npm run upgrade -- --next` moves an app to npm's `next` (the newest release candidate). An app already on a release candidate follows `next` by itself: `npm run upgrade` moves it to the newer of `latest` and `next`, and `npm run version-check` compares it with both (DEC-0806).
+
+### Changed
+
+- The instructions that say `@latest` now say to use `@next` instead when you are evaluating a development release (release candidate), and the skill knows how to create and upgrade on `next` (DEC-0806).
+- The plugin instructions recommend installing it at project (or local) scope, not for every project, and say that apps made with `npm create` already carry the skill and need no plugin (DEC-0807).
+
 ## [0.2.0-rc02] - 2026-11-27
 
 Second release candidate of 0.2.0, published to the npm dist-tag `next` (`latest` stays at 0.1.1). It holds what changed since 0.2.0-rc01. Try it with `npm create @lago-morph/prototype-app@0.2.0-rc02 my-app`, or move an app with `npm run upgrade -- 0.2.0-rc02`. **The permission list is now version 3: run `npm run cloudflare-setup` again** after upgrading.

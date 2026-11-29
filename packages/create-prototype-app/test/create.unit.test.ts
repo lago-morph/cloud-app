@@ -266,6 +266,9 @@ describe("command line", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("/plugin marketplace add lago-morph/cloud-app");
     expect(r.stdout).toContain("/plugin install prototype-framework@lago-morph");
+    // Project scope, not the default user scope (DEC-0807).
+    expect(r.stdout).toContain("Install for all collaborators on this repository (project scope)");
+    expect(r.stdout).toContain("claude plugin install prototype-framework@lago-morph --scope project");
     const pkg = JSON.parse(readFileSync(join(root, "demo", "package.json"), "utf8")) as { dependencies: Record<string, string> };
     expect(pkg.dependencies[FRAMEWORK_PACKAGE]).toBe(SELF.version);
     expect(existsSync(join(root, "demo", ".claude", "skills"))).toBe(false);

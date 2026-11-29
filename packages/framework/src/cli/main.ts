@@ -46,7 +46,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   "check-login": { summary: "check-login --target <t> --stage <s>: automated real-login check on a production stage", run: checkLoginBinding },
   "reset-local": { summary: "clear local state (local D1, R2, .logs/ and .mail/)", run: resetLocalBinding },
   "version-check": { summary: "compare the app's framework, its skill copies and npm's latest release; changes nothing", run: versionCheckBinding },
-  upgrade: { summary: "upgrade [<version>]: move the app to a framework release (default: latest), refresh its skill copy and verify", run: upgradeBinding },
+  upgrade: { summary: "upgrade [<version> | --next]: move the app to a framework release (default: latest; an app on a release candidate: the newer of latest and next), refresh its skill copy and verify", run: upgradeBinding },
 };
 
 export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);

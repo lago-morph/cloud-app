@@ -110,8 +110,11 @@ if (repo.status === "initialized") {
 }
 
 if (!result.skill) {
-  console.log(`Claude Code: install the skill as a plugin:
+  console.log(`Claude Code: install the skill as a plugin for this project only. In a Claude Code session in the app's folder:
   /plugin marketplace add lago-morph/cloud-app
-  /plugin install prototype-framework@lago-morph`);
+  /plugin install prototype-framework@lago-morph
+and choose "Install for all collaborators on this repository (project scope)". Or from a shell:
+  claude plugin marketplace add lago-morph/cloud-app
+  claude plugin install prototype-framework@lago-morph --scope project`);
 }
 console.log(`\n${nextStep(rel, { installed: opts.install })}`);

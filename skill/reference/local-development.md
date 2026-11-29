@@ -1,6 +1,6 @@
 # Local development
 
-Read this when you start a new app, run an app on your machine, reset local data, set a local secret, or look at local logs. Nothing here needs a cloud account or network access to a cloud.
+Read this when you start a new app (also on a release candidate), upgrade one, run an app on your machine, reset local data, set a local secret, or look at local logs. Nothing here needs a cloud account or network access to a cloud.
 
 ## Starting a new app
 
@@ -10,6 +10,8 @@ Create the app from the published template into an empty directory:
 npm create @lago-morph/prototype-app@latest my-app
 cd my-app
 ```
+
+If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: see [Release candidates](#release-candidates-next).
 
 This copies the template, names the app after the directory (`package.json` and `name` in `src/app.ts`; pass `-- --name <name>` to choose), pins the framework at the matching release, copies this skill into `.claude/skills/prototype-framework/`, and runs `npm install`.
 
@@ -29,6 +31,17 @@ Then:
 1. Check the app's name in `src/app.ts` (`name: "myapp"`): lowercase letters and digits only, no hyphens, at most 20 characters (PAR-290). It is used in resource and log names.
 2. Replace the template's notes, status and files code with your own, keeping the layout (`src/app.ts`, `src/server/`, `src/client/`, `src/shared/`, `tests/`, `tests/smoke/`, `config/`, `migrations/`).
 3. Never change the versions of `@lago-morph/prototype-framework`, `hono`, `zod`, `typescript`, `vite` or `vitest` in `package.json`. `verify` checks the installed `zod` against the framework's pin.
+
+## Release candidates (`next`)
+
+Framework releases come first as release candidates `X.Y.Z-rcNN` on npm's dist-tag `next`; `latest` keeps the last final release. When the user says they are evaluating a development release or a release candidate:
+
+- **New app:** `npm create @lago-morph/prototype-app@next my-app`. The app pins that candidate's exact version.
+- **App on a final release:** `npm run upgrade -- --next` (or an exact version, `npm run upgrade -- 0.2.0-rc02`).
+- **App already on a candidate:** `npm run upgrade` follows `next` by itself: it moves to the newer of `latest` and `next`, so to the final release once that is out. `npm run version-check` compares such an app with both, and names `npm run upgrade -- --next` for a newer candidate.
+- **The scaffolder** has no channel: it installs the framework of the checkout it runs from.
+
+Never edit the version pins by hand (hard rule 5); `upgrade` moves them together.
 
 ## Commands
 

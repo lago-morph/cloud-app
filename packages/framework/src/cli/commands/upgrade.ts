@@ -1,7 +1,8 @@
 /**
  * `upgrade [<version>]` (`npm run upgrade`; plan-setup-wizard §4.8a; DEC-0595), run deliberately by
  * the owner or the agent:
- * 1. pins `@lago-morph/prototype-framework` at the version named (default: npm's `latest`), and
+ * 1. pins `@lago-morph/prototype-framework` at the version named (`--next` is npm's `next`; default:
+ *    npm's `latest`, or for an app on a release candidate the newer of `latest` and `next`, DEC-0806), and
  *    the app's companion pins (hono, zod, typescript, vite, vitest) at the versions that release
  *    depends on, then runs `npm install`;
  * 2. replaces `.claude/skills/prototype-framework` with the installed framework's `skill/` copy;
@@ -19,7 +20,7 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { UsageError } from "../args.js";
 import { EXIT, type Command } from "../io.js";
-import { compareVersions, FRAMEWORK_PACKAGE, installedFrameworkDir, isExactVersion, setupScriptLines, SKILL_DIR } from "./versions.js";
+import { compareVersions, FRAMEWORK_PACKAGE, installedFrameworkDir, isExactVersion, isPrerelease, setupScriptLines, SKILL_DIR } from "./versions.js";
 
 /**
  * The app pins that move with the framework: the versions its own package.json depends on (skill hard rule 5).
@@ -59,10 +60,13 @@ interface AppPackage {
 
 const SPEC = /^(latest|next|\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$/;
 
-function parseArgs(args: readonly string[]): string {
-  if (args.length > 1) throw new UsageError("upgrade takes at most one argument: the version (default: latest)");
-  const spec = args[0] ?? "latest";
-  if (!SPEC.test(spec)) throw new UsageError("the version must be latest, next or an exact version such as 0.2.0");
+const USAGE = "upgrade takes at most one argument: latest, next (or --next) or an exact version such as 0.2.0 (default: latest; for an app on a release candidate, the newer of latest and next)";
+
+/** The spec named on the command line; undefined when none is (the default depends on the app's pin). */
+function parseArgs(args: readonly string[]): string | undefined {
+  if (args.length > 1) throw new UsageError(USAGE);
+  const spec = args[0] === "--next" ? "next" : args[0];
+  if (spec !== undefined && !SPEC.test(spec)) throw new UsageError(`the version must be latest, next (or --next) or an exact version such as 0.2.0. ${USAGE}`);
   return spec;
 }
 
@@ -100,7 +104,7 @@ export function cloudflareVerdict(before: SetupVersions | undefined, after: Setu
 
 export function upgradeCommand(deps: UpgradeDeps): Command {
   return async (args, io) => {
-    const spec = parseArgs(args);
+    const named = parseArgs(args);
     const pkgFile = join(io.cwd, "package.json");
     const pkg = JSON.parse(readFileSync(pkgFile, "utf8")) as AppPackage;
     if (pkg.dependencies?.[FRAMEWORK_PACKAGE] === undefined) {
@@ -109,9 +113,19 @@ export function upgradeCommand(deps: UpgradeDeps): Command {
     }
     const goBack = "To go back: `git checkout -- package.json package-lock.json .claude/skills/prototype-framework`, then `npm install`.";
     const before = await deps.setupVersions(io.cwd).catch(() => undefined);
-    const release = await deps.view(spec);
-    if (!isExactVersion(release.version)) throw new Error(`npm named an unexpected version for ${FRAMEWORK_PACKAGE}@${spec}`);
     const from = pkg.dependencies[FRAMEWORK_PACKAGE];
+    const checked = async (spec: string): Promise<Release> => {
+      const r = await deps.view(spec);
+      if (!isExactVersion(r.version)) throw new Error(`npm named an unexpected version for ${FRAMEWORK_PACKAGE}@${spec}`);
+      return r;
+    };
+    let release: Release;
+    if (named === undefined && isPrerelease(from)) {
+      // An app on a release candidate follows both dist-tags (DEC-0806).
+      const [latest, next] = await Promise.all([checked("latest"), checked("next")]);
+      release = compareVersions(next.version, latest.version) > 0 ? next : latest;
+      io.stdout(`this app is on a release candidate, ${from}: npm's latest is ${latest.version} and next is ${next.version}; moving to the newer, ${release.version}\n`);
+    } else release = await checked(named ?? "latest");
     if (isExactVersion(from) && compareVersions(release.version, from) < 0) {
       io.stdout(`note: ${release.version} is older than the app's ${from}; moving to it as asked.\n`);
     }
