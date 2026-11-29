@@ -139,6 +139,15 @@ describe("scaffold", () => {
     expect(installs).toEqual([]);
   });
 
+  it("with force, keeps an existing vendor/ tarball of the same name and lists it as skipped", async () => {
+    const target = join(root, "app");
+    mkdirSync(join(target, "vendor"), { recursive: true });
+    writeFileSync(join(target, "vendor", "lago-morph-prototype-framework-0.1.0.tgz"), "my older build");
+    const result = await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true });
+    expect(readFileSync(join(target, "vendor", "lago-morph-prototype-framework-0.1.0.tgz"), "utf8")).toBe("my older build");
+    expect(result.skipped).toContain("vendor/lago-morph-prototype-framework-0.1.0.tgz");
+  });
+
   it("copies the template's .gitignore, so a scaffolded app never commits local state or dev secrets", async () => {
     const target = join(root, "app");
     await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install });

@@ -169,12 +169,17 @@ export function mergePackage(mine, theirs) {
 
 /**
  * The existing package.json in `dir` merged with `template` (DEC-0818), or undefined when `dir`
- * has none. Throws, before anything is written, when the file is not a JSON object or a section
- * cannot be merged.
+ * has none in any form. Throws, before anything is written, when the file is not a JSON object
+ * (a broken symlink included) or a section cannot be merged.
  */
 function mergedPackageFor(dir, template) {
   const file = join(dir, "package.json");
-  if (!existsSync(file)) return undefined;
+  // lstat, not existsSync: a symlink that points nowhere is there too, and must stop the run.
+  try {
+    lstatSync(file);
+  } catch {
+    return undefined;
+  }
   const stop = (why) => new Error(`${file} ${why}; nothing was changed. Fix or move the file, then run again.`);
   let mine;
   try {

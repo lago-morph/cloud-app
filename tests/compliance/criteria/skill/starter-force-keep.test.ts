@@ -107,6 +107,8 @@ if (isLocal()) {
         // Every skipped file is listed, and no file that was added.
         const listed = listedSkipped(r.stdout);
         expect(listed.sort(), r.out).toEqual(Object.keys(USER_FILES).filter((rel) => existsSync(join(TEMPLATE, rel))).sort());
+        // The heading counts exactly the files listed under it.
+        expect(r.stdout, r.out).toContain(`\nKept ${listed.length} existing file(s) as they were, without the template's version:\n`);
       },
       TIMEOUT,
     );
@@ -126,7 +128,7 @@ if (isLocal()) {
         expect(pkg.scripts).toEqual({ ...template.scripts, dev: "my dev", lint: "eslint ." });
         expect(pkg.dependencies).toEqual({ ...template.dependencies, hono: "4.0.0", lodash: "4.17.21" });
         expect(pkg.devDependencies).toEqual({ ...template.devDependencies, typescript: "5.0.0" });
-        expect(r.stdout).toMatch(/package\.json/);
+        expect(r.stdout, r.out).toContain("\nMerged the template's entries into your package.json (your values kept).\n");
         expect(listedSkipped(r.stdout)).not.toContain("package.json");
       },
       TIMEOUT,

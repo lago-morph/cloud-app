@@ -1,12 +1,12 @@
 // Unit tests for the create starter (`npm create @lago-morph/prototype-app`). No network, no install.
 // The offline end-to-end run (pack, create, `npm ci --offline`, build, verify) is create.offline.test.ts.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, localSetupLines, mergeSettings, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
+import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
 import { bundle } from "../scripts/bundle.mjs";
 
 const PKG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -702,5 +702,58 @@ describe("--force keeps every existing file and adds only the missing ones", () 
     for (const [rel, content] of Object.entries(USER_FILES)) expect(readFileSync(join(target, rel), "utf8"), rel).toBe(content);
     expect(existsSync(join(target, ".gitignore"))).toBe(true);
     expect(existsSync(join(target, "gitignore"))).toBe(false);
+  });
+
+  // Review of PR #192: symlinks, other package.json sections, a partly filled folder.
+  it("keeps a symlink where the template has a file or a folder: not replaced, not followed, listed as skipped", () => {
+    const target = join(root, "app");
+    const outside = join(root, "outside");
+    mkdirSync(target);
+    mkdirSync(outside);
+    writeFileSync(join(outside, "README"), "outside readme\n");
+    writeFileSync(join(outside, "app.ts"), "// outside\n");
+    symlinkSync(join(outside, "README"), join(target, "README.md"));
+    symlinkSync(outside, join(target, "src"));
+    symlinkSync(join(root, "nowhere"), join(target, "tsconfig.json"));
+    const result = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true }) as { skipped: string[] };
+    for (const rel of ["README.md", "src", "tsconfig.json"]) expect(lstatSync(join(target, rel)).isSymbolicLink(), rel).toBe(true);
+    expect(readlinkSync(join(target, "src"))).toBe(outside);
+    expect(readdirSync(outside).sort()).toEqual(["README", "app.ts"]);
+    expect(readFileSync(join(outside, "README"), "utf8")).toBe("outside readme\n");
+    expect(readFileSync(join(outside, "app.ts"), "utf8")).toBe("// outside\n");
+    expect(existsSync(join(root, "nowhere"))).toBe(false);
+    expect(result.skipped).toEqual(expect.arrayContaining(["README.md", "src", "tsconfig.json"]));
+  });
+
+  it("stops before changing anything when package.json is a symlink that points nowhere", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    symlinkSync(join(root, "nowhere.json"), join(target, "package.json"));
+    writeFileSync(join(target, "mine.txt"), "keep");
+    expect(() => create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true })).toThrow(/package\.json is not a valid JSON object.*nothing was changed/s);
+    expect(readdirSync(target).sort()).toEqual(["mine.txt", "package.json"]);
+    expect(lstatSync(join(target, "package.json")).isSymbolicLink()).toBe(true);
+  });
+
+  it("fills a partly present folder file by file: the user's files in src/ kept, the template's other src/ files added", () => {
+    const target = withFiles();
+    const result = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true }) as { skipped: string[] };
+    const templateSrc = files(join(TEMPLATE, "src")).map((rel) => `src/${rel}`);
+    const mine = Object.keys(USER_FILES).filter((rel) => rel.startsWith("src/"));
+    for (const rel of templateSrc.filter((r) => !mine.includes(r))) expect(readFileSync(join(target, rel), "utf8"), rel).toBe(readFileSync(join(TEMPLATE, rel), "utf8"));
+    for (const rel of mine) expect(readFileSync(join(target, rel), "utf8"), rel).toBe(USER_FILES[rel]);
+    expect(result.skipped.filter((rel) => rel.startsWith("src/"))).toEqual(mine.filter((rel) => templateSrc.includes(rel)).sort());
+  });
+
+  it("keeps peerDependencies, optionalDependencies and overrides as the user has them and never takes the template's", () => {
+    const mine = { peerDependencies: { react: "18" }, overrides: { hono: "4.0.0" }, dependencies: { [FRAMEWORK_PACKAGE]: "0.0.9" } };
+    const theirs = { peerDependencies: { vue: "3" }, optionalDependencies: { fsevents: "2" }, overrides: { zod: "4.0.0", hono: "9.9.9" }, dependencies: { [FRAMEWORK_PACKAGE]: "0.1.0" } };
+    expect(mergePackage(mine, theirs)).toEqual(mine);
+    const target = withFiles({ "package.json": JSON.stringify({ name: "x", ...mine }) });
+    create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", force: true });
+    const pkg = pkgOf(target);
+    expect(pkg.peerDependencies).toEqual(mine.peerDependencies);
+    expect(pkg.overrides).toEqual(mine.overrides);
+    expect("optionalDependencies" in pkg).toBe(false);
   });
 });
