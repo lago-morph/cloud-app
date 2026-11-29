@@ -34,7 +34,39 @@ export function reachWith(doFetch: typeof fetch = fetch, timeoutMs = NETWORK_CHE
   };
 }
 
-/** `cloudflare-setup` bound to the real Cloudflare API and network. */
+/** How long Ctrl-C waits for the setup lock to be freed before the process exits anyway (DEC-0811). */
+export const INTERRUPT_RELEASE_TIMEOUT_MS = 5_000;
+
+/** The signals' listener surface of `process` that `processInterrupts` uses. */
+export interface SignalSource {
+  once(signal: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void): unknown;
+  removeListener(signal: "SIGINT" | "SIGTERM", listener: (signal: NodeJS.Signals) => void): unknown;
+  exit(code: number): void;
+}
+
+/**
+ * The CLI's `onInterrupt` (DEC-0811): while the setup lock is held, SIGINT (Ctrl-C) or SIGTERM
+ * frees it, waiting at most `timeoutMs`, then exits 130 or 143. The returned function removes the
+ * listeners, so a signal after the lock is freed acts as usual.
+ */
+export function processInterrupts(proc: SignalSource = process, timeoutMs = INTERRUPT_RELEASE_TIMEOUT_MS): NonNullable<CloudflareSetupDeps["onInterrupt"]> {
+  return (release) => {
+    const onSignal = (signal: NodeJS.Signals) => {
+      off();
+      const cutOff = new Promise<void>((resolve) => setTimeout(resolve, timeoutMs).unref());
+      void Promise.race([release().catch(() => undefined), cutOff]).then(() => proc.exit(signal === "SIGTERM" ? 143 : 130));
+    };
+    const off = () => {
+      proc.removeListener("SIGINT", onSignal);
+      proc.removeListener("SIGTERM", onSignal);
+    };
+    proc.once("SIGINT", onSignal);
+    proc.once("SIGTERM", onSignal);
+    return off;
+  };
+}
+
+/** `cloudflare-setup` bound to the real Cloudflare API and network, and to the process's signals. */
 export function cloudflareSetupBinding(env: ProcessEnvironment = process.env): Command {
-  return cloudflareSetupCommand({ env, apiFor: (token) => createCloudflareApi({ token }), reach: reachWith() });
+  return cloudflareSetupCommand({ env, apiFor: (token) => createCloudflareApi({ token }), reach: reachWith(), onInterrupt: processInterrupts() });
 }

@@ -21,6 +21,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `npm run upgrade` with no version leaves an app on a release candidate that is newer than both npm's `latest` and `next` (for example an unpublished local build) where it is, changes nothing and says it is already ahead of the published versions; `npm run upgrade -- --next` or a named version still moves it (DEC-0808).
 - The plugin instructions recommend installing it at project (or local) scope, not for every project, and say that apps made with `npm create` already carry the skill and need no plugin (DEC-0807).
 - `npm create @lago-morph/prototype-app <dir> --force` no longer replaces an existing `.claude/settings.json` or `.gitignore`: it merges the template's settings into yours (your keys kept, permission lists united without duplicates, missing keys added) and appends the template's missing ignore lines; a `.claude/settings.json` that is not valid JSON stops it with nothing changed (DEC-0810).
+- `npm run cloudflare-setup` lets only one run at a time set up a Cloudflare account. A second run started meanwhile changes nothing and says another setup is running; run it again once the first is done. The lock is freed when a run ends, fails or is stopped with Ctrl-C, and a crashed run's lock frees itself within 10 minutes. It is kept in a small new D1 database, `prototype-setup-lock` (DEC-0811).
+
+### Fixed
+
+- `npm run cloudflare-setup` finds the OAuth clients it made by their stored IDs, so on an account with many OAuth clients it no longer risks making a second copy of a client it already has (DEC-0812).
 
 ## [0.2.0-rc02] - 2026-11-28
 

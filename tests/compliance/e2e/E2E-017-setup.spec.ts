@@ -13,7 +13,8 @@
  * Edge cases listed before writing (resources/edge-cases.md): no credential, one setting missing
  * (empty input); a missing permission, a token with more than needed (boundaries); the
  * environment over the file, a secrets file others can read (sources); a run interrupted while
- * deploying the admin app, run again (repetition: nothing made twice); the user's token never
+ * deploying the admin app, run again (repetition: nothing made twice); a second run started while
+ * the first writes the account setup (concurrency: it stops, DEC-0811); the user's token never
  * deleted, rolled or updated (state); anonymous, a member who is not an administrator, and someone
  * outside the account (access). Not applicable: text and order (setup takes no names or lists from
  * the user).
@@ -25,6 +26,7 @@ import { Miniflare } from "miniflare";
 import { cloudflareSetupCommand } from "../../../packages/framework/src/cli/commands/cloudflare-setup.js";
 import { captureIo } from "../../../packages/framework/src/cli/io.test-support.js";
 import { ADMIN_APP_COMPATIBILITY_DATE, ADMIN_APP_COMPATIBILITY_FLAGS, ADMIN_APP_MODULE } from "../../../packages/framework/src/provision/cloudflare/admin-app-deploy.js";
+import type { CloudflareApi } from "../../../packages/framework/src/provision/cloudflare/api.js";
 import { ACCOUNT } from "../../../packages/framework/src/provision/cloudflare/fake-cloud.test-support.js";
 import { APP_SCRIPTS, CLIENT_NAMES, CLIENT_SECRET_NAMES } from "../../../packages/framework/src/provision/cloudflare/oauth-clients.js";
 import { deepLink, TOKEN } from "../../../packages/framework/src/provision/cloudflare/permissions.js";
@@ -69,12 +71,12 @@ function writeSecrets(homeDir: string, text: string, mode = 0o600): void {
 const credential = (token: string) => `CLOUDFLARE_API_TOKEN=${token}\nCLOUDFLARE_ACCOUNT_ID=${ACCOUNT}\n`;
 
 /** `cloudflare-setup` as the CLI binds it, with the fake account's API in place of Cloudflare's (DEC-0761). */
-async function setup(world: SetupWorld, dir: string, homeDir: string, env: Record<string, string> = {}): Promise<{ status: number; out: string }> {
+async function setup(world: SetupWorld, dir: string, homeDir: string, env: Record<string, string> = {}, apiFor: (value: string) => CloudflareApi = world.apiFor): Promise<{ status: number; out: string }> {
   const io = captureIo(dir);
   const status = await cloudflareSetupCommand({
     env,
     home: homeDir,
-    apiFor: world.apiFor,
+    apiFor,
     reach: async () => {},
     // The local setup's npm steps are LOCAL-AC's; here only its git-ignore step runs.
     localSetup: async (d, o) => [{ step: "gitignore", result: (await o.ensureIgnored(d)) === "added" ? "applied" : "already" }],
@@ -172,7 +174,8 @@ test(tag("E2E-017", "one token in ~/.secrets/cloudflare: interrupted while deplo
   const cloud = world.cloud();
   expect([...cloud.oauthClients.values()].map((c) => c.name).sort()).toEqual([CLIENT_NAMES.admin, CLIENT_NAMES.signin].sort());
   expect(cloud.workers.has(APP_SCRIPTS.signin), "the auth app is deployed").toBe(true);
-  expect(cloud.d1Databases.map((d) => d.name)).toEqual(["prototype-auth"]);
+  // The auth app's database and the setup lock's (DEC-0811), one each.
+  expect(cloud.d1Databases.map((d) => d.name).sort()).toEqual(["prototype-auth", "prototype-setup-lock"]);
   expect([...cloud.buckets.keys()]).toEqual(expect.arrayContaining(["prototype-logs", "sst-state", "prototype-backups"]));
   expect([...cloud.tokens.values()].filter((t) => t.name === "prototype-r2-signing")).toHaveLength(1);
   adminOrigin = /https:\/\/prototype-admin\.[a-z0-9-]+\.workers\.dev/.exec(again.out)?.[0] ?? "";
@@ -268,6 +271,39 @@ test(tag("E2E-017", "admin app as deployed: an anonymous visitor, a member who i
   const owner = new Browser();
   expect((await owner.grant("/signin", "owner")).status).toBe(303);
   expect((await owner.go("/")).text).toContain('href="/setup"');
+});
+
+test(tag("E2E-017", "a second run started while the first writes the account setup: it says another setup is running and what to do, writes no OAuth client, and exits 1; the first completes with one of each client"), async () => {
+  const other = freshWorld({ value: VALUE(9) });
+  const homeDir = home(credential(VALUE(9)));
+  let resume = () => {};
+  const gate = new Promise<void>((r) => (resume = r));
+  let paused = () => {};
+  const atPause = new Promise<void>((r) => (paused = r));
+  let held = false;
+  // The first run waits before its first OAuth client request, holding the setup lock.
+  const holding = (value: string): CloudflareApi => {
+    const api = other.apiFor(value);
+    return async (method, path, body) => {
+      if (!held && method === "GET" && path.includes("/oauth_clients")) {
+        held = true;
+        paused();
+        await gate;
+      }
+      return api(method, path, body);
+    };
+  };
+  const first = setup(other, temp("e2e017-first-"), homeDir, {}, holding);
+  await atPause;
+  const second = await setup(other, temp("e2e017-second-"), homeDir);
+  expect(second.status, second.out).toBe(1);
+  expect(second.out).toContain("Another cloudflare-setup run is setting up this Cloudflare account");
+  expect(second.out).toContain("Wait for it to finish, then run npm run cloudflare-setup again.");
+  expect(other.cloud().oauthClients.size).toBe(0);
+  resume();
+  const done = await first;
+  expect(done.status, done.out).toBe(0);
+  expect([...other.cloud().oauthClients.values()].map((c) => c.name).sort()).toEqual([CLIENT_NAMES.admin, CLIENT_NAMES.signin].sort());
 });
 
 test(tag("E2E-017", "no token value, access token or client secret appears in any output, project file or admin-app response"), () => {

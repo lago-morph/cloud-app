@@ -237,6 +237,10 @@ export interface RunOptions {
   /** Hosts the network check cannot reach: matched against the URL. */
   readonly blocked?: (url: string) => boolean;
   readonly localSetup?: CloudflareSetupCommandDeps["localSetup"];
+  /** What Ctrl-C does while the setup lock is held (SETUP-AC-012; default none). */
+  readonly onInterrupt?: CloudflareSetupCommandDeps["onInterrupt"];
+  /** Where the run says it runs, for a run that finds the lock held (SETUP-AC-012). */
+  readonly lockHolder?: string;
 }
 
 export interface RunResult {
@@ -306,6 +310,8 @@ export async function runSetup(label: string, world: SetupWorld, dir: string, op
     },
     localSetup: options.localSetup ?? ((d, o) => runLocalSetup(d, { ...o, declaredSecrets: async () => DECLARED_SECRETS, npmInstall: () => Promise.reject(new Error("no install expected")) })),
     stepOptions: { newSubdomain: () => SUB },
+    ...(options.onInterrupt === undefined ? {} : { onInterrupt: options.onInterrupt }),
+    ...(options.lockHolder === undefined ? {} : { lockHolder: options.lockHolder }),
   })([...(options.args ?? [])], io);
   const requests = world.requests.slice(before);
   const files = { ...filesUnder(dir, [".git", ".env.cloudflare", "node_modules"]), ...Object.fromEntries(Object.entries(filesUnder(homeDir, [join(".secrets", "cloudflare")])).map(([k, v]) => [`~/${k}`, v])) };
