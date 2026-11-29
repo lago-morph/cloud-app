@@ -129,6 +129,17 @@ describe("scaffold", () => {
     expect(result.keptDependencies).toEqual([PKG]);
   });
 
+  // DEC-0820: "type": "module" is never added; the result says it is missing so the CLI warns.
+  it("with force, leaves a package.json without \"type\": \"module\" without it and returns typeModuleMissing", async () => {
+    writeFileSync(join(template, "package.json"), JSON.stringify({ name: "template", type: "module", dependencies: { [PKG]: "0.1.0" } }));
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine" }));
+    const result = await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true });
+    expect("type" in JSON.parse(readFileSync(join(target, "package.json"), "utf8"))).toBe(false);
+    expect(result.typeModuleMissing).toBe(true);
+  });
+
   it("with force, merges an existing .gitignore and .claude/settings.json instead of replacing them", async () => {
     mkdirSync(join(template, ".claude"), { recursive: true });
     writeFileSync(join(template, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(.dev.vars)"] } }));

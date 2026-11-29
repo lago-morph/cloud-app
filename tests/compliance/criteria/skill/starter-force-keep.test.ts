@@ -9,7 +9,9 @@
  * exit 1, naming the file, and nothing in the directory is changed; a template dependency whose
  * name the user's `package.json` already lists in `dependencies`, `devDependencies`,
  * `peerDependencies` or `optionalDependencies` is not added, the user's entry is kept, and the
- * output names it (DEC-0820)."
+ * output names it; an existing `package.json` without `"type": "module"` is not given it, and the
+ * output warns that the app is ES modules, gives the exact line `"type": "module"`, says the build
+ * may fail without it and that adding it changes how existing `.js` files load (CommonJS) (DEC-0820)."
  *
  * Runs the starter's real bin from the repository (`--no-install --force`, with and without
  * `--no-skill`) on a directory that already holds the user's files. Written from the criterion.
@@ -167,6 +169,26 @@ if (isLocal()) {
         expect(pkg.devDependencies).toEqual({ [framework]: "^0.1.0", ...Object.fromEntries(Object.entries(template.devDependencies).filter(([k]) => !listed.has(k))) });
         const kept = [...listed].filter((n) => n in template.dependencies || n in template.devDependencies).sort();
         expect(r.stdout, r.out).toContain(`\nKept ${kept.length} dependency(ies) your package.json already lists, without the template's entry:\n${kept.map((n) => `  ${n}\n`).join("")}`);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      tag("SKILL-AC-009", "starter --force does not add \"type\": \"module\" to an existing package.json without it, and warns with the exact line, the build risk and the CommonJS effect"),
+      () => {
+        const dir = target({ "package.json": JSON.stringify({ name: "my-own" }) });
+        const r = run(dir);
+        expect(r.status, r.out).toBe(0);
+        const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Pkg;
+        expect("type" in pkg).toBe(false);
+        expect(r.out).toContain("this app is ES modules");
+        expect(r.out).toContain('\n  "type": "module"\n');
+        expect(r.out).toContain("the build may fail");
+        expect(r.out).toMatch(/existing \.js files load.*CommonJS/);
+        const ok = target({ "package.json": JSON.stringify({ name: "my-own", type: "module" }) });
+        const r2 = run(ok);
+        expect(r2.status, r2.out).toBe(0);
+        expect(r2.out).not.toContain("this app is ES modules");
       },
       TIMEOUT,
     );

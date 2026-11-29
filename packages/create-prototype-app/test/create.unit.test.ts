@@ -418,6 +418,64 @@ describe("--force never lists a dependency twice", () => {
   });
 });
 
+// DEC-0820 (bead ca-cvw.17 part 1): a merged package.json without "type": "module" is not given
+// the field; the starter warns instead, with the exact line to add.
+describe("--force warns when the merged package.json is not ES modules", () => {
+  const WARNING = [
+    `Warning: this app is ES modules, but your package.json has no "type": "module", so the build may fail. Add this line to your package.json:`,
+    `  "type": "module"`,
+    `Adding it changes how your project's existing .js files load: Node then loads them as ES modules, not CommonJS (rename a CommonJS file to .cjs to keep it working).`,
+  ].join("\n");
+  const runBin = (pkg: object) => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify(pkg));
+    const r = spawnSync(process.execPath, [BIN, "app", "--no-install", "--no-skill", "--force"], { cwd: root, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+    return { r, pkg: JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as Record<string, unknown> };
+  };
+
+  it.each([
+    ["no type", {}],
+    ['"type": "commonjs"', { type: "commonjs" }],
+  ])("with %s: the field is left as it was and the starter prints the warning", (_label, extra) => {
+    const { r, pkg } = runBin({ name: "mine", ...extra });
+    expect(r.status, r.stderr).toBe(0);
+    expect(pkg.type).toBe((extra as { type?: string }).type);
+    expect("type" in pkg).toBe("type" in extra);
+    expect(r.stderr).toContain(WARNING + "\n");
+  });
+
+  it('with "type": "module": no warning', () => {
+    const { r, pkg } = runBin({ name: "mine", type: "module" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(pkg.type).toBe("module");
+    expect(r.stdout + r.stderr).not.toContain('no "type": "module"');
+  });
+
+  it("create returns typeModuleMissing only for a merged package.json without it", () => {
+    const fresh = create({ target: join(root, "fresh"), templateDir: TEMPLATE, frameworkSpec: "0.2.0" }) as { typeModuleMissing: boolean };
+    expect(fresh.typeModuleMissing).toBe(false);
+    const dir = (pkg: object, at: string): string => {
+      const target = join(root, at);
+      mkdirSync(target);
+      writeFileSync(join(target, "package.json"), JSON.stringify(pkg));
+      return target;
+    };
+    expect((create({ target: dir({}, "a"), templateDir: TEMPLATE, frameworkSpec: "0.2.0", force: true }) as { typeModuleMissing: boolean }).typeModuleMissing).toBe(true);
+    expect((create({ target: dir({ type: "module" }, "b"), templateDir: TEMPLATE, frameworkSpec: "0.2.0", force: true }) as { typeModuleMissing: boolean }).typeModuleMissing).toBe(false);
+    const c = join(root, "c");
+    mkdirSync(c);
+    writeFileSync(join(c, "notes.txt"), "x");
+    expect((create({ target: c, templateDir: TEMPLATE, frameworkSpec: "0.2.0", force: true }) as { typeModuleMissing: boolean }).typeModuleMissing).toBe(false);
+  });
+
+  it("a new app gets no warning", () => {
+    const r = spawnSync(process.execPath, [BIN, "fresh", "--no-install", "--no-skill"], { cwd: root, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+    expect(r.status).toBe(0);
+    expect(r.stdout + r.stderr).not.toContain('no "type": "module"');
+  });
+});
+
 describe("mergeSettings", () => {
   const hook = (command: string) => ({ matcher: "Bash", hooks: [{ type: "command", command }] });
 
