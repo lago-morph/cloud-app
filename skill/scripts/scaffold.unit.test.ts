@@ -117,6 +117,18 @@ describe("scaffold", () => {
     expect(result.merged).toEqual(["package.json"]);
   });
 
+  // DEC-0820: a framework the user already lists in another dependency section is not added again.
+  it("with force, does not add the framework to dependencies when the user lists it under devDependencies, and returns its name", async () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine", devDependencies: { [PKG]: "0.0.9" } }));
+    const result = await scaffold({ target, templateDir: template, tarball, version: "0.1.0", install, force: true });
+    const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
+    expect(pkg.devDependencies).toEqual({ [PKG]: "0.0.9" });
+    expect(pkg.dependencies === undefined || !(PKG in pkg.dependencies)).toBe(true);
+    expect(result.keptDependencies).toEqual([PKG]);
+  });
+
   it("with force, merges an existing .gitignore and .claude/settings.json instead of replacing them", async () => {
     mkdirSync(join(template, ".claude"), { recursive: true });
     writeFileSync(join(template, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(.dev.vars)"] } }));

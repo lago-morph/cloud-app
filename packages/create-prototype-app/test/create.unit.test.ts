@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
+import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, keptDependencies, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
 import { bundle } from "../scripts/bundle.mjs";
 
 const PKG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -325,6 +325,99 @@ describe("--force keeps the user's own settings and ignore list", () => {
 
 // mergeSettings on its own, with a template richer than apps/template's (hooks, env, nested objects,
 // lists of objects), since the template today holds only $schema and permissions.deny (DEC-0810).
+// DEC-0820 (bead ca-cvw.17): a template dependency the user already lists in any dependency
+// section is not added again; the user's entry stays, and the name is reported.
+describe("--force never lists a dependency twice", () => {
+  const theirs = {
+    dependencies: { [FRAMEWORK_PACKAGE]: "0.2.0", hono: "4.13.13" },
+    devDependencies: { vitest: "5.0.5", typescript: "6.0.3" },
+    scripts: { dev: "vite" },
+  };
+
+  it.each(["devDependencies", "peerDependencies", "optionalDependencies"])("skips the framework the user lists under %s: not added to dependencies, the user's entry and version kept", (section) => {
+    const mine = { name: "mine", [section]: { [FRAMEWORK_PACKAGE]: "^0.1.0" } };
+    const out = mergePackage(mine, theirs) as Record<string, Record<string, string>>;
+    expect(out.dependencies).toEqual({ hono: "4.13.13" });
+    expect(out[section]).toEqual({ [FRAMEWORK_PACKAGE]: "^0.1.0", ...(section === "devDependencies" ? { vitest: "5.0.5", typescript: "6.0.3" } : {}) });
+    expect(keptDependencies(mine, theirs)).toEqual([FRAMEWORK_PACKAGE]);
+  });
+
+  it("skips a template devDependency the user lists under dependencies", () => {
+    const mine = { dependencies: { vitest: "4.0.0" } };
+    const out = mergePackage(mine, theirs) as Record<string, Record<string, string>>;
+    expect(out.dependencies).toEqual({ vitest: "4.0.0", [FRAMEWORK_PACKAGE]: "0.2.0", hono: "4.13.13" });
+    expect(out.devDependencies).toEqual({ typescript: "6.0.3" });
+    expect(keptDependencies(mine, theirs)).toEqual(["vitest"]);
+  });
+
+  it("reports every template dependency the user already lists, in the same section or another, sorted", () => {
+    const mine = { dependencies: { hono: "4.0.0" }, peerDependencies: { typescript: "5" }, optionalDependencies: { [FRAMEWORK_PACKAGE]: "0.1.0" } };
+    expect(keptDependencies(mine, theirs)).toEqual([FRAMEWORK_PACKAGE, "hono", "typescript"].sort());
+    const out = mergePackage(mine, theirs) as Record<string, Record<string, string>>;
+    expect(out.dependencies).toEqual({ hono: "4.0.0" });
+    expect(out.devDependencies).toEqual({ vitest: "5.0.5" });
+    expect(out.peerDependencies).toEqual(mine.peerDependencies);
+    expect(out.optionalDependencies).toEqual(mine.optionalDependencies);
+  });
+
+  it("reports nothing and adds a section whole when the user lists none of the template's dependencies", () => {
+    const mine = { dependencies: { lodash: "4" }, peerDependencies: {} };
+    expect(keptDependencies(mine, theirs)).toEqual([]);
+    expect((mergePackage(mine, theirs) as Record<string, unknown>).devDependencies).toEqual(theirs.devDependencies);
+  });
+
+  it("treats a peerDependencies or optionalDependencies that is not an object as listing nothing", () => {
+    const mine = { peerDependencies: "react", optionalDependencies: [FRAMEWORK_PACKAGE] };
+    expect(keptDependencies(mine, theirs)).toEqual([]);
+    const out = mergePackage(mine, theirs) as Record<string, unknown>;
+    expect(out.dependencies).toEqual(theirs.dependencies);
+    expect(out.peerDependencies).toBe("react");
+  });
+
+  it("does not take a script whose name matches a dependency the user lists as a dependency", () => {
+    const mine = { devDependencies: { dev: "1.0.0" } };
+    expect(keptDependencies(mine, theirs)).toEqual([]);
+    expect((mergePackage(mine, theirs) as Record<string, unknown>).scripts).toEqual({ dev: "vite" });
+  });
+
+  it("create: the framework the user lists under devDependencies stays there only, and create returns its name", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine", devDependencies: { [FRAMEWORK_PACKAGE]: "0.1.5" } }));
+    const result = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.2.0", force: true }) as { keptDependencies: string[] };
+    const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+    expect(FRAMEWORK_PACKAGE in pkg.dependencies).toBe(false);
+    expect(pkg.devDependencies[FRAMEWORK_PACKAGE]).toBe("0.1.5");
+    expect(result.keptDependencies).toEqual([FRAMEWORK_PACKAGE]);
+  });
+
+  it("create: a new folder and a folder without package.json report no kept dependency", () => {
+    expect((create({ target: join(root, "fresh"), templateDir: TEMPLATE, frameworkSpec: "0.2.0" }) as { keptDependencies: string[] }).keptDependencies).toEqual([]);
+    const target = join(root, "nopkg");
+    mkdirSync(target);
+    writeFileSync(join(target, "notes.txt"), "x");
+    expect((create({ target, templateDir: TEMPLATE, frameworkSpec: "0.2.0", force: true }) as { keptDependencies: string[] }).keptDependencies).toEqual([]);
+  });
+
+  it("the starter's output names each kept dependency under one heading", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine", peerDependencies: { [FRAMEWORK_PACKAGE]: "*" }, dependencies: { zod: "3" } }));
+    const r = spawnSync(process.execPath, [BIN, "app", "--no-install", "--no-skill", "--force"], { cwd: root, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`\nKept 2 dependency(ies) your package.json already lists, without the template's entry:\n  ${FRAMEWORK_PACKAGE}\n  zod\n`);
+  });
+
+  it("the starter prints no kept-dependency heading when none was kept", () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine" }));
+    const r = spawnSync(process.execPath, [BIN, "app", "--no-install", "--no-skill", "--force"], { cwd: root, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/dependency\(ies\)/);
+  });
+});
+
 describe("mergeSettings", () => {
   const hook = (command: string) => ({ matcher: "Bash", hooks: [{ type: "command", command }] });
 

@@ -15,11 +15,12 @@ export { FRAMEWORK_PACKAGE };
  * Refuses, before writing anything, when `target` exists and is not empty, unless `force`. With
  * `force`, every file already there is kept (the tarball too) and only missing files are added;
  * an existing package.json, `.claude/settings.json` and `.gitignore` are merged, the user's values
- * winning (DEC-0818). Returns the files skipped because they existed, and the merged ones.
+ * winning (DEC-0818), and a template dependency the user already lists is not added (DEC-0820).
+ * Returns the files skipped because they existed, the merged ones, and the kept dependencies.
  *
  * @param {{ target: string, templateDir: string, tarball: string, version: string,
  *           install: (dir: string) => void | Promise<void>, force?: boolean }} options
- * @returns {Promise<{ skipped: string[], merged: string[] }>}
+ * @returns {Promise<{ skipped: string[], merged: string[], keptDependencies: string[] }>}
  */
 export async function scaffold({ target, templateDir, tarball, version, install, force = false }) {
   const pinned = JSON.parse(readFileSync(join(templateDir, "package.json"), "utf8")).dependencies?.[FRAMEWORK_PACKAGE];
@@ -35,7 +36,7 @@ export async function scaffold({ target, templateDir, tarball, version, install,
   }
 
   const tgz = basename(tarball);
-  const { skipped, merged } = writeTemplate({ dir: target, templateDir, frameworkSpec: `file:vendor/${tgz}` });
+  const { skipped, merged, keptDependencies } = writeTemplate({ dir: target, templateDir, frameworkSpec: `file:vendor/${tgz}` });
   const vendored = join("vendor", tgz);
   if (existsSync(join(target, vendored))) skipped.push(vendored.split("\\").join("/"));
   else {
@@ -44,5 +45,5 @@ export async function scaffold({ target, templateDir, tarball, version, install,
   }
 
   await install(target);
-  return { skipped: skipped.sort(), merged };
+  return { skipped: skipped.sort(), merged, keptDependencies };
 }

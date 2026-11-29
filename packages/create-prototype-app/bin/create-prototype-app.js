@@ -81,6 +81,10 @@ console.log(`Created ${result.appName} in ${result.target}.`);
 if (result.skill) console.log("Added the Claude Code skill in .claude/skills/prototype-framework/.");
 // --force keeps every existing file (DEC-0818): say which were merged and which were left alone.
 if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
+if (result.keptDependencies.length > 0) {
+  console.log(`Kept ${result.keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
+  for (const name of result.keptDependencies) console.log(`  ${name}`);
+}
 if (result.skipped.length > 0) {
   console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
   for (const rel of result.skipped) console.log(`  ${rel}`);

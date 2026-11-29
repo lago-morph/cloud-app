@@ -6,7 +6,10 @@
  * `scripts` entries it lacks; an existing skill copy in `.claude/skills/prototype-framework/` is
  * kept whole, and the output names `npm run upgrade` to refresh it; the output lists every file
  * skipped because it existed; an existing `package.json` that is not a JSON object stops it with
- * exit 1, naming the file, and nothing in the directory is changed."
+ * exit 1, naming the file, and nothing in the directory is changed; a template dependency whose
+ * name the user's `package.json` already lists in `dependencies`, `devDependencies`,
+ * `peerDependencies` or `optionalDependencies` is not added, the user's entry is kept, and the
+ * output names it (DEC-0820)."
  *
  * Runs the starter's real bin from the repository (`--no-install --force`, with and without
  * `--no-skill`) on a directory that already holds the user's files. Written from the criterion.
@@ -130,6 +133,40 @@ if (isLocal()) {
         expect(pkg.devDependencies).toEqual({ ...template.devDependencies, typescript: "5.0.0" });
         expect(r.stdout, r.out).toContain("\nMerged the template's entries into your package.json (your values kept).\n");
         expect(listedSkipped(r.stdout)).not.toContain("package.json");
+      },
+      TIMEOUT,
+    );
+
+    it(
+      tag("SKILL-AC-009", "starter --force adds no template dependency the user's package.json already lists in any dependency section, keeps the user's entry and names it in the output"),
+      () => {
+        const template = JSON.parse(readFileSync(join(TEMPLATE, "package.json"), "utf8")) as Pkg;
+        const framework = "@lago-morph/prototype-framework";
+        const mine = {
+          name: "my-own",
+          devDependencies: { [framework]: "^0.1.0" },
+          peerDependencies: { hono: ">=4" },
+          optionalDependencies: { vitest: "4.0.0" },
+          dependencies: { typescript: "5.0.0" },
+        };
+        const dir = target({ "package.json": JSON.stringify(mine, null, 2) });
+        const r = run(dir);
+        expect(r.status, r.out).toBe(0);
+        const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Pkg;
+        const listed = new Set([framework, "hono", "vitest", "typescript"]);
+        const sections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
+        // Each name appears in exactly one section: the user's, with the user's version.
+        for (const name of listed) {
+          const where = sections.filter((s) => (pkg[s] as Record<string, string> | undefined)?.[name] !== undefined);
+          expect(where, name).toHaveLength(1);
+        }
+        expect(pkg.devDependencies[framework]).toBe("^0.1.0");
+        expect(pkg.peerDependencies).toEqual(mine.peerDependencies);
+        expect(pkg.optionalDependencies).toEqual(mine.optionalDependencies);
+        expect(pkg.dependencies).toEqual({ typescript: "5.0.0", ...Object.fromEntries(Object.entries(template.dependencies).filter(([k]) => !listed.has(k))) });
+        expect(pkg.devDependencies).toEqual({ [framework]: "^0.1.0", ...Object.fromEntries(Object.entries(template.devDependencies).filter(([k]) => !listed.has(k))) });
+        const kept = [...listed].filter((n) => n in template.dependencies || n in template.devDependencies).sort();
+        expect(r.stdout, r.out).toContain(`\nKept ${kept.length} dependency(ies) your package.json already lists, without the template's entry:\n${kept.map((n) => `  ${n}\n`).join("")}`);
       },
       TIMEOUT,
     );
