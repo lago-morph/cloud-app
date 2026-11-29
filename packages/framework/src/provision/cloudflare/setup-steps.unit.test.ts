@@ -58,8 +58,7 @@ describe("the account setup steps (plan-setup-wizard §4.4, DEC-0578)", () => {
     const { applied, record } = await applySetupSteps(cloud.api, ACCOUNT, input({ note: (m) => notes.push(m) }));
     expect(applied).toEqual([...SETUP_STEPS]);
     expect(record).toEqual({ setupVersion: 1, frameworkVersion: "0.1.0", appliedAt: NOW.toISOString(), completedSteps: [...SETUP_STEPS] });
-    // The last write but the setup lock's (DEC-0819), which is freed after it.
-    expect(writes(cloud).filter((r) => !r.includes("/d1/database")).at(-1)).toBe(`PUT /accounts/${ACCOUNT}/r2/buckets/sst-state/objects/framework%2Faccount.json`);
+    expect(writes(cloud).at(-1)).toBe(`PUT /accounts/${ACCOUNT}/r2/buckets/sst-state/objects/framework%2Faccount.json`);
     expect(cloud.objectBodies.get(RECORD)).toEqual(record);
     expect(cloud.subdomain).toBe("pf-aaaaaaaaaaaa");
     expect(notes).toEqual([]);

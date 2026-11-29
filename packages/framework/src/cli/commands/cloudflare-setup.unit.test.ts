@@ -16,6 +16,7 @@ import { CloudflareRequestsStopped } from "../../provision/cloudflare/api.js";
 import { ACCOUNT_ID_HELP, guardTokenWrites, NEXT_PROMPT, TOKEN_PAGE_CHOICES } from "../../provision/cloudflare/cloudflare-setup.js";
 import { ACCOUNT, FakeDatabases } from "../../provision/cloudflare/fake-cloud.test-support.js";
 import { CLIENT_NAMES } from "../../provision/cloudflare/oauth-clients.js";
+import { SIGNING_RECORD_KEY } from "../../provision/cloudflare/r2-token.js";
 import { ACCOUNT_SETUP_VERSION, deepLink, TOKEN, type TokenPolicy } from "../../provision/cloudflare/permissions.js";
 import { readSetupRecord, SETUP_STEPS } from "../../provision/cloudflare/setup-record.js";
 import { acquireSetupLock, LOCK_DATABASE, readSetupLock } from "../../provision/cloudflare/setup-lock.js";
@@ -1138,5 +1139,97 @@ describe("the setup lock across paths: cloudflare-setup, setup-account and the a
     // It took the lock (one query to take it, one to free it) before the failing step.
     expect(b.sent.filter((r) => r.startsWith("POST ") && r.endsWith("/query"))).toHaveLength(2);
     expect(await lockNow(world)).toBeUndefined();
+  });
+
+  /** The signing record object, which a run that creates the signing credential replaces (and the token it names). */
+  const SIGNING = `sst-state/${SIGNING_RECORD_KEY}`;
+  /** Removes the signing record, as a lost or never-made one: every path then has the signing credential to create. */
+  const dropSigning = (world: SetupWorld) => world.cloud().api("DELETE", `/accounts/${ACCOUNT}/r2/buckets/sst-state/objects/${encodeURIComponent(SIGNING_RECORD_KEY)}`);
+  /** An API that, at its first lock database lookup (after the run's read-only checks, before it takes the lock), first lets a whole cloudflare-setup run finish. */
+  function otherRunFirst(world: SetupWorld, api: CloudflareApi) {
+    let other: Promise<{ status: number }> | undefined;
+    const sent: string[] = [];
+    const wrapped: CloudflareApi = async (method, path, body) => {
+      if (other === undefined && method === "GET" && /\/d1\/database\?/.test(path)) {
+        other = run(world, project(), { home: home(credential()) });
+        expect((await other).status).toBe(0);
+      }
+      if (other !== undefined) sent.push(`${method} ${path}`);
+      return api(method, path, body);
+    };
+    return { api: wrapped, sent };
+  }
+
+  it("setup-account that read the signing credential as absent, then waited for cloudflare-setup to make it, inspects again under the lock: it keeps that credential and creates nothing", async () => {
+    const world = await outdatedWorld();
+    await dropSigning(world);
+    const b = otherRunFirst(world, world.cloud().api);
+    const done = await setupAccount(b.api);
+    const made = world.cloud().objectBodies.get(SIGNING);
+    expect(made).toBeDefined();
+    expect(done.status, done.io.err).toBe(0);
+    expect(done.created).toEqual([]);
+    expect(writesBut(b.sent)).toEqual([]);
+    expect(world.cloud().objectBodies.get(SIGNING)).toEqual(made);
+    expect(await lockNow(world)).toBeUndefined();
+  });
+
+  it("the admin app's Account setup page that read the signing credential as absent, then waited for cloudflare-setup to make it, inspects again under the lock: it keeps that credential", async () => {
+    const world = await outdatedWorld();
+    await dropSigning(world);
+    const b = otherRunFirst(world, world.cloud().api);
+    const page = await adminSetup(b.api);
+    const made = world.cloud().objectBodies.get(SIGNING);
+    expect(made).toBeDefined();
+    expect(page.status, page.html).toBe(200);
+    expect(textOf(page.html)).toContain("was already there");
+    expect(textOf(page.html)).not.toMatch(/Created the [^.]*signing/i);
+    expect(b.sent.filter((r) => r.includes(encodeURIComponent(SIGNING_RECORD_KEY)) && !r.startsWith("GET "))).toEqual([]);
+    expect(world.cloud().objectBodies.get(SIGNING)).toEqual(made);
+    expect(await lockNow(world)).toBeUndefined();
+  });
+
+  /** An API that records, in order, each request and, for the lock's queries, which lock operation it is. */
+  function lockOps(api: CloudflareApi) {
+    const log: string[] = [];
+    const wrapped: CloudflareApi = async (method, path, body) => {
+      const sql = JSON.stringify(body ?? "");
+      log.push(path.endsWith("/query") && sql.includes("setup_lock") ? (sql.includes("UPDATE setup_lock") ? "renew" : sql.includes("DELETE FROM setup_lock") ? "release" : sql.includes("INSERT INTO setup_lock") ? "take" : "lock-read") : `${method} ${path}`);
+      return api(method, path, body);
+    };
+    return { api: wrapped, log };
+  }
+
+  it("setup-account renews the lock between creating a shared resource and writing the setup record", async () => {
+    const world = await outdatedWorld();
+    await dropSigning(world);
+    const b = lockOps(world.cloud().api);
+    const done = await setupAccount(b.api);
+    expect(done.status, done.io.err).toBe(0);
+    const take = b.log.indexOf("take");
+    const renew = b.log.indexOf("renew");
+    const record = b.log.findIndex((r) => r.startsWith("PUT ") && r.endsWith("/objects/framework%2Faccount.json"));
+    expect(take).toBeGreaterThanOrEqual(0);
+    expect(renew).toBeGreaterThan(take);
+    expect(record).toBeGreaterThan(renew);
+    expect(b.log.at(-1)).toBe("release");
+  });
+
+  it("the admin app's Account setup page renews the lock after the auth app and after each created resource, before the setup record", async () => {
+    const world = await outdatedWorld();
+    await dropSigning(world);
+    const b = lockOps(world.cloud().api);
+    const page = await adminSetup(b.api);
+    expect(page.status, page.html).toBe(200);
+    const upload = b.log.findIndex((r) => r.startsWith("PUT ") && r.endsWith("/workers/scripts/prototype-auth"));
+    const signing = b.log.findIndex((r, i) => i > upload && r.startsWith("PUT ") && r.endsWith(`/objects/${encodeURIComponent(SIGNING_RECORD_KEY)}`));
+    const record = b.log.findIndex((r) => r.startsWith("PUT ") && r.endsWith("/objects/framework%2Faccount.json"));
+    expect(b.log.indexOf("take")).toBeGreaterThanOrEqual(0);
+    expect(b.log.indexOf("take")).toBeLessThan(upload);
+    expect(upload).toBeGreaterThan(0);
+    expect(signing).toBeGreaterThan(upload);
+    expect(b.log.slice(upload, signing)).toContain("renew");
+    expect(b.log.slice(signing, record)).toContain("renew");
+    expect(b.log.at(-1)).toBe("release");
   });
 });
