@@ -19,6 +19,8 @@ Primary:
 - Audit positives: "handlers can set any status/body/headers and multiple Set-Cookie headers;
   nothing rewrites responses; server-side `fetch` and `AbortSignal.timeout` are allowed; the 1 MB
   body limit is only inside `jsonBody`, so a handler can enforce its own smaller limit." (SRC-21)
+  Earlier, F11 listed outbound HTTP among the subjects the references don't mention: "no mention
+  of cron/scheduled jobs, custom domains, outbound HTTP, or app-written secrets" (SRC-11).
 - "Unclear how app middleware should replace a response after an error." Wanting
   `{"error":"Something went wrong…"}` instead of the framework's 500 envelope, the builder checked
   `c.error` after `next()` and set `c.res = undefined`; Hono's `c.header` then crashed, and the
@@ -44,9 +46,11 @@ Primary:
 Evidence of the consequences:
 - DP §2 lists the non-spec `GET /api/import/last-error` → `{"error": string|null}`, "used by the
   client to show feed error text (see KD-6)" (SRC-77).
-- KD-6: the client reads feed-error text from `GET /api/import/last-error`, not from the 502 body
-  ("the framework's browser helper discards it"); a browser-faked 502 shows the server's last
-  real import error or `Refresh failed: HTTP 502`. Affects §8.2, SE-11 step 4, SE-24. (SRC-84)
+- KD-6: "The client reads feed-error text from `GET /api/import/last-error`, not from the 502
+  body (the framework's browser helper discards it). If you fake a 502 with `page.route(...)`,
+  the toast shows the server's *last real* import error, or `Refresh failed: HTTP 502` /
+  `Could not load the schedule: HTTP 502` when there is none, rather than the text in your fake
+  body." Affects §8.2, SE-11 step 4, SE-24. (SRC-84)
 
 Advisory (spec feedback):
 - The framework's browser helper drops non-framework error bodies (SRC-133).

@@ -1,9 +1,9 @@
 # T-28 What the framework did well
 
 - **Topic ID:** T-28
-- **Source IDs:** SRC-01 (F1), SRC-04 (F4), SRC-10 (F10), SRC-13 (F13), SRC-21 (F21), SRC-24 (F24), SRC-27 (F27), SRC-33 (F33), SRC-35 (F35), SRC-36 (F36), SRC-43 (F43), SRC-47 (F47), SRC-66 (FF retrospective "What the framework did well")
+- **Source IDs:** SRC-01 (F1), SRC-04 (F4), SRC-06 (F6), SRC-09 (F9), SRC-10 (F10), SRC-13 (F13), SRC-21 (F21), SRC-24 (F24), SRC-27 (F27), SRC-33 (F33), SRC-34 (F34), SRC-35 (F35), SRC-36 (F36), SRC-43 (F43), SRC-47 (F47), SRC-66 (FF retrospective "What the framework did well")
 - **Framework area:** cross-cutting (assumed; see Questions)
-- **Related topics:** each positive is also in its subject topic (T-04, T-10, T-14, T-17, T-18, T-20, T-22, T-12)
+- **Related topics:** each positive is also in its subject topic (T-04, T-05, T-10, T-14, T-17, T-18, T-20, T-21, T-22, T-26, T-12)
 
 ## Merged content
 
@@ -15,6 +15,10 @@ Primary:
   Worker that just worked (F36). (SRC-66)
 - F1: no nested git repository inside an existing one — "good" (SRC-01).
 - F4: "`--help` is clear and short." (SRC-04)
+- F6: local setup wrote random local values for the framework's keys and `apiKey` into
+  `.dev.vars` automatically. "Nice." (SRC-06)
+- F9: `cloudflare-setup` names the missing `NODE_USE_ENV_PROXY=1`: "Excellent error message: it
+  told me exactly what to do." (SRC-09)
 - F10: account setup check "Fast and clear"; credential sources reported without values (SRC-10).
 - F13: baseline `verify` works out of the box, ~44 s; "Nice that Postgres runs in-process with no
   Docker." (SRC-13)
@@ -26,6 +30,8 @@ Primary:
 - F27: the portability lint passed ~1,500 lines first time; rules clear from the references
   (SRC-27).
 - F33: the e2e-ui layer "worked very well once running"; no flakiness (SRC-33).
+- F34: "The first-deploy secret stop is well designed, and scriptable." It "names the missing
+  secret precisely" (SRC-34).
 - F35: `smoke` "fast and clear" (SRC-35).
 - F36: live 3 MB import inside the Worker ran fine (SRC-36).
 - F43: `remove` "clean and quick" (SRC-43).

@@ -7,7 +7,7 @@
 
 ## Merged content
 
-Advisory only (spec feedback; no primary source covers this subject):
+Advisory only (spec feedback):
 - S15: "The framework only accepts lowerCamelCase config keys in committed
   `config/<target>/<stage>.json` files (no env vars), so `PLANNER_PUBLIC_ORIGIN` → `publicOrigin`,
   etc. The spec anticipates this ('documents the mapping in HANDOFF.md'). Config also can't change
@@ -19,9 +19,10 @@ Advisory only (spec feedback; no primary source covers this subject):
 
 ## Forced compromise (illustrative example)
 
-- Spec environment variables mapped to lowerCamelCase config keys (`PLANNER_PUBLIC_ORIGIN` →
-  `publicOrigin`) (SRC-108); a test-hook override `PUT /api/__test/notices` because config is fixed
-  per deploy (SRC-113).
+- A test-hook override `PUT /api/__test/notices` because "this framework's config is fixed per
+  deploy" (SRC-113). (The mapping of spec environment variables to lowerCamelCase keys,
+  `PLANNER_PUBLIC_ORIGIN` → `publicOrigin`, is one the spec anticipates: "documents the mapping in
+  HANDOFF.md" (SRC-108).)
 
 ## Questions and assumptions
 

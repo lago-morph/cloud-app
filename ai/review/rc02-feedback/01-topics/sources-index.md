@@ -21,9 +21,9 @@ Numbering: SRC-01..SRC-53 are F1..F53 (SRC-n = Fn); SRC-94..SRC-132 are S1..S39
 | KD-1…KD-8 | KD-1..KD-8 in the DP §3 table (DP lines 43–50) | SRC-79..SRC-86 | match |
 | S1–S39 | S1..S39, each once, in order (SF lines 9–178) | SRC-94..SRC-132 | match |
 | retrospectives | two: FF "retrospective … how much the framework constrained the build" (FF 123–209: intro, items 1–11, "What the framework did well", "Suggested priorities"); SF "retrospective … the spec over-specifies" (SF 83–144: intro, items 1–9, "Overall") | FF: SRC-54..SRC-67 (14 units); SF: SRC-134..SRC-144 (11 units) | present; no separate retrospective files exist |
-| (not in the expected list) | FI preamble; DP §1, §2, §3 heading, §4, §5, §6, §7 and per-scenario notes; SF mapping preamble | SRC-68, SRC-76..78, SRC-87..93, SRC-133 | added as unnumbered units |
+| (not in the expected list) | FI preamble; DP §1, §2, §3 heading, §4, §5, §6, §7 and per-scenario notes; SF mapping preamble; FF audit lead-in (FF 41) | SRC-68, SRC-76..78, SRC-87..93, SRC-133, SRC-145 | added as unnumbered units (SRC-145 added in review fix 1.F1, R1.1-01, as the next free ID) |
 
-**Count mismatches: none.** Total: 144 units.
+**Count mismatches: none.** Total: 145 units.
 
 Observations (recorded, not acted on):
 - DP's header (DP lines 3–5) refers to "S1–S26 and the retrospective" and "F1–F46 and the
@@ -52,6 +52,7 @@ headings (their content is in the units below), `sources/README.md` (copy proven
 | SRC-11 | F11 | 31 | First impression: the framework's app model (routes under `/api`, SPA fallback, account-member login, fixed error envelope, no cron/custom domain/outbound HTTP/app secrets mentioned) differs widely from what the spec needs; unsure yet if gaps or unfamiliarity. |
 | SRC-12 | F12 | 33 | Hard rules 6/7 (never work around; stop the blocked requirement) mean an app with a fixed URL contract can't be finished; asks the skill to say up front what apps it is not for. |
 | SRC-13 | F13 | 37 | Baseline `verify` works out of the box in ~44 s with in-process Postgres (positive); one stray wrangler proxy warning in the output looks like a warning about app code. |
+| SRC-145 | FF audit lead-in (follow-up to F11) | 41 | A subagent read `dist/` of 0.2.0-rc02; F11 turned out to be real, not the builder's unfamiliarity; evidence paths are relative to the framework's `dist`. |
 | SRC-14 | F14 | 43 | App code can only answer under `/api` (`AppDefinition` fields; `app.route("/api", api)`; `RUN_WORKER_FIRST`, SPA not-found handling); a blocker for fixed URL contracts. |
 | SRC-15 | F15 | 45 | No security headers on `/api` or HTML, and no way to add them to static responses (no `_headers`); suggests a strict default CSP and `frame-ancestors 'none'` on the shell. |
 | SRC-16 | F16 | 47 | No scheduled jobs; the Worker exports only `fetch`. |
@@ -192,7 +193,7 @@ headings (their content is in the units below), `sources/README.md` (copy proven
 | SRC-136 | SF retrospective, item 2 | 89–96 | Response mechanics prescribed (302, HTML 403, exact error body, exact Content-Type, status ordering); a platform with a standard error envelope can't comply without bypassing it; suggests categories and copy. |
 | SRC-137 | SF retrospective, item 3 | 98 | Security as exact headers on every response excludes hosts serving static files directly; suggests stating properties. |
 | SRC-138 | SF retrospective, item 4 | 100–102 | Scheduling and secret lifecycle are platform assumptions (daily refresh; app-generated key; "refuse to start" assumes a long-running process). |
-| SRC-139 | SF retrospective, item 5 | 104–106 | Algorithms specified to the line; justified for parser/merger, not for rendering geometry and scroll arithmetic. |
+| SRC-139 | SF retrospective, item 5 | 104–106 | Algorithms specified to the line; "justified" list: merge order, import diff, layout engine with pixel grid geometry, Tracks-sheet anchor algorithm, visit counting; "not": rendering geometry and scroll-anchor arithmetic; paid off for parser and merger. |
 | SRC-140 | SF retrospective, item 6 | 108–115 | Client architecture prescribed as MUSTs, ruling out e.g. server-side rendering that §6.16 allows. |
 | SRC-141 | SF retrospective, item 7 | 117 | Copy and accessibility hooks exact with no tolerance; combined with 1–6, correct adaptations fail. |
 | SRC-142 | SF retrospective, item 8 | 119–126 | Tests encode implementation (scheduler registry, no new files, process restart, StoreError injection, timeout), assuming a runtime shape serverless/framework stacks lack. |

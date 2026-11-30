@@ -1,6 +1,6 @@
 # Coverage matrix (task 1.5)
 
-Built from `01-topics/sources-index.md` (144 SRC units) and the member lists in
+Built from `01-topics/sources-index.md` (145 SRC units) and the member lists in
 `01-topics/topic-list.md` (36 topics), and checked against the `Source IDs` line of every
 `T-xx-<slug>.md` file: each topic file lists exactly its topic-list members, and cites each of them
 in its body.
@@ -11,6 +11,9 @@ unit, and no topic cites an SRC ID that is not one of its members.
 Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` … T-36 =
 `ca-qsy.2.1.48`).
 
+Cycle-1 fixes (1.F1): SRC-145 (FF line 41, the audit lead-in) is new and is in T-01 and T-11;
+SRC-60 was added to T-08, SRC-68 and SRC-133 to T-11, SRC-06, SRC-09 and SRC-34 to T-28.
+
 ## SRC → topics
 
 | SRC | Native ID / location | Topics |
@@ -20,10 +23,10 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | SRC-03 | F3 | T-22 |
 | SRC-04 | F4 | T-22, T-28 |
 | SRC-05 | F5 | T-24 |
-| SRC-06 | F6 | T-05, T-26 |
+| SRC-06 | F6 | T-05, T-26, T-28 |
 | SRC-07 | F7 | T-25 |
 | SRC-08 | F8 | T-22 |
-| SRC-09 | F9 | T-20, T-21, T-24 |
+| SRC-09 | F9 | T-20, T-21, T-24, T-28 |
 | SRC-10 | F10 | T-20, T-28 |
 | SRC-11 | F11 | T-01, T-03, T-04, T-05, T-06, T-07, T-11 |
 | SRC-12 | F12 | T-11 |
@@ -48,7 +51,7 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | SRC-31 | F31 | T-17 |
 | SRC-32 | F32 | T-09 |
 | SRC-33 | F33 | T-17, T-28 |
-| SRC-34 | F34 | T-05, T-20 |
+| SRC-34 | F34 | T-05, T-20, T-28 |
 | SRC-35 | F35 | T-20, T-28 |
 | SRC-36 | F36 | T-10, T-28 |
 | SRC-37 | F37 | T-07, T-20 |
@@ -74,7 +77,7 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | SRC-57 | FF retrospective, item 3 | T-03 |
 | SRC-58 | FF retrospective, item 4 | T-04 |
 | SRC-59 | FF retrospective, item 5 | T-05 |
-| SRC-60 | FF retrospective, item 6 | T-06, T-07 |
+| SRC-60 | FF retrospective, item 6 | T-06, T-07, T-08 |
 | SRC-61 | FF retrospective, item 7 | T-08 |
 | SRC-62 | FF retrospective, item 8 | T-09 |
 | SRC-63 | FF retrospective, item 9 | T-10 |
@@ -82,7 +85,7 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | SRC-65 | FF retrospective, item 11 | T-11 |
 | SRC-66 | FF retrospective, "What the framework did well" | T-28 |
 | SRC-67 | FF retrospective, "Suggested priorities" | T-01, T-02, T-04, T-05, T-06, T-07, T-08, T-09, T-11 |
-| SRC-68 | FI preamble | T-12 |
+| SRC-68 | FI preamble | T-11, T-12 |
 | SRC-69 | FI-1 | T-01 |
 | SRC-70 | FI-2 | T-02 |
 | SRC-71 | FI-3 | T-06 |
@@ -147,7 +150,7 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | SRC-130 | S37 | T-01, T-35 |
 | SRC-131 | S38 | T-07, T-35 |
 | SRC-132 | S39 | T-32 |
-| SRC-133 | SF mapping preamble | T-01, T-02, T-04, T-06, T-12 |
+| SRC-133 | SF mapping preamble | T-01, T-02, T-04, T-06, T-11, T-12 |
 | SRC-134 | SF retrospective, intro | T-12, T-34 |
 | SRC-135 | SF retrospective, item 1 | T-01, T-34 |
 | SRC-136 | SF retrospective, item 2 | T-04, T-34 |
@@ -159,22 +162,23 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | SRC-142 | SF retrospective, item 8 | T-18, T-34 |
 | SRC-143 | SF retrospective, item 9 | T-30 |
 | SRC-144 | SF retrospective, "Overall" | T-12, T-34 |
+| SRC-145 | FF audit lead-in (FF 41) | T-01, T-11 |
 
 ## Topic → SRC
 
 | T | Title | Units | SRC IDs |
 |---|---|---|---|
-| T-01 | App routes only under /api and the SPA fallback | 16 | SRC-11, SRC-14, SRC-29, SRC-55, SRC-67, SRC-69, SRC-77, SRC-79, SRC-81, SRC-82, SRC-103, SRC-111, SRC-122, SRC-130, SRC-133, SRC-135 |
+| T-01 | App routes only under /api and the SPA fallback | 17 | SRC-11, SRC-14, SRC-29, SRC-55, SRC-67, SRC-69, SRC-77, SRC-79, SRC-81, SRC-82, SRC-103, SRC-111, SRC-122, SRC-130, SRC-133, SRC-135, SRC-145 |
 | T-02 | Security headers on the HTML shell and static assets | 9 | SRC-15, SRC-29, SRC-56, SRC-67, SRC-70, SRC-80, SRC-104, SRC-133, SRC-137 |
 | T-03 | The built-in authentication model | 5 | SRC-11, SRC-17, SRC-39, SRC-57, SRC-103 |
 | T-04 | App error bodies and the browser api() helper | 12 | SRC-11, SRC-19, SRC-21, SRC-23, SRC-58, SRC-67, SRC-74, SRC-77, SRC-84, SRC-106, SRC-133, SRC-136 |
 | T-05 | App-owned secrets: generate if absent, exists check, local values | 12 | SRC-06, SRC-11, SRC-18, SRC-34, SRC-42, SRC-52, SRC-53, SRC-59, SRC-67, SRC-73, SRC-107, SRC-138 |
 | T-06 | Scheduled jobs | 10 | SRC-11, SRC-16, SRC-60, SRC-67, SRC-71, SRC-83, SRC-87, SRC-105, SRC-133, SRC-138 |
 | T-07 | Custom domains | 13 | SRC-11, SRC-17, SRC-37, SRC-38, SRC-41, SRC-44, SRC-50, SRC-60, SRC-67, SRC-72, SRC-76, SRC-89, SRC-131 |
-| T-08 | The app's knowledge of its public origin | 8 | SRC-17, SRC-28, SRC-40, SRC-61, SRC-67, SRC-75, SRC-76, SRC-85 |
+| T-08 | The app's knowledge of its public origin | 9 | SRC-17, SRC-28, SRC-40, SRC-60, SRC-61, SRC-67, SRC-75, SRC-76, SRC-85 |
 | T-09 | Value imports from src/shared in browser code | 3 | SRC-32, SRC-62, SRC-67 |
 | T-10 | Database and portability rules | 3 | SRC-27, SRC-36, SRC-63 |
-| T-11 | Hard rules 6/7 and saying up front what the framework is not for | 5 | SRC-11, SRC-12, SRC-55, SRC-65, SRC-67 |
+| T-11 | Hard rules 6/7 and saying up front what the framework is not for | 8 | SRC-11, SRC-12, SRC-55, SRC-65, SRC-67, SRC-68, SRC-133, SRC-145 |
 | T-12 | Overall extent of the constraint on the build | 8 | SRC-47, SRC-49, SRC-51, SRC-54, SRC-68, SRC-133, SRC-134, SRC-144 |
 | T-13 | Plain vitest runs: default timeout and buried failures | 1 | SRC-22 |
 | T-14 | verify duration and dual-dialect runs | 4 | SRC-13, SRC-25, SRC-64, SRC-110 |
@@ -191,7 +195,7 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 | T-25 | Skill names @latest instead of the release's dist-tag | 1 | SRC-07 |
 | T-26 | Fresh-checkout readiness and development setup | 3 | SRC-06, SRC-52, SRC-53 |
 | T-27 | Configuration model: key names and fixed-per-deploy values | 3 | SRC-97, SRC-108, SRC-113 |
-| T-28 | What the framework did well | 13 | SRC-01, SRC-04, SRC-10, SRC-13, SRC-21, SRC-24, SRC-27, SRC-33, SRC-35, SRC-36, SRC-43, SRC-47, SRC-66 |
+| T-28 | What the framework did well | 16 | SRC-01, SRC-04, SRC-06, SRC-09, SRC-10, SRC-13, SRC-21, SRC-24, SRC-27, SRC-33, SRC-34, SRC-35, SRC-36, SRC-43, SRC-47, SRC-66 |
 | T-29 | Spec editorial errors | 3 | SRC-94, SRC-95, SRC-96 |
 | T-30 | Spec internal inconsistencies and questionable values | 9 | SRC-97, SRC-98, SRC-99, SRC-100, SRC-101, SRC-113, SRC-118, SRC-123, SRC-143 |
 | T-31 | Spec screenshots and visual references | 6 | SRC-102, SRC-114, SRC-115, SRC-124, SRC-125, SRC-127 |

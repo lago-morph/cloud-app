@@ -28,7 +28,7 @@ Primary:
   `secrets set … --target local --stage local`. The starter did it once at creation time, "which
   hides the need until the second machine". Unverified whether `cloudflare-setup` fills missing
   local app secrets. Suggestion (a) includes "every declared secret generated into `.dev.vars`
-  when missing (it already knows how)". (SRC-52)
+  when missing (it already knows how)" (superseded by F53, see T-26). (SRC-52)
 - F53's readiness check includes "are the framework's and the app's declared local secrets
   present in `.dev.vars`", and the explicit setup procedure "generate[s] missing local secrets
   into `.dev.vars`" (SRC-53).
