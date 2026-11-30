@@ -11,15 +11,20 @@ Evidence (deployment profile):
 - §3 heading: known deviations are not new bugs; replace the step with its deployed equivalent and
   report `MODIFIED-PASS` / `MODIFIED-FAIL` citing the KD id; `KNOWN-DEVIATION` only when no
   replacement check is possible (SRC-78).
-- §6: per-SE public feasibility: feasible (browser clock at T0), adapted (SE-01), partly (SE-11,
-  SE-13, SE-14, SE-18, SE-21), BLOCKED (SE-12, SE-19, SE-23, SE-24) (SRC-91).
+- §6: per-SE public feasibility: feasible (browser clock at T0), feasible with a substitute
+  (SE-06, SE-08 step 6 via `page.route`; SE-13 by a real ≥ 301 s wait instead of advancing the
+  server clock), adapted (SE-01), partly (SE-11, SE-14, SE-18, SE-21), BLOCKED (SE-12, SE-19,
+  SE-23, SE-24) (SRC-91).
 - §7 rules 1–8: map paths; expect changed statuses (KD-3, KD-4, KD-1); check §11.2 headers on
   `/api/*`, record KD-2 on non-/api paths; mark server-controlled preconditions BLOCKED; assert the
   format of server-time values against the API field; recount on count mismatch; expect KD-6 for
   browser-faked 502s; never reach admin, Cloudflare or test hooks (SRC-92).
 - §7 per-scenario notes for public-e2e.md: per-PE adaptations (mapped paths, KD-1/2/3/4/6
   expectations, real waits ≥ 301 s, and for PE-15 that replaying the old cookie value still works
-  because "the spec has no server-side session revocation") (SRC-93).
+  because "the spec has no server-side session revocation"; for PE-05, 32 track options and 13
+  event options "including the 'All …' option"; for PE-22, reference screenshots show an email in
+  the header and a different font, "neither is a defect", and the Tracks FAB floats over mid-list
+  cards by design) (SRC-93).
 
 Advisory (spec feedback):
 - S27: the spec's acceptance model "assumes the evaluator configures the deployment"; a black-box

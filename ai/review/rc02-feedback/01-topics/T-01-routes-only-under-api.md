@@ -79,8 +79,8 @@ Advisory (spec feedback):
   HTML shell with 200 (SRC-77, SRC-79).
 - KD-3: logout became `POST /api/logout` → 204 instead of `GET|POST /auth/logout` → 302 (SRC-81).
 - KD-4: the admin page always returns 200; the 403 moved to `GET /api/admin/stats` (SRC-82).
-- F47 / F51 count KD-1, KD-3 and KD-4 among the framework-driven deviations behind the
-  MODIFIED-PASS results (see T-12).
+- F47 counts KD-1, KD-3 and KD-4 among the five framework-driven known deviations of the first
+  run; F51 among the causes of the 9 MODIFIED-PASS results of the second run (see T-12).
 
 ## Questions and assumptions
 

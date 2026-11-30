@@ -44,7 +44,7 @@ headings (their content is in the units below), `sources/README.md` (copy proven
 | SRC-03 | F3 | 13 | `--name` allows only 1–20 lowercase letters and digits, no dashes; builder expected kebab-case; unsure of the reason. |
 | SRC-04 | F4 | 15 | Starter `--help` is clear and short; `--no-install` allowed probing (positive). |
 | SRC-05 | F5 | 17 | Deprecation warnings for `@esbuild-kit/*` during install, probably via drizzle-kit; cosmetic. |
-| SRC-06 | F6 | 19 | Local setup wrote random values for the framework's keys and `apiKey` into `.dev.vars` (positive); builder still had to verify it is gitignored. |
+| SRC-06 | F6 | 19 | Local setup wrote random values for the framework's keys and `apiKey` into `.dev.vars` (positive); builder notes the need to verify it is gitignored before committing. |
 | SRC-07 | F7 | 23 | Skill and local-development.md say `@latest` while this release is on `@next`; following them would silently install 0.1.x; suggests the skill name the same dist-tag. |
 | SRC-08 | F8 | 25 | `package.json` name is the directory (`app`), not `--name`; local-development.md reads as if both get `--name`; minor, unsure if intended. |
 | SRC-09 | F9 | 27 | `cloudflare-setup` needs `NODE_USE_ENV_PROXY=1` behind a proxy and says so clearly (positive); the rerun prints an experimental-agent warning twice; asks whether the CLI could set this itself. |

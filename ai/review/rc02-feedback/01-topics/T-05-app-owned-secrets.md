@@ -54,6 +54,10 @@ Advisory (spec feedback):
 
 - `scripts/deploy-stage.sh` parses the deploy's "required secrets are not set:
   plannerTokenSecret" message, generates the key, sets it and redeploys (SRC-34, SRC-73).
+- The "refuse to start when shorter than 32 bytes" rule became "every request that needs a token
+  fails with a logged error naming PLANNER_TOKEN_SECRET": "a Worker has no start-up hook to
+  refuse at" (S14, SRC-107); "I could only meet this in a deploy script plus a per-request
+  check" (SRC-138).
 
 ## Questions and assumptions
 

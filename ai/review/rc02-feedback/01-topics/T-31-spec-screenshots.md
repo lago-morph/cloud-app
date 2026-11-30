@@ -3,7 +3,7 @@
 - **Topic ID:** T-31
 - **Source IDs:** SRC-102 (S9), SRC-114 (S21), SRC-115 (S22), SRC-124 (S31), SRC-125 (S32), SRC-127 (S34)
 - **Framework area:** none: spec content (assumed, see Questions)
-- **Related topics:** T-30 (SF retrospective item 9 cites S22)
+- **Related topics:** T-30 (SF retrospective item 9 cites S22), T-35 (DP §7 per-scenario note on PE-22: reference screenshots, Tracks FAB)
 
 ## Merged content
 

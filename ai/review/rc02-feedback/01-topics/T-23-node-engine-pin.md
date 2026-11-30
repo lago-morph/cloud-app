@@ -18,7 +18,8 @@ Primary:
 
 ## Forced compromise (illustrative example)
 
-None recorded beyond the `EBADENGINE` warning on every install (SRC-02, SRC-52).
+None recorded beyond the `EBADENGINE` warning on any newer 22.x patch, expected on every `npm ci`
+here (SRC-02, SRC-52).
 
 ## Questions and assumptions
 
