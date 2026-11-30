@@ -34,14 +34,20 @@ no shared-environment change without a separate yes (SRC-53).
    control by default.
 5. Tools the developer is told to run directly are either declared by the app or documented as
    coming through the framework.
+6. An app can add its own readiness checks and setup steps (for example, that an app-specific
+   local service can start) to the framework's check and setup, under the same rules as
+   requirements 1 and 3: its checks change nothing, and its steps run only on explicit request.
 
 ## Justification
 
 Every app worked on from more than one machine, session or agent hits this (SRC-52). Requirements
-1–3 state the owner's chosen design (SRC-53) at requirement level: assessment without side effects,
+1–3 and 6 state the owner's chosen design (SRC-53) at requirement level: assessment without side effects,
 setup on explicit request only, and scope discipline, because in a shared environment setup can
 disturb other projects' state (SRC-53). Requirement 4 answers the builder's open check (SRC-06).
-Requirement 5 answers F52 (d). The pieces that have their own pairs are cross-referenced, not
+Requirement 5 answers F52 (d). Requirement 6 covers the app-specific part of the owner's design:
+F53's readiness check includes "for this app's local mode, whether the feed server can start", and
+F52's step 5 is an app-specific local service (SRC-52, SRC-53); the framework can't know such
+steps, so the app must be able to add them. The pieces that have their own pairs are cross-referenced, not
 repeated: local app secrets (P-05), the browser (P-13), the proxy (P-18), the Node version (P-20).
 
 No conflict with a framework guarantee.

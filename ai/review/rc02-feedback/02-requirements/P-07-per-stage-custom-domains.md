@@ -30,9 +30,11 @@ pages on the custom domain, which the page's CSP then blocked with an error on e
 Publishing an app on its own domain is ordinary for any app with real users. Doing it outside the
 framework needed internal knowledge (the Worker name), left its stability across deploys unknown,
 and let platform features alter the delivered page, breaking a requirement the app itself met
-(SRC-50, SRC-89). Requirement 3 is chosen because what users receive is a property of the whole
-delivery chain (S38, supporting only) and the framework is the only party that sees both the app
-and the deploy. Requirement 1 ties in P-08 so the forgery check works on the custom domain
+(SRC-50, SRC-89). Requirement 3 is chosen because the source proposes it directly: "A
+framework-managed custom domain could check or disable such zone features (Web Analytics
+auto-install, Rocket Loader, email obfuscation and similar HTML rewriting) as part of deploy"
+(SRC-50); the framework is the only party that sees both the app and the deploy. S38 (what users
+receive is a property of the whole delivery chain) supports this only. Requirement 1 ties in P-08 so the forgery check works on the custom domain
 (SRC-17).
 
 No conflict with a framework guarantee.

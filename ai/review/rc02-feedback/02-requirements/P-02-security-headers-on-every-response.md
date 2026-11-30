@@ -12,7 +12,7 @@ never reach app code and there is no header-file support (SRC-15, SRC-29, SRC-56
 page can be framed by anyone (SRC-15). The only mitigations available (a meta CSP, a meta
 referrer, a script that refuses to render in a frame) are weaker: `frame-ancestors` doesn't work
 in a meta tag and a script check runs only after load (SRC-56, SRC-80). Responses under `/api`
-can carry headers set by app middleware (SRC-80).
+do carry the required headers (SRC-80), set by app middleware (SRC-104, advisory).
 
 ## Requirement-level improvements
 

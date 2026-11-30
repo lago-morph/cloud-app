@@ -16,8 +16,13 @@ Mechanical check of `02-requirements/` against `01-topics/topic-list.md` and
 Gaps found: none, so nothing was fixed.
 
 Totals: 22 accepted (P-01..P-22), 4 merged (T-12, T-13, T-24, T-27), 10 rejected (T-10, T-28,
-T-29..T-36). Seven pairs state a conflict with a framework guarantee for G3: P-03, P-04, P-09,
-P-10, P-12, P-13, P-20.
+T-29..T-36). Eight pairs state a conflict with a framework guarantee for G3: P-03, P-04, P-09,
+P-10, P-12, P-13, P-14, P-20. Possible G3 (step 3 to establish): P-01.
+
+Update in review fix 2.F1 (cycle 1): P-14 gained a stated G3 conflict (R2.1-01) and P-01 is listed
+as a possible G3 item (R2.1-11). No pair's Trace line changed in 2.F1 (the new citations, SRC-104
+in P-02, SRC-71/SRC-87 in P-06, SRC-50 in P-07, SRC-24 in P-15, SRC-52/SRC-53 in P-22, were
+already in those Traces), so the checks above still hold and were not re-run.
 
 ## Questions and assumptions
 

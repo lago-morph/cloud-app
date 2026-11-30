@@ -26,8 +26,11 @@ can't run it either (SRC-60, SRC-83, SRC-87). The references don't mention sched
 Schedules are named in the goal statement. Periodic refreshes, clean-ups, reminders and digests
 are common to many apps; without a scheduler such work either doesn't run (KD-5) or needs a
 workaround the hard rules forbid (FI-3, "workaround not taken"). Requirement 2 keeps scheduled code
-inside the framework's guarantees; requirement 3 because a schedule that can't be exercised in
-tests leaves the same gap (S12 calls the scheduler test "trivially true"; supporting only).
+inside the framework's guarantees; requirement 3 is chosen because scheduled work must be reachable
+without the schedule: the builder could only offer the refresh function and a manual admin
+trigger (SRC-71), and a public tester could not run the scheduled refresh at all (SRC-87); work
+that only the schedule can start can't be checked with the framework's own test tools either. S12
+(the scheduler test is "trivially true") supports this only.
 
 No conflict with a framework guarantee.
 

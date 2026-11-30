@@ -42,7 +42,7 @@ step 2 (see the pair's Justification).
 | T-14 | verify duration and dual-dialect runs | accepted → P-11 | F25, FF retro 10: `verify` is a sound gate but too slow for an edit-test loop, and the builder iterated outside it. The dual-dialect run is kept (F25 says it found a bug). Useful to every app with a non-trivial suite. |
 | T-15 | Weight of the test-failure procedure | accepted → P-12 (G3) | F26, FF retro 10: the full multi-subagent procedure for a self-evident failure led the builder to deviate from the skill. Useful to every build. A lighter lane weakens the independent-review guarantee of the failure procedure: G3. |
 | T-16 | Pinned Playwright vs preinstalled browsers | accepted → P-13 (G3) | F30, F48, F52: the pinned Playwright cannot use common preinstalled browsers, and the skill's only remedy is to install; the builder edited a gate file. Useful to every app developed in a preinstalled environment. Running against a browser the pin doesn't name touches the version-pin and gate-file guarantees: G3. |
-| T-17 | e2e-ui template defaults and the share of UI tests | accepted → P-14 | F31, FF retro 10: the template assumes desktop Chromium and a mostly-API test mix. Useful to every phone-first or UI-heavy app. |
+| T-17 | e2e-ui template defaults and the share of UI tests | accepted → P-14 (G3) | F31, FF retro 10: the template assumes desktop Chromium and a mostly-API test mix. Useful to every phone-first or UI-heavy app. Relaxing the skill's API-first test model and letting the app choose the e2e-ui device profile in a gate file (`playwright.config.ts`) touch framework rules: G3. |
 | T-18 | Test scaffolding: server clock, upstream fakes, store resets, persistence | accepted → P-15 | F20, FF retro 10, KD-8: time control, upstream fakes, state resets and restart checks had to be built as app hooks. Useful to every app with time-dependent behaviour or upstream dependencies. |
 | T-19 | Black-box testing of a deployed production stage | accepted → P-16 | F45, F46, DP §1/§4: nothing supports checking a deployed production stage from outside, and its observable contract had to be written by hand. Useful to every deployed app. |
 | T-20 | Cloudflare setup, deploy, smoke and remove: behaviour and output | accepted → P-17 | F34, F35, F37: deploy doesn't report the Worker name, the missing-secret stop is scriptable only by parsing prose, and the evidence-file location is easy to miss. Useful to every app that scripts or audits deploys. |
@@ -69,7 +69,9 @@ step 2 (see the pair's Justification).
 - Merged: 4 topics (T-12 → P-10, T-13 → P-11, T-24 → P-17, T-27 → P-15).
 - Rejected: 10 topics (T-10; T-28 no problem; T-29..T-36 spec problems, 8 topics).
 - Total: 36. Pairs that state a guarantee conflict for G3: P-03, P-04, P-09, P-10, P-12, P-13,
-  P-20.
+  P-14, P-20 (P-14 added in review fix 2.F1, R2.1-01).
+- Possible G3 (step 3 to establish): P-01, if confining app code to `/api` turns out to be a
+  framework guarantee (see P-01's Justification; R2.1-11).
 
 ## Pair index
 
@@ -89,7 +91,7 @@ step 2 (see the pair's Justification).
 | P-12 | A failure procedure proportionate to the failure | T-15 |
 | P-13 | e2e-ui runs with preinstalled browsers | T-16 |
 | P-14 | e2e-ui defaults for the app's device class and test mix | T-17 |
-| P-15 | Test control of time, upstreams, state and restarts | T-18, T-27 |
+| P-15 | Test control of time, upstreams and state | T-18, T-27 |
 | P-16 | Checking a deployed production stage from outside | T-19 |
 | P-17 | Command output: complete, scriptable and free of noise | T-20, T-24 |
 | P-18 | Cloud commands behind a proxy | T-21 |
