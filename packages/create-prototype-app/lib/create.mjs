@@ -149,23 +149,57 @@ export function copyMissing(from, to, skip, { rename = {}, quiet = new Set() } =
 /** The package.json sections `--force` merges from the template into the user's (DEC-0818). */
 export const PACKAGE_SECTIONS = ["dependencies", "devDependencies", "scripts"];
 
+/** The package.json sections that list a dependency by name (DEC-0820). */
+export const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+
+/** Every dependency name `pkg` lists in a DEPENDENCY_SECTIONS section that is an object. */
+function listedNames(pkg) {
+  return new Set(DEPENDENCY_SECTIONS.flatMap((key) => (isObject(pkg[key]) ? Object.keys(pkg[key]) : [])));
+}
+
+/**
+ * The template dependencies (in `theirs`' `dependencies` and `devDependencies`) whose name `mine`
+ * already lists in any of DEPENDENCY_SECTIONS, sorted (DEC-0820). `--force` adds none of them, so
+ * `mine`'s entry and version stay the only ones.
+ */
+export function keptDependencies(mine, theirs) {
+  const have = listedNames(mine);
+  const wanted = ["dependencies", "devDependencies"].flatMap((key) => (isObject(theirs[key]) ? Object.keys(theirs[key]) : []));
+  return [...new Set(wanted.filter((name) => have.has(name)))].sort();
+}
+
 /**
  * `mine` (a package.json) with the template's `theirs` merged in (DEC-0818): in each of
  * PACKAGE_SECTIONS, an entry only `theirs` has is added after `mine`'s; `mine`'s entries keep
  * their values and order; a section only `theirs` has is added whole; every other key of `mine`
- * is kept, and no other key of `theirs` is taken. Throws naming the section when `mine` holds
- * something other than an object there.
+ * is kept, and no other key of `theirs` is taken. A template dependency whose name `mine` lists in
+ * any of DEPENDENCY_SECTIONS is not added, so no package is listed twice (DEC-0820). Throws naming
+ * the section when `mine` holds something other than an object there.
  */
 export function mergePackage(mine, theirs) {
   const out = { ...mine };
+  const listed = listedNames(mine);
   for (const key of PACKAGE_SECTIONS) {
     if (!isObject(theirs[key])) continue;
-    if (!(key in mine)) out[key] = { ...theirs[key] };
-    else if (!isObject(mine[key])) throw new Error(`${key} is not an object`);
-    else out[key] = { ...mine[key], ...Object.fromEntries(Object.entries(theirs[key]).filter(([k]) => !(k in mine[key]))) };
+    if (key in mine && !isObject(mine[key])) throw new Error(`${key} is not an object`);
+    const own = isObject(mine[key]) ? mine[key] : {};
+    const skip = (name) => Object.hasOwn(own, name) || (key !== "scripts" && listed.has(name));
+    const extra = Object.fromEntries(Object.entries(theirs[key]).filter(([name]) => !skip(name)));
+    if (!(key in mine) && Object.keys(extra).length === 0) continue;
+    out[key] = { ...own, ...extra };
   }
   return out;
 }
+
+/**
+ * The warning `--force` prints when the merged package.json lacks the template's `"type": "module"`
+ * (DEC-0820). The field is never added: it would change how the user's existing .js files load.
+ */
+export const TYPE_MODULE_WARNING = [
+  `Warning: this app is ES modules, but your package.json has no "type": "module", so the build may fail. Add this line to your package.json:`,
+  `  "type": "module"`,
+  `Adding it changes how your project's existing .js files load: Node then loads them as ES modules, not CommonJS (rename a CommonJS file to .cjs to keep it working).`,
+].join("\n");
 
 /**
  * The existing package.json in `dir` merged with `template` (DEC-0818), or undefined when `dir`
@@ -202,7 +236,12 @@ function mergedPackageFor(dir, template) {
  * (all three read and checked before anything is written). A new package.json gets `name` (when
  * given) and the framework at `frameworkSpec`; a merged one gets the framework only if it lacks it.
  *
- * @returns {{ pkg: object, skipped: string[], merged: string[], added: (rel: string) => boolean }}
+ * `keptDependencies` names the template dependencies not added because the user's package.json
+ * already lists them (DEC-0820); empty for a new package.json. `typeModuleMissing` is true when a
+ * merged package.json lacks the template's `"type": "module"`, which is not added (DEC-0820).
+ *
+ * @returns {{ pkg: object, skipped: string[], merged: string[], keptDependencies: string[],
+ *            typeModuleMissing: boolean, added: (rel: string) => boolean }}
  */
 export function writeTemplate({ dir, templateDir, frameworkSpec, name }) {
   const template = JSON.parse(readFileSync(join(templateDir, "package.json"), "utf8"));
@@ -212,6 +251,8 @@ export function writeTemplate({ dir, templateDir, frameworkSpec, name }) {
   template.dependencies[FRAMEWORK_PACKAGE] = frameworkSpec;
   const pkgFile = join(dir, "package.json");
   const mergedPkg = mergedPackageFor(dir, template);
+  const keptDeps = mergedPkg === undefined ? [] : keptDependencies(JSON.parse(readFileSync(pkgFile, "utf8")), template);
+  const typeModuleMissing = mergedPkg !== undefined && template.type === "module" && mergedPkg.type !== "module";
   const settings = mergedSettingsFor(dir, templateDir);
   const ignoreFile = join(dir, ".gitignore");
   const ignore = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : undefined;
@@ -242,7 +283,7 @@ export function writeTemplate({ dir, templateDir, frameworkSpec, name }) {
   writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
 
   const added = (rel) => before.get(rel) === false && existsSync(join(dir, rel)) && lstatSync(join(dir, rel)).isFile();
-  return { pkg, skipped, merged, added };
+  return { pkg, skipped, merged, keptDependencies: keptDeps, typeModuleMissing, added };
 }
 
 /** The skill's version marker: one line, the version the skill was released at (DEC-0592). */
@@ -300,7 +341,8 @@ function replaceOnce(file, from, to) {
  * @param {{ target: string, templateDir: string, skillDir?: string | null, frameworkSpec: string,
  *           appName?: string, force?: boolean }} options
  * @returns {{ target: string, appName: string, packageName: string | undefined, skill: boolean,
- *            skillKept: boolean, skipped: string[], merged: string[] }}
+ *            skillKept: boolean, skipped: string[], merged: string[], keptDependencies: string[],
+ *            typeModuleMissing: boolean }}
  */
 export function create({ target, templateDir, skillDir = null, frameworkSpec, appName, force = false }) {
   const dir = resolve(target);
@@ -321,7 +363,7 @@ export function create({ target, templateDir, skillDir = null, frameworkSpec, ap
 
   // With force, every file the folder has is kept and only missing template files are added;
   // package.json, the settings and the ignore list are merged, all checked first (DEC-0810, DEC-0818).
-  const { pkg, skipped, merged, added } = writeTemplate({ dir, templateDir, frameworkSpec, name: packageNameFrom(dir) });
+  const { pkg, skipped, merged, keptDependencies: kept, typeModuleMissing, added } = writeTemplate({ dir, templateDir, frameworkSpec, name: packageNameFrom(dir) });
 
   if (added("src/app.ts")) replaceOnce(join(dir, "src", "app.ts"), 'name: "template",', `name: "${name}",`);
   if (added("index.html")) replaceOnce(join(dir, "index.html"), "<title>template</title>", `<title>${name}</title>`);
@@ -335,7 +377,7 @@ export function create({ target, templateDir, skillDir = null, frameworkSpec, ap
   if (skill) copySkill(skillDir, skillAt);
   if (skillKept) skipped.push(`${SKILL_TARGET.split(sep).join("/")}/`);
 
-  return { target: dir, appName: name, packageName: pkg.name, skill, skillKept, skipped: skipped.sort(), merged };
+  return { target: dir, appName: name, packageName: pkg.name, skill, skillKept, skipped: skipped.sort(), merged, keptDependencies: kept, typeModuleMissing };
 }
 
 /** Runs git in `dir`; `{ error }` when git is missing or cannot start. */

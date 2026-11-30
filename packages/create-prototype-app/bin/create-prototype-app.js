@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { create, firstCommit, initRepo, localSetupLines, nextStep } from "../lib/create.mjs";
+import { create, firstCommit, initRepo, localSetupLines, nextStep, TYPE_MODULE_WARNING } from "../lib/create.mjs";
 
 const USAGE = `usage: create-prototype-app <dir> [--name <app>] [--framework <spec>] [--no-install] [--no-skill] [--force]
 
@@ -81,10 +81,15 @@ console.log(`Created ${result.appName} in ${result.target}.`);
 if (result.skill) console.log("Added the Claude Code skill in .claude/skills/prototype-framework/.");
 // --force keeps every existing file (DEC-0818): say which were merged and which were left alone.
 if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
+if (result.keptDependencies.length > 0) {
+  console.log(`Kept ${result.keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
+  for (const name of result.keptDependencies) console.log(`  ${name}`);
+}
 if (result.skipped.length > 0) {
   console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
   for (const rel of result.skipped) console.log(`  ${rel}`);
 }
+if (result.typeModuleMissing) console.warn(TYPE_MODULE_WARNING);
 if (result.skillKept) console.log("Kept your skill copy in .claude/skills/prototype-framework/; `npm run upgrade` refreshes it.");
 
 if (opts.install) {

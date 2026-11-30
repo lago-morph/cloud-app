@@ -12,7 +12,7 @@ const { mkdtempSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");
 const { dirname, join, resolve } = await import("node:path");
 const { fileURLToPath } = await import("node:url");
-const { scaffold } = await import("./scaffold.mjs");
+const { scaffold, TYPE_MODULE_WARNING } = await import("./scaffold.mjs");
 
 const args = process.argv.slice(2);
 const force = args.includes("--force");
@@ -48,8 +48,13 @@ try {
   process.exit(1);
 }
 if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
+if (result.keptDependencies.length > 0) {
+  console.log(`Kept ${result.keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
+  for (const name of result.keptDependencies) console.log(`  ${name}`);
+}
 if (result.skipped.length > 0) {
   console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
   for (const rel of result.skipped) console.log(`  ${rel}`);
 }
+if (result.typeModuleMissing) console.warn(TYPE_MODULE_WARNING);
 console.log(`Scaffolded ${resolve(positional[0])}. Next: cd there, then npm run dev / npm run verify.`);
