@@ -57,3 +57,18 @@ mapping; T-04 quotes KD-6 in full. None left unfixed.
 
 | ID | Fixed in (file @ sha) | How | Or: why not fixed |
 |---|---|---|---|
+| R1.2-01 | `01-topics/T-01-routes-only-under-api.md` @ b08b4da2 | Verified (FF:219, FF:229). Last forced-compromise bullet now attributes KD-1/3/4 to F47's five known deviations (first run) and to the causes of F51's 9 MODIFIED-PASS results (second run). | |
+| R1.2-02 | `01-topics/T-12-overall-extent-of-constraint.md` @ b08b4da2 | Verified (FF:219, 223, 229). T-06 moved out of "(the deviations counted)" and listed as "KD-5, not among the counted deviations". | |
+| R1.2-03 | `01-topics/T-04-app-error-bodies-and-api-helper.md` @ b08b4da2 | Verified (SF:45). Added "so the UI still shows the exact copy" before the "Uncertain…" quote. | |
+| R1.2-04 | `01-topics/T-05-app-owned-secrets.md` @ b08b4da2 | Verified (SF:47, SF:102). Second forced-compromise bullet: the per-request check replacing "refuse to start" (SRC-107, SRC-138). | |
+| R1.2-05 | `01-topics/T-28-what-worked-well.md`, `topic-list.md`, `coverage-matrix.md` @ b08b4da2 | Verified (FF:69, 107, 113). SRC-25, SRC-39 and SRC-41 added to T-28 (Source IDs, merged content with quotes, related topics + T-07), to T-28's topic-list members and to both directions of the matrix (T-28 count 16 → 19). No ID renumbered. | |
+| R1.2-06 | `01-topics/T-35-acceptance-model-adapted-builds.md` @ b08b4da2 | Verified (DP:80–81, 84). §6 bullet now has "feasible with a substitute (SE-06, SE-08 step 6 via `page.route`; SE-13 by a real ≥ 301 s wait …)"; "partly" kept for SE-11, SE-14, SE-18, SE-21. | |
+| R1.2-07 | `01-topics/T-35-acceptance-model-adapted-builds.md`, `T-30-spec-inconsistencies-values.md`, `T-31-spec-screenshots.md` @ b08b4da2 | Verified (DP:118, 122). PE-05 and PE-22 notes added to T-35's SRC-93 bullet; T-30 and T-31 related topics point to T-35 (worded without the SRC ID, so each topic still cites only its own members). | |
+| R1.2-08 | `01-topics/T-26-fresh-checkout-readiness-setup.md` @ b08b4da2 | Verified (FF:246). Full sentence quoted in place of the ellipsis. | |
+| R1.2-09 | `01-topics/sources-index.md` @ b08b4da2 | Verified (FF:19). Summary now "builder notes the need to verify it is gitignored before committing." | |
+| R1.2-10 | `01-topics/T-23-node-engine-pin.md` @ b08b4da2 | Verified (FF:11, FF:240). Forced compromise reworded as suggested. | |
+
+**Fix totals: 10 fixed, 0 rejected, 0 left.** Consistency re-check after the fixes (script):
+145 SRC units; for all 36 topics the topic-list members, each file's `Source IDs` line, the SRC
+IDs cited in its body and both directions of the matrix (with counts) agree; every SRC unit is in
+at least one topic. Review cycle 3 (1.R3 / 1.F3) was closed as not needed (cycle 2 had no MAJOR).
