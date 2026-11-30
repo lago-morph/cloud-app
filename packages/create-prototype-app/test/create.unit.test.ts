@@ -374,6 +374,25 @@ describe("--force never lists a dependency twice", () => {
     expect(out.peerDependencies).toBe("react");
   });
 
+  // Independent test review (DEC-0820): the decision's "not at all when every entry was skipped",
+  // its Object.hasOwn match, and its sorted report, each red against a mutated mergePackage.
+  it("adds no section the user lacks when every one of its template entries was skipped", () => {
+    const mine = { peerDependencies: { [FRAMEWORK_PACKAGE]: "*", hono: "4" }, dependencies: { vitest: "4", typescript: "5" } };
+    const out = mergePackage({ peerDependencies: mine.peerDependencies }, { dependencies: theirs.dependencies }) as Record<string, unknown>;
+    expect("dependencies" in out).toBe(false);
+    expect("devDependencies" in mergePackage({ dependencies: mine.dependencies }, theirs)).toBe(false);
+  });
+
+  it("adds a template dependency named like an Object.prototype key, which the user does not list", () => {
+    const out = mergePackage({ dependencies: {} }, { dependencies: { constructor: "1.0.0", toString: "2.0.0" } }) as Record<string, Record<string, string>>;
+    expect(out.dependencies).toEqual({ constructor: "1.0.0", toString: "2.0.0" });
+  });
+
+  it("reports the kept names sorted, not in the template's order", () => {
+    const mine = { peerDependencies: { zod: "3", alpha: "1" } };
+    expect(keptDependencies(mine, { dependencies: { zod: "3.0.0" }, devDependencies: { alpha: "1.0.0" } })).toEqual(["alpha", "zod"]);
+  });
+
   it("does not take a script whose name matches a dependency the user lists as a dependency", () => {
     const mine = { devDependencies: { dev: "1.0.0" } };
     expect(keptDependencies(mine, theirs)).toEqual([]);
