@@ -108,8 +108,8 @@ Each is also commented on the G2 gate bead `ca-wu5`.
 - **Q2-b (T-28 has no pair).** *Assumed:* positives get no pair; the relevant pairs say what to
   keep. Alternative: a "do not regress" pair listing them.
 - **Q2-c (spec-only requirements are not adopted).** Some requests rest on spec feedback alone:
-  "refuse to start" on a bad secret (S14, SF retro 4) and config that can change without a
-  redeploy (S4, S15, S20). *Assumed:* they appear only as supporting evidence (P-05, P-15), never
+  "refuse to start" on a bad secret (S14, SF retro 4), config that can change without a redeploy
+  (S4, S15, S20), and checking that state survives a restart (S24, SF retro 8). *Assumed:* they appear only as supporting evidence (P-05, P-15), never
   as requirements. Alternative: the owner names any of them as a framework need.
 - **Q2-d (merged vs accepted).** *Assumed:* the lead topic of a pair is "accepted", the others
   "merged into". Only the wording of the disposition differs.
