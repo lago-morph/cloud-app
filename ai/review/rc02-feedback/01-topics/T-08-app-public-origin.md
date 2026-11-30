@@ -1,7 +1,7 @@
 # T-08 The app's knowledge of its public origin
 
 - **Topic ID:** T-08
-- **Source IDs:** SRC-17 (F17), SRC-28 (F28), SRC-40 (F40), SRC-61 (FF retrospective item 7), SRC-67 (FF retrospective "Suggested priorities" (b)), SRC-75 (FI-7), SRC-76 (DP §1), SRC-85 (KD-7)
+- **Source IDs:** SRC-17 (F17), SRC-28 (F28), SRC-40 (F40), SRC-60 (FF retrospective item 6), SRC-61 (FF retrospective item 7), SRC-67 (FF retrospective "Suggested priorities" (b)), SRC-75 (FI-7), SRC-76 (DP §1), SRC-85 (KD-7)
 - **Framework area:** domains/origin
 - **Related topics:** T-07 (custom domain), T-03 (framework's own Origin check on `/api/auth/*`), T-27 (`publicOrigin` config key)
 
@@ -23,6 +23,8 @@ Primary:
   `publicOrigin` config, the workers.dev address "can *read* but not *write* (403 on POST). That's
   what I want for one canonical origin, but anyone using the printed `public origin:` line would
   be confused." (SRC-40)
+- Retrospective item 6: "*Origin knowledge:* the framework still believes the public origin is
+  workers.dev." (SRC-60)
 - Retrospective item 7: `c.var.deployment` is `{app, stage}` only and `c.env` is banned; locally
   the Vite proxy rewrites Host and the browser port is random. "My spec-mandated Origin check
   returned 403 for a legitimate local request." Fix: a `publicOrigin` config for prod plus a

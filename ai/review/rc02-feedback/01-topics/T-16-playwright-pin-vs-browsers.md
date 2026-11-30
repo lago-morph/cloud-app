@@ -39,7 +39,7 @@ Primary:
 
 ## Forced compromise (illustrative example)
 
-- A `PW_CHROMIUM_EXECUTABLE` override added to the template's gate file `playwright.config.ts`
+- A `PW_CHROMIUM_EXECUTABLE` override added to the app's `playwright.config.ts` (a gate file)
   (SRC-30).
 
 ## Questions and assumptions

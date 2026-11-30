@@ -1,7 +1,7 @@
 # T-01 App routes only under /api and the SPA fallback
 
 - **Topic ID:** T-01
-- **Source IDs:** SRC-11 (F11), SRC-14 (F14), SRC-29 (F29), SRC-55 (FF retrospective item 1), SRC-67 (FF retrospective "Suggested priorities" (a)), SRC-69 (FI-1), SRC-77 (DP §2), SRC-79 (KD-1), SRC-81 (KD-3), SRC-82 (KD-4), SRC-103 (S10), SRC-111 (S18), SRC-122 (S29), SRC-130 (S37), SRC-133 (SF mapping preamble), SRC-135 (SF retrospective item 1)
+- **Source IDs:** SRC-11 (F11), SRC-145 (FF audit lead-in), SRC-14 (F14), SRC-29 (F29), SRC-55 (FF retrospective item 1), SRC-67 (FF retrospective "Suggested priorities" (a)), SRC-69 (FI-1), SRC-77 (DP §2), SRC-79 (KD-1), SRC-81 (KD-3), SRC-82 (KD-4), SRC-103 (S10), SRC-111 (S18), SRC-122 (S29), SRC-130 (S37), SRC-133 (SF mapping preamble), SRC-135 (SF retrospective item 1)
 - **Framework area:** routing
 - **Related topics:** T-02 (same `RUN_WORKER_FIRST` boundary keeps the shell from the Worker), T-03 (auth paths moved, `/api/auth/*` reserved), T-11 (hard rules when a fixed path can't be served), T-12 (overall measure), T-34 / T-35 (spec-side view of fixed paths)
 
@@ -11,6 +11,8 @@ Primary:
 - "Every route is mounted under `/api`; any other path returns `index.html`." The spec needs
   `/auth/*`, `/admin` (server-rendered, 403), `/export/{token}`, `/healthz`. At first the builder
   was "not sure yet whether these are framework gaps or just my unfamiliarity" (SRC-11).
+- After the audit: "A subagent read `dist/` of 0.2.0-rc02. F11 turned out to be real, not just
+  my unfamiliarity." (SRC-145)
 - "App code can only answer under `/api`." `AppDefinition` has only `name, config, secrets,
   tables, routes`, and `core/assemble.js` does `app.route("/api", api)`. On Cloudflare
   `RUN_WORKER_FIRST = ["/api","/api/*"]` with `notFoundHandling: "single-page-application"`, so

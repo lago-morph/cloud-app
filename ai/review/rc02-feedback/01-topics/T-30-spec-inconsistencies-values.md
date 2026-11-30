@@ -39,8 +39,12 @@ Advisory only (spec feedback):
 
 ## Forced compromise (illustrative example)
 
-- A test-only server-clock endpoint (S4) and a notices override with an empty local default
-  (S20), added because the spec's definitions didn't support the scenarios (SRC-97, SRC-113).
+- A test-only server-clock endpoint (S4): the spec defines only a fixed clock from configuration
+  while scenarios step it, and "With a config value, the only way to change it is to change config
+  and restart, which the spec does not describe" (SRC-97; S15 adds that the framework's config
+  can't change without a redeploy, see T-27). A notices override `PUT /api/__test/notices` with an empty local default
+  (S20): "The SE environment says notices default to none and are set per scenario, but this
+  framework's config is fixed per deploy." (SRC-113)
 
 ## Questions and assumptions
 

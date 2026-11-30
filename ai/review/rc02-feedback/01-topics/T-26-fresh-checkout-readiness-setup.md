@@ -59,8 +59,10 @@ Primary:
 
 ## Forced compromise (illustrative example)
 
-- Each step to make a fresh checkout runnable was "learned … by failing"; this app's own
-  `setup-dev.sh` is outstanding until the framework's next rc (SRC-52, SRC-53).
+- Each step to make a fresh checkout runnable was "learned … by failing" (SRC-52). The F52
+  outstanding-task plan (`setup-dev.sh`) was superseded by F53; F53's design is "not
+  implemented" for this app and stays "Outstanding until the owner asks for it"; "The
+  framework's next rc is expected to address this" (SRC-52, SRC-53).
 
 ## Questions and assumptions
 

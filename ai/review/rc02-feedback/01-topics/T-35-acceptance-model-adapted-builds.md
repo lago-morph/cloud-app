@@ -23,8 +23,9 @@ Evidence (deployment profile):
 
 Advisory (spec feedback):
 - S27: the spec's acceptance model "assumes the evaluator configures the deployment"; a black-box
-  tester of an already deployed instance can't, so 5 of 25 synthetic scenarios are fully blocked
-  and several more partial. "Suggest marking each holdout step with the access it needs (public /
+  tester of an already deployed instance can't; of the 25 synthetic scenarios, "by my count 5
+  are fully blocked (SE-12, SE-19, SE-23, SE-24, and most of SE-14)" and several more are
+  partial. "Suggest marking each holdout step with the access it needs (public /
   admin / operator)." (SRC-120)
 - S28: synthetic expectations are literal values derived from the server's T0; rewritten as
   "format + equals the API field converted to conference time"; "The spec could express them that

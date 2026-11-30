@@ -24,10 +24,14 @@ Advisory only (spec feedback retrospective "the spec over-specifies, leaving no 
   show how they're met … would be stack-neutral." (SRC-137)
 - 4. Scheduling mechanism and secret lifecycle are platform assumptions; "The 'refuse to start'
   wording assumes a long-running process." (SRC-138)
-- 5. Algorithms specified to the line with exact output comparison: justified for merge order,
-  import diff, parser and merger ("this paid off", S16); not for rendering geometry and the
-  scroll-anchor arithmetic, which "leaves no room for a different but equally good layout".
-  (SRC-139)
+- 5. Algorithms specified to the line with exact output comparison. "*Where it's justified:*
+  merge order (§6.4), the import diff (§9.7), the layout engine with grid geometry in pixels
+  (`1.3 px per minute`, `max(20, … - 2)`, "short below 40 px"; §9.6, IT-CLI-23), the Tracks-sheet
+  anchor algorithm (§9.4), visit counting with exact 60 s / 15 min thresholds (§6.11). For the
+  parser and merger this paid off: the golden data made them easy to verify (S16)." "*Where it's
+  not:* the *rendering* geometry and the scroll-anchor arithmetic are UI details. Pinning them to
+  pixel formulas leaves no room for a different but equally good layout (a CSS grid, a list view
+  on narrow screens)." (SRC-139)
 - 6. Client architecture prescribed (§6.16, §9.1–§9.5: full list once, `kp_tracks`, scroll memory
   per day, 60 s ping on four DOM events, detail-sheet state machine): "good ideas, but MUSTs rule
   out, for example, server-side rendering with progressive enhancement, which §6.16 itself lists
