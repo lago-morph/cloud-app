@@ -37,9 +37,17 @@ status pages are common to many apps. Requirement 3 is chosen because a 200 for 
 hides errors in every app (SRC-29). Requirement 4 is there so that widening where routes live
 doesn't narrow what the framework guarantees for them.
 
-No feedback item asks to remove a framework guarantee. If step 3 finds that confining app code to
-`/api` is itself a guarantee (for example that app code never serves the shell), that becomes a
-G3 decision.
+No feedback item asks to remove a framework guarantee. Two possible conflicts are left for step 3
+to establish; each becomes a G3 decision if it is one:
+
+- If confining app code to `/api` is itself a guarantee (for example that app code never serves
+  the shell).
+- Requirement 2 lets app code produce page bodies on the server. Hard rule 2 ("Never insert user
+  text as HTML. Build elements and set `textContent`; no `innerHTML` or other raw-HTML sinks",
+  `skill/SKILL.md`) is written for browser code, and server-rendered HTML bodies are outside that
+  mechanism; the sources count the raw-HTML protection among the framework's guarantees (F15,
+  SRC-15; FF retro 2, SRC-56; both in T-02, see P-02). Whether, and how, the protection extends to
+  server-rendered pages is a G3 question.
 
 Spec feedback (S10, S18, S29, S37, SF retro 1) only illustrates the cost; the pair rests on F11,
 F14, F29, FI-1, the KD rows and the FF retrospective.

@@ -176,3 +176,23 @@ All 12 are fixed in the artifacts; only the record of the fixes is missing (R2.2
 - MAJOR: 0
 - MINOR: 8 (R2.2-01 … R2.2-08)
 - Total: 8
+
+## Fixes (2.F2)
+
+Each finding was checked against the topics and sources before it was fixed (F3, F5, F15, F21,
+F37, F43 in `sources/framework-feedback.md`; DP §4 in `sources/deployment-profile.md`; hard rule 2
+in `skill/SKILL.md`; `skill/reference/testing/e2e.md` line 14). All 8 are valid and were fixed;
+none was rejected. No pair's Trace line changed (see `coverage-check.md`, 2.F2 update). The two
+new possible conflicts are stated, not settled, and are in the G3 lists of `dispositions.md`
+(Counts) and `coverage-check.md`.
+
+| Finding | Outcome | Change |
+|---|---|---|
+| R2.2-01 | fixed | P-01 Justification: second possible G3 item, hard rule 2 (no raw-HTML sinks) and server-rendered page bodies, citing F15/SRC-15 and SRC-56 (T-02) as cross-references. `dispositions.md` Possible G3 line and `coverage-check.md` updated. |
+| R2.2-02 | fixed | P-19 requirement 1: condition widened to "the target platform's or the framework's own resource naming"; "No conflict" replaced by a possible-conflict paragraph (`<app>-<stage>` names; SRC-37, SRC-43, SRC-03), for step 3 to establish. `dispositions.md` T-22 row and Possible G3 line, `coverage-check.md` updated. |
+| R2.2-03 | fixed | P-14 conflict paragraph: the full sentence is attributed to `skill/reference/testing/e2e.md`; the sources quote "a few per flow" (SRC-31) and "a few" (SRC-64). |
+| R2.2-04 | fixed | P-16 Justification: requirement 2 now names its class (apps checked by people without the source: outside acceptance testers, security reviewers, API consumers) and why only the framework knows the part it adds to every stage. Requirement text unchanged. |
+| R2.2-05 | fixed | P-17: new requirement 5 (installing the framework prints no deprecation warnings from its own dependencies); Justification notes the source calls F5 cosmetic. |
+| R2.2-06 | fixed | P-17 requirement 4 adds smoke's named results with an evidence file and remove's clean result; P-04 Justification keeps F21 (returned responses are not rewritten); P-11 requirement 3 and Justification keep `verify` working with no setup or external database (F13). `dispositions.md` T-28 row lists these keeps. |
+| R2.2-07 | fixed | P-06 Justification: requirement 3 rests on SRC-71; SRC-87 now only shows the cost in production, which requirement 3 doesn't address (production stays closed to test-only access; P-15 requirement 4, P-16 requirement 1). |
+| R2.2-08 | fixed | `cycle-1.md`: "Fixes (2.F1)" section added, reconstructed from `57006a6a`'s diff, one outcome per R2.1-xx (12 fixed, 0 rejected). Correction note appended to bead `ca-qsy.2.2.6`. |

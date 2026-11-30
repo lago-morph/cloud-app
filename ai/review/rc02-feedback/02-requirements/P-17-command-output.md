@@ -25,15 +25,20 @@ install, an experimental-proxy-agent warning printed twice, and a platform tool'
    available in a stable, machine-readable form, not only in prose.
 3. Warnings from tools the framework runs on the user's behalf are not shown as if they were about
    the user's code: they are suppressed when irrelevant, or labelled with where they come from.
-4. The qualities the sources praise are kept: messages that say exactly what to do next, and
-   credentials reported by source, never by value.
+4. The qualities the sources praise are kept: messages that say exactly what to do next,
+   credentials reported by source, never by value, smoke's named results with an evidence file,
+   and remove's clean, complete result.
+5. Installing the framework prints no deprecation warnings from the framework's own dependencies.
 
 ## Justification
 
 Every app that deploys, scripts deploys, or audits them relies on command output. The sources
 show a missing name forcing a docs lookup (SRC-37), a workaround built on prose (SRC-34; P-05) and
 noise mistaken for a code problem (SRC-13). T-24 is merged here because it is about the same thing,
-what framework commands print. Requirement 4 keeps the positives (T-28).
+what framework commands print. Requirement 4 keeps the positives (SRC-09, SRC-10, SRC-34,
+SRC-35, SRC-43; T-28). Requirement 5 covers the install-time notices of the problem statement
+(SRC-05); the source calls them cosmetic, so it weighs less than requirements 1–3, but it holds
+for every app that installs the framework.
 
 No conflict with a framework guarantee.
 

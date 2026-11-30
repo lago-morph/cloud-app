@@ -28,8 +28,10 @@ are common to many apps; without a scheduler such work either doesn't run (KD-5)
 workaround the hard rules forbid (FI-3, "workaround not taken"). Requirement 2 keeps scheduled code
 inside the framework's guarantees; requirement 3 is chosen because scheduled work must be reachable
 without the schedule: the builder could only offer the refresh function and a manual admin
-trigger (SRC-71), and a public tester could not run the scheduled refresh at all (SRC-87); work
-that only the schedule can start can't be checked with the framework's own test tools either. S12
+trigger (SRC-71), and work that only the schedule can start can't be checked with the
+framework's own test tools either. SRC-87 (a public tester could not run the scheduled refresh on
+the live stage) shows the cost in production; requirement 3 doesn't address it, since production
+stays closed to test-only access (P-15 requirement 4, P-16 requirement 1). S12
 (the scheduler test is "trivially true") supports this only.
 
 No conflict with a framework guarantee.
