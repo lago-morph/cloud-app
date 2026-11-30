@@ -42,3 +42,21 @@ after 1.F1.
 
 | ID | Fixed in (file @ sha) | How | Or: why not fixed |
 |---|---|---|---|
+| R1.1-01 | `sources-index.md`, `T-01`, `T-11`, `topic-list.md`, `coverage-matrix.md` @ `6aed501d` | Valid (FF:41 is content, not a heading). New unit SRC-145 "FF audit lead-in (follow-up to F11)", FF 41, the next free ID; total now 145. Quoted after the F11 uncertainty in T-01 and T-11. Not added to T-12 (the line gives no measure of the constraint). | |
+| R1.1-02 | `T-26` @ `6aed501d` | Valid. Forced compromise rewritten: the F52 `setup-dev.sh` plan was superseded by F53; F53's design is not implemented for this app and stays outstanding until the owner asks for it; the framework's next rc is expected to address it (SRC-52, SRC-53). | |
+| R1.1-03 | `T-30` @ `6aed501d` | Valid. Causes now stated as the sources give them. Clock endpoint: the spec defines only a fixed clock from configuration, and changing it needs a config change and restart (S4 quote; S15's redeploy point referenced via T-27, because SRC-108 is not a T-30 member). Notices override: "this framework's config is fixed per deploy" (S20 quote). | |
+| R1.1-04 | `T-34`, `sources-index.md` (SRC-139) @ `6aed501d` | Valid. T-34 item 5 now quotes the full "justified" and "not" lists, overlap left unresolved; the SRC-139 summary names all five justified items. | |
+| R1.1-05 | `T-35` @ `6aed501d` | Valid. Now "by my count 5 are fully blocked (SE-12, SE-19, SE-23, SE-24, and most of SE-14)". | |
+| R1.1-06 | `T-04` @ `6aed501d` | Valid. F11's "outbound HTTP" mention quoted next to the F21 server-side `fetch` positive, no judgement (SRC-11 was already a T-04 member). | |
+| R1.1-07 | `T-28`, `topic-list.md`, `coverage-matrix.md` @ `6aed501d` | Valid. SRC-06, SRC-09 and SRC-34 added to T-28 with their positive quotes. | |
+| R1.1-08 | `T-08`, `topic-list.md`, `coverage-matrix.md` @ `6aed501d` | Valid. SRC-60 added to T-08; the "Origin knowledge" sentence is quoted. | |
+| R1.1-09 | `T-11`, `topic-list.md`, `coverage-matrix.md` @ `6aed501d` | Valid. SRC-68 (primary, quoted) and SRC-133 (under "Advisory only (spec feedback)") added to T-11. | |
+| R1.1-10 | `T-05` @ `6aed501d` | Valid. "(superseded by F53, see T-26)" added after the suggestion (a) quote. | |
+| R1.1-11 | `T-16` @ `6aed501d` | Valid. Now "added to the app's `playwright.config.ts` (a gate file)". | |
+| R1.1-12 | `T-27` @ `6aed501d` | Valid. Header now "Advisory only (spec feedback):". The notices override is the compromise; the key renaming stays only as a parenthetical that says the spec anticipates the mapping. | |
+| R1.1-13 | `T-04` @ `6aed501d` | Valid. KD-6 now quoted in full, with the "when there is none" condition and both messages. | |
+
+**Summary:** 13 fixed, 0 rejected. New ID: SRC-145. No new topics; no ID renumbered or reused.
+Mechanical recheck after the fixes: for all 36 topics the topic-list members, each topic file's
+`Source IDs` line, the SRC IDs cited in its body and both directions of the coverage matrix
+agree; all 145 SRC units are covered.
