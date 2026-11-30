@@ -3,7 +3,7 @@
 - **Topic ID:** T-12
 - **Source IDs:** SRC-47 (F47), SRC-49 (F49), SRC-51 (F51), SRC-54 (FF retrospective intro), SRC-68 (FI preamble), SRC-133 (SF mapping preamble), SRC-134 (SF retrospective intro), SRC-144 (SF retrospective "Overall")
 - **Framework area:** cross-cutting (assumed; see Questions)
-- **Related topics:** T-01, T-02, T-04, T-06 (the deviations counted), T-11 (adapt instead of stop), T-28 (positives), T-34 (spec-side view)
+- **Related topics:** T-01, T-02, T-04 (the deviations counted), T-06 (KD-5, not among the counted deviations), T-11 (adapt instead of stop), T-28 (positives), T-34 (spec-side view)
 
 ## Merged content
 

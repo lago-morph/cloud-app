@@ -14,6 +14,8 @@ Bead mapping: topic T-n has bead `ca-qsy.2.1.(n+12)` (T-01 = `ca-qsy.2.1.13` …
 Cycle-1 fixes (1.F1): SRC-145 (FF line 41, the audit lead-in) is new and is in T-01 and T-11;
 SRC-60 was added to T-08, SRC-68 and SRC-133 to T-11, SRC-06, SRC-09 and SRC-34 to T-28.
 
+Cycle-2 fixes (1.F2): SRC-25, SRC-39 and SRC-41 were added to T-28.
+
 ## SRC → topics
 
 | SRC | Native ID / location | Topics |
@@ -42,7 +44,7 @@ SRC-60 was added to T-08, SRC-68 and SRC-133 to T-11, SRC-06, SRC-09 and SRC-34 
 | SRC-22 | F22 | T-13 |
 | SRC-23 | F23 | T-04 |
 | SRC-24 | F24 | T-18, T-28 |
-| SRC-25 | F25 | T-14 |
+| SRC-25 | F25 | T-14, T-28 |
 | SRC-26 | F26 | T-15 |
 | SRC-27 | F27 | T-10, T-28 |
 | SRC-28 | F28 | T-08 |
@@ -56,9 +58,9 @@ SRC-60 was added to T-08, SRC-68 and SRC-133 to T-11, SRC-06, SRC-09 and SRC-34 
 | SRC-36 | F36 | T-10, T-28 |
 | SRC-37 | F37 | T-07, T-20 |
 | SRC-38 | F38 | T-07 |
-| SRC-39 | F39 | T-03, T-20 |
+| SRC-39 | F39 | T-03, T-20, T-28 |
 | SRC-40 | F40 | T-08 |
-| SRC-41 | F41 | T-07 |
+| SRC-41 | F41 | T-07, T-28 |
 | SRC-42 | F42 | T-05 |
 | SRC-43 | F43 | T-20, T-28 |
 | SRC-44 | F44 | T-07 |
@@ -195,7 +197,7 @@ SRC-60 was added to T-08, SRC-68 and SRC-133 to T-11, SRC-06, SRC-09 and SRC-34 
 | T-25 | Skill names @latest instead of the release's dist-tag | 1 | SRC-07 |
 | T-26 | Fresh-checkout readiness and development setup | 3 | SRC-06, SRC-52, SRC-53 |
 | T-27 | Configuration model: key names and fixed-per-deploy values | 3 | SRC-97, SRC-108, SRC-113 |
-| T-28 | What the framework did well | 16 | SRC-01, SRC-04, SRC-06, SRC-09, SRC-10, SRC-13, SRC-21, SRC-24, SRC-27, SRC-33, SRC-34, SRC-35, SRC-36, SRC-43, SRC-47, SRC-66 |
+| T-28 | What the framework did well | 19 | SRC-01, SRC-04, SRC-06, SRC-09, SRC-10, SRC-13, SRC-21, SRC-24, SRC-25, SRC-27, SRC-33, SRC-34, SRC-35, SRC-36, SRC-39, SRC-41, SRC-43, SRC-47, SRC-66 |
 | T-29 | Spec editorial errors | 3 | SRC-94, SRC-95, SRC-96 |
 | T-30 | Spec internal inconsistencies and questionable values | 9 | SRC-97, SRC-98, SRC-99, SRC-100, SRC-101, SRC-113, SRC-118, SRC-123, SRC-143 |
 | T-31 | Spec screenshots and visual references | 6 | SRC-102, SRC-114, SRC-115, SRC-124, SRC-125, SRC-127 |

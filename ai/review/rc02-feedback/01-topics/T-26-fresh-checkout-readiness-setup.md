@@ -22,7 +22,9 @@ Primary:
   expected); (2) recreate git-ignored local secrets (app-declared secrets are not generated);
   (3) get a browser the pinned Playwright accepts; (4) cloud credentials and `NODE_USE_ENV_PROXY=1`
   for cloud commands; (5) for this app, `node scripts/feed-server.mjs` for local mode. "What's
-  documented today is scattered … I learned each of these by failing." Suggestions: (a) an
+  documented today is scattered: HANDOFF.md §7 has steps 1 and 5; README mentions step 3's
+  variable; nothing covers step 2 or the proxy variable for development. I learned each of these
+  by failing." Suggestions: (a) an
   idempotent `npm run setup` (or `prototype-framework setup-local`): install check, every declared
   secret generated into `.dev.vars` when missing, browser check with a clear fix; (b) the skill's
   "first step of every session" should start with "if `node_modules` is missing, run …" instead of

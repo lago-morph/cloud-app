@@ -55,8 +55,8 @@ Evidence of the consequences:
 Advisory (spec feedback):
 - The framework's browser helper drops non-framework error bodies (SRC-133).
 - S13: the API keeps the spec's status codes and `{"error":"…"}` bodies, but the client can't read
-  them from a 502; the importer records the last error and the client fetches it after a 502.
-  "Uncertain whether this counts as faithful; it is an extra endpoint the spec doesn't have."
+  them from a 502; the importer records the last error and the client fetches it after a 502,
+  so the UI still shows the exact copy. "Uncertain whether this counts as faithful; it is an extra endpoint the spec doesn't have."
   (SRC-106)
 - SF retrospective item 2: the spec prescribes exact error bodies, Content-Type and status codes;
   "A platform with a standard error envelope (as this framework has) cannot comply without

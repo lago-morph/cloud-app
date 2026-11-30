@@ -39,7 +39,7 @@ content. Framework areas marked "assumed" are explained under Questions and assu
 | T-25 | Skill names @latest instead of the release's dist-tag | docs/skill | The skill and a reference tell readers to create apps with `@latest` while the release is on `@next`. | SRC-07 (F7) |
 | T-26 | Fresh-checkout readiness and development setup | setup/CLI | A fresh checkout of a framework app is not runnable and nothing says what to run; the owner's chosen readiness-check and explicit-setup design. | SRC-06 (F6), SRC-52 (F52), SRC-53 (F53) |
 | T-27 | Configuration model: key names and fixed-per-deploy values | setup/CLI (assumed, see Q1 in topic-list.md) | Config keys are lowerCamelCase in committed per-stage files, no env vars, and can't change without a redeploy. | SRC-97 (S4), SRC-108 (S15), SRC-113 (S20) |
-| T-28 | What the framework did well | cross-cutting (assumed, see Q1 in topic-list.md) | Positive observations recorded about the framework. | SRC-01 (F1), SRC-04 (F4), SRC-06 (F6), SRC-09 (F9), SRC-10 (F10), SRC-13 (F13), SRC-21 (F21), SRC-24 (F24), SRC-27 (F27), SRC-33 (F33), SRC-34 (F34), SRC-35 (F35), SRC-36 (F36), SRC-43 (F43), SRC-47 (F47), SRC-66 (FF retrospective, "What the framework did well") |
+| T-28 | What the framework did well | cross-cutting (assumed, see Q1 in topic-list.md) | Positive observations recorded about the framework. | SRC-01 (F1), SRC-04 (F4), SRC-06 (F6), SRC-09 (F9), SRC-10 (F10), SRC-13 (F13), SRC-21 (F21), SRC-24 (F24), SRC-25 (F25), SRC-27 (F27), SRC-33 (F33), SRC-34 (F34), SRC-35 (F35), SRC-36 (F36), SRC-39 (F39), SRC-41 (F41), SRC-43 (F43), SRC-47 (F47), SRC-66 (FF retrospective, "What the framework did well") |
 | T-29 | Spec editorial errors | none: spec content (assumed, see Q1 in topic-list.md) | Wrong cross-references, numbering gaps, misplaced tests in the spec. | SRC-94 (S1), SRC-95 (S2), SRC-96 (S3) |
 | T-30 | Spec internal inconsistencies and questionable values | none: spec content (assumed, see Q1 in topic-list.md) | Places where the spec contradicts itself or its intent, or where a value reads oddly. | SRC-97 (S4), SRC-98 (S5), SRC-99 (S6), SRC-100 (S7), SRC-101 (S8), SRC-113 (S20), SRC-118 (S25), SRC-123 (S30), SRC-143 (SF retrospective, item 9) |
 | T-31 | Spec screenshots and visual references | none: spec content (assumed, see Q1 in topic-list.md) | Screenshots vs text, unstated screenshot states, uncovered visual behaviour. | SRC-102 (S9), SRC-114 (S21), SRC-115 (S22), SRC-124 (S31), SRC-125 (S32), SRC-127 (S34) |
@@ -51,6 +51,8 @@ content. Framework areas marked "assumed" are explained under Questions and assu
 
 Cycle-1 fixes (1.F1): SRC-145 (new unit) added to T-01 and T-11; SRC-60 added to T-08; SRC-68
 and SRC-133 added to T-11; SRC-06, SRC-09 and SRC-34 added to T-28. No ID renumbered.
+
+Cycle-2 fixes (1.F2): SRC-25, SRC-39 and SRC-41 added to T-28 (R1.2-05). No ID renumbered.
 
 ## Questions and assumptions
 

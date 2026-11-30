@@ -3,7 +3,7 @@
 - **Topic ID:** T-30
 - **Source IDs:** SRC-97 (S4), SRC-98 (S5), SRC-99 (S6), SRC-100 (S7), SRC-101 (S8), SRC-113 (S20), SRC-118 (S25), SRC-123 (S30), SRC-143 (SF retrospective item 9)
 - **Framework area:** none: spec content (assumed, see Questions)
-- **Related topics:** T-18 (S4, S20 test hooks), T-27 (S4, S20 and fixed config), T-31 (S22), T-29
+- **Related topics:** T-35 (DP §7 per-scenario note on PE-05: the "All …" option count), T-18 (S4, S20 test hooks), T-27 (S4, S20 and fixed config), T-31 (S22), T-29
 
 ## Merged content
 
