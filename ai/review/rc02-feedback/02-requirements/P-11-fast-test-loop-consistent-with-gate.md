@@ -21,14 +21,16 @@ dialect only (SRC-25), and baseline `verify` worked with no setup (SRC-13).
    result in the loop means the same as in the gate.
 2. When a test fails or times out, the first thing reported is the cause, not the noise from
    tearing down the test environment.
-3. `verify` remains the gate and keeps running every test on every supported database dialect.
+3. `verify` remains the gate and keeps running every test on every supported database dialect,
+   and it keeps working out of the box, with no setup and no external database.
 
 ## Justification
 
 Every app with more than a handful of tests needs an inner loop; the builder built one outside the
 supported path, and it misled (SRC-22, SRC-25). T-13 is merged here because its problem is exactly
 the gap between that loop and the gate. Requirement 3 is stated because the source values the
-dual-dialect gate (SRC-25); it is kept, not traded for speed. S17 (a ~45 s cycle is costly per
+dual-dialect gate (SRC-25); it is kept, not traded for speed, together with what works today:
+`verify` runs with no setup, Postgres in-process (SRC-13, a positive in T-28). S17 (a ~45 s cycle is costly per
 test) only supports the problem.
 
 No conflict with a framework guarantee: the gate is unchanged.

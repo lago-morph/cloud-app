@@ -47,13 +47,13 @@ step 2 (see the pair's Justification).
 | T-19 | Black-box testing of a deployed production stage | accepted → P-16 | F45, F46, DP §1/§4: nothing supports checking a deployed production stage from outside, and its observable contract had to be written by hand. Useful to every deployed app. |
 | T-20 | Cloudflare setup, deploy, smoke and remove: behaviour and output | accepted → P-17 | F34, F35, F37: deploy doesn't report the Worker name, the missing-secret stop is scriptable only by parsing prose, and the evidence-file location is easy to miss. Useful to every app that scripts or audits deploys. |
 | T-21 | Proxy environment (NODE_USE_ENV_PROXY) for cloud commands | accepted → P-18 | F9, F52: every cloud command behind an HTTPS proxy needs a manual variable, every time. Useful to every app developed behind a proxy. |
-| T-22 | Starter (create): git behaviour, help, app and package naming | accepted → P-19 | F3, F8: app names forbid dashes without a stated reason, and `package.json` doesn't take `--name` though the docs read as if it does. Useful to every new app. (F1 and F4 are positives, kept.) |
+| T-22 | Starter (create): git behaviour, help, app and package naming | accepted → P-19 (possible G3) | F3, F8: app names forbid dashes without a stated reason, and `package.json` doesn't take `--name` though the docs read as if it does. Useful to every new app. (F1 and F4 are positives, kept.) Possible G3: dashes in app names may make the framework's `<app>-<stage>` resource names ambiguous (R2.2-02). |
 | T-23 | Node engine pin | accepted → P-20 (G3) | F2: an exact Node patch pin warns on every newer patch, on every install. Useful to every app. Widening the pin may trade the tested-runtime guarantee: G3. |
 | T-24 | Noise in install and command output | merged into P-17 | F5, F9, F13: unrelated warnings in framework command output. Same subject as T-20: what the framework's commands print. |
 | T-25 | Skill names @latest instead of the release's dist-tag | accepted → P-21 | F7: following the skill's own instruction can silently create an app on an older framework. Useful to every app created from a pre-release. |
 | T-26 | Fresh-checkout readiness and development setup | accepted → P-22 | F52, F53 (owner's chosen design): a fresh checkout is not runnable and nothing says what to run. Useful to every app worked on from more than one machine or session. |
 | T-27 | Configuration model: key names and fixed-per-deploy values | merged into P-15 (supporting only) | Spec feedback only (S4, S15, S20), so it cannot be the sole source of a pair. Its fixed-per-deploy point supports P-15 (tests need to vary values such as time or notices without a redeploy). The key-name mapping is anticipated by the spec (S15) and asks nothing of the framework. See Q2-c. |
-| T-28 | What the framework did well | rejected (no problem) | Positive observations; no problem to solve. Each positive also stays in its subject topic (G1 Q1-03). Pairs whose requirements touch a positive state it as something to keep (P-11 dual dialect, P-17 clear setup/deploy/smoke/remove messages, P-15 fast in-process test apps, P-19 `--help` and git behaviour). See Q2-b. |
+| T-28 | What the framework did well | rejected (no problem) | Positive observations; no problem to solve. Each positive also stays in its subject topic (G1 Q1-03). Pairs whose requirements touch a positive state it as something to keep (P-04 responses a handler returns are not rewritten, P-11 dual dialect and `verify` with no setup, P-17 clear setup/deploy messages, smoke's named results with evidence and remove's clean result, P-15 fast in-process test apps, P-19 `--help` and git behaviour). See Q2-b. |
 | T-29 | Spec editorial errors | rejected (spec problem) | A spec problem, not a framework problem: wrong cross-references, numbering gaps, misplaced tests (S1–S3). Advisory only, no framework subject. → `spec-side-notes.md`. |
 | T-30 | Spec internal inconsistencies and questionable values | rejected (spec problem) | A spec problem: the spec contradicts itself or its intent (S4–S8, S20, S25, S30). Its framework-related part (config fixed per deploy, steppable clock) is covered by P-15 via T-18/T-27. → `spec-side-notes.md`. |
 | T-31 | Spec screenshots and visual references | rejected (spec problem) | A spec problem: screenshots vs text, unstated screenshot states (S9, S21, S22, S31, S32, S34). No framework subject. → `spec-side-notes.md`. |
@@ -71,7 +71,9 @@ step 2 (see the pair's Justification).
 - Total: 36. Pairs that state a guarantee conflict for G3: P-03, P-04, P-09, P-10, P-12, P-13,
   P-14, P-20 (P-14 added in review fix 2.F1, R2.1-01).
 - Possible G3 (step 3 to establish): P-01, if confining app code to `/api` turns out to be a
-  framework guarantee (see P-01's Justification; R2.1-11).
+  framework guarantee (R2.1-11), and because server-rendered page bodies may touch hard rule 2,
+  no raw-HTML sinks (R2.2-01); P-19, if unambiguous `<app>-<stage>` resource names are a framework
+  guarantee that dashes in app names would break (R2.2-02). See each pair's Justification.
 
 ## Pair index
 

@@ -16,8 +16,8 @@ SRC-04).
 ## Requirement-level improvements
 
 1. An app name can use the forms commonly used in hostnames and service names (including dashes),
-   unless a target platform's resource naming forbids it, in which case the rule's reason is
-   stated where the rule is shown.
+   unless the target platform's or the framework's own resource naming requires a narrower rule,
+   in which case the rule's reason is stated where the rule is shown.
 2. The documentation and the starter agree on which names the `--name` option sets.
 3. The starter's current behaviour in an existing git repository and its short `--help` are kept.
 
@@ -29,7 +29,13 @@ hostnames and services; an unexplained narrower rule forces a different name tha
 naming limit lies behind the rule (SRC-03); step 3 can find out. Requirement 2 removes a docs/tool
 mismatch (SRC-08). Requirement 3 keeps the positives (SRC-01, SRC-04).
 
-No conflict with a framework guarantee.
+**Possible conflict with a framework guarantee (for step 3 to establish; G3 if it is one).** The
+framework builds resource names by joining the app and stage names with dashes: the Worker is
+`<app>-<stage>` (`cloudapptest-prod`, F37, SRC-37) and the database `cloudapptest-test-cat1-db-1`
+(F43, SRC-43; both in T-20, see P-17), and stage names themselves contain dashes (`test-cat1`).
+With dashes allowed in app names, such names may no longer be unambiguous, which may be the reason
+the source could not find (SRC-03). If unambiguous resource names are a framework guarantee, G3
+decides how requirement 1 is met without losing it.
 
 ## Questions and assumptions
 

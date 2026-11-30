@@ -17,12 +17,21 @@ Gaps found: none, so nothing was fixed.
 
 Totals: 22 accepted (P-01..P-22), 4 merged (T-12, T-13, T-24, T-27), 10 rejected (T-10, T-28,
 T-29..T-36). Eight pairs state a conflict with a framework guarantee for G3: P-03, P-04, P-09,
-P-10, P-12, P-13, P-14, P-20. Possible G3 (step 3 to establish): P-01.
+P-10, P-12, P-13, P-14, P-20. Possible G3 (step 3 to establish): P-01 (`/api` confinement; hard
+rule 2 for server-rendered pages), P-19 (`<app>-<stage>` resource names).
 
 Update in review fix 2.F1 (cycle 1): P-14 gained a stated G3 conflict (R2.1-01) and P-01 is listed
 as a possible G3 item (R2.1-11). No pair's Trace line changed in 2.F1 (the new citations, SRC-104
 in P-02, SRC-71/SRC-87 in P-06, SRC-50 in P-07, SRC-24 in P-15, SRC-52/SRC-53 in P-22, were
 already in those Traces), so the checks above still hold and were not re-run.
+
+Update in review fix 2.F2 (cycle 2): P-01 gained a second possible G3 item, hard rule 2 for
+server-rendered page bodies (R2.2-01), and P-19 is listed as a possible G3 item (R2.2-02). No
+pair's Trace line changed in 2.F2. P-01 now cites SRC-15 and SRC-56, and P-19 cites SRC-37 and
+SRC-43, in their Justification only, as cross-references to other topics' sources (T-02 / P-02
+and T-20 / P-17), not as members of the pair's trace; every other new citation (SRC-21 in P-04,
+SRC-13 in P-11, SRC-05/SRC-35/SRC-43 in P-17) was already in that pair's Trace. The checks above
+still hold and were not re-run.
 
 ## Questions and assumptions
 

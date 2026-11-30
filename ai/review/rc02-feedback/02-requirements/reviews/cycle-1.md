@@ -159,3 +159,24 @@ coverage-check.md) against `01-topics/` (T-01..T-36, sources-index.md), with spo
 - MAJOR: 1 (R2.1-01)
 - MINOR: 11 (R2.1-02 … R2.1-12)
 - Total: 12
+
+## Fixes (2.F1)
+
+Applied in commit `57006a6a` ("2.F1: fix step 2 review cycle 1 findings (12 fixed, 0
+rejected)"). That commit did not write this section; it was reconstructed in 2.F2 (R2.2-08) from
+the commit's diff and the findings above. All 12 findings were fixed; none was rejected.
+
+| Finding | Outcome | Change in `57006a6a` |
+|---|---|---|
+| R2.1-01 MAJOR | fixed | P-14: "No conflict" replaced by a "Conflict with a framework guarantee (for G3, not settled here)" paragraph (API-first test model; e2e-ui project in the gate file `playwright.config.ts`). `dispositions.md`: T-17 row → P-14 (G3) with reason; Counts list P-14. `coverage-check.md`: eight G3 pairs. |
+| R2.1-02 | fixed | P-22: new requirement 6 (an app can add its own readiness checks and setup steps under the rules of requirements 1 and 3); Justification covers 1–3 and 6 and cites F52/F53 (SRC-52, SRC-53). |
+| R2.1-03 | fixed | P-15 Justification: T-27's clock point covered by requirement 1; its per-test configuration values (S20) not adopted (Q2-c). |
+| R2.1-04 | fixed | P-15 title "… and restarts" dropped, in the pair file and the `dispositions.md` pair index. |
+| R2.1-05 | fixed | P-15 Justification: in-process test apps stay fast and stubbing global `fetch` keeps working (SRC-24), so the T-28 "keep" for P-15 now holds. |
+| R2.1-06 | fixed | P-06 Justification: requirement 3 grounded in SRC-71 (FI-3) and SRC-87 (DP §4); S12 kept as support only. (SRC-87's use was corrected again in 2.F2, R2.2-07.) |
+| R2.1-07 | fixed | P-07 Justification: requirement 3 rests on SRC-50 (quoted); S38 support only. |
+| R2.1-08 | fixed | P-11 problem statement: "offline" dropped. |
+| R2.1-09 | fixed | P-02 problem statement: headers under `/api` cited to SRC-80, "set by app middleware" to SRC-104 (advisory). |
+| R2.1-10 | fixed | P-12 requirement 1: "under stated criteria"; the single-quoted-line example moved to the Justification as the source's example (SRC-26). |
+| R2.1-11 | fixed | `dispositions.md` Counts and `coverage-check.md`: "Possible G3 (step 3 to establish): P-01". |
+| R2.1-12 | fixed | P-16 problem statement keeps the source's qualification ("not the framework's fault", SRC-45) and says no requirement asks to make the test setup reusable. |

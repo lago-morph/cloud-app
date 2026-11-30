@@ -27,7 +27,8 @@ desktop-only default and an API-heavy test model fit neither (SRC-31, SRC-64). W
 
 **Conflict with a framework guarantee (for G3, not settled here).** Requirement 2 relaxes the
 skill's API-first test model: e2e-ui tests are "at most a few per flow; every other case of the
-flow is an API test" (`skill/reference/testing/e2e.md`, quoted in SRC-31 and SRC-64). That model
+flow is an API test" (`skill/reference/testing/e2e.md`; the sources quote "a few per flow", SRC-31, and "a few",
+SRC-64). That model
 keeps most end-to-end tests in the e2e-api project, which needs no browser and runs in `verify`.
 Requirement 1 changes the e2e-ui project, which lives in `playwright.config.ts`, a gate file (the
 builder's device switch was an edit of that project, SRC-31; the same file is called a gate file

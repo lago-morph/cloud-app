@@ -30,9 +30,12 @@ tester (SRC-76, SRC-87, SRC-91).
 Every deployed app needs a way to confirm production is up and behaving, and outside acceptance or
 monitoring of a live app is common; today the framework stops at test stages (SRC-46).
 Requirement 1 says "only observes" because production data is shared and can't be reset (SRC-76),
-which keeps the reason `smoke` avoids production. Requirement 2 is chosen because the route,
-header and origin knowledge exists in the framework already and was the bulk of the hand-written
-kit (SRC-46).
+which keeps the reason `smoke` avoids production. Requirement 2 serves apps whose deployed behaviour is checked by
+someone who doesn't have, or doesn't read, the source: outside acceptance testers (as here,
+SRC-46), and equally security reviewers and API consumers. They need the stage's observable
+contract, and the part the framework adds to every deployed stage (reserved paths, default
+headers, public origin) is known only to the framework. It was the bulk of the hand-written kit
+(SRC-46).
 
 No conflict with a framework guarantee: test hooks stay off in production (P-15).
 

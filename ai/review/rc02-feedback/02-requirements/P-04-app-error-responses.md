@@ -34,6 +34,8 @@ extra endpoint (FI-6, KD-6) and a fragile middleware (F23). Apps that implement 
 contract, proxy an upstream, or show server messages to users form a broad class. Requirement 2 is
 there because the builder's attempt crashed the framework's handler several times (SRC-23);
 requirement 4 keeps the safety properties the envelope exists for while the format may change.
+What already works is kept: a response a handler returns itself, with any status, body and
+headers, is not rewritten by the framework (SRC-21, a positive in T-28).
 
 **Conflict with a framework guarantee (for G3, not settled here).** The framework currently
 guarantees one error envelope (`code`, `message`, `requestId`) with catalogue messages, bans
