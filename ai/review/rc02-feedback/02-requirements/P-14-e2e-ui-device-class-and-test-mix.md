@@ -25,7 +25,14 @@ Phone-first apps and apps whose behaviour is mostly visible in the UI are common
 desktop-only default and an API-heavy test model fit neither (SRC-31, SRC-64). What works today
 (stable, fast e2e-ui runs, SRC-33) is kept; only the defaults and guidance broaden.
 
-No conflict with a framework guarantee.
+**Conflict with a framework guarantee (for G3, not settled here).** Requirement 2 relaxes the
+skill's API-first test model: e2e-ui tests are "at most a few per flow; every other case of the
+flow is an API test" (`skill/reference/testing/e2e.md`, quoted in SRC-31 and SRC-64). That model
+keeps most end-to-end tests in the e2e-api project, which needs no browser and runs in `verify`.
+Requirement 1 changes the e2e-ui project, which lives in `playwright.config.ts`, a gate file (the
+builder's device switch was an edit of that project, SRC-31; the same file is called a gate file
+in SRC-30, see P-13). G3 decides whether, and how far, to relax the test model and to let the
+app choose the e2e-ui device profile in the gate file.
 
 ## Questions and assumptions
 

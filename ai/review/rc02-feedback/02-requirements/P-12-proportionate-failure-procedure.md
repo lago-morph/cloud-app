@@ -14,9 +14,8 @@ marking the deviation (SRC-26).
 
 ## Requirement-level improvements
 
-1. The failure procedure scales with the failure: a failure whose cause is self-evident and shown
-   by a single piece of quoted evidence can be handled with less ceremony than one that needs
-   diagnosis.
+1. The failure procedure scales with the failure: a failure whose cause is self-evident, under
+   stated criteria, can be handled with less ceremony than one that needs diagnosis.
 2. The criteria for the lighter handling are stated, so following them is not a deviation, and
    the record still shows which handling was used and why.
 
@@ -24,7 +23,8 @@ marking the deviation (SRC-26).
 
 Trivial test bugs occur in every build; a procedure too heavy for them invites builders to deviate
 (as here), which erodes the procedure for the failures that need it. Requirement 2 keeps every
-failure recorded so the lighter path stays auditable.
+failure recorded so the lighter path stays auditable. The criteria are left to the design; the
+source's example is a failure whose record's evidence is a single quoted line (SRC-26).
 
 **Conflict with a framework guarantee (for G3, not settled here).** The procedure guarantees that
 every failure's diagnosis is reviewed by someone other than its author. A lighter lane removes

@@ -9,7 +9,8 @@
 The framework offers nothing for checking a deployed production stage from outside: `smoke` only
 targets test stages and signs in through the auth mock, and there is no public mode (SRC-46). The
 framework's test setup (pinned Playwright, its own runner config) can't be reused by an outside
-tester, so the acceptance kit shipped its own harness (SRC-45). Everything a black-box tester needs
+tester, so the acceptance kit shipped its own harness; the source calls this "not the framework's
+fault" (SRC-45), and no requirement here asks to make the test setup reusable. Everything a black-box tester needs
 to know about the deployment (its routes, the headers it sends, what is observable without admin
 access) had to be written by hand from the builder's notes (SRC-46). On the live stage, test hooks
 are off, no admin exists and data can't be reset, so several scenarios are blocked for a public

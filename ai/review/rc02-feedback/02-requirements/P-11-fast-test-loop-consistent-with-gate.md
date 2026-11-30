@@ -12,7 +12,7 @@ files with plain vitest and ran `verify` only at milestones (SRC-25, SRC-64). Ru
 file behaves differently from `verify`: it uses vitest's default 5 s timeout instead of `verify`'s
 60 s, and when it times out the real cause is buried at the bottom of a dozen disposal stack traces
 (SRC-22). The dual-dialect run did its job: it exposed a tie-ordering bug that showed on one
-dialect only (SRC-25), and baseline `verify` worked offline with no setup (SRC-13).
+dialect only (SRC-25), and baseline `verify` worked with no setup (SRC-13).
 
 ## Requirement-level improvements
 
