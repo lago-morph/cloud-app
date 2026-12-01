@@ -44,8 +44,8 @@ export const cloud =
   async (args, io) =>
     (await import("./cloudflare-settings.js")).withCloudflareSettings(name, load, process.env)(args, io);
 
-export const secretsBinding: Command = cloud("secrets set", async (env) => {
-  const [{ secretsCommand }, { loadApp }, { setLocalSecret }, { cloudSecretsBinding }] = await Promise.all([
+export const secretsBinding: Command = cloud("secrets", async (env) => {
+  const [{ secretsCommand }, { loadApp }, { setLocalSecret, listLocalSecrets }, { cloudSecretsBinding }] = await Promise.all([
     import("./commands/secrets.js"),
     import("../build/load.js"),
     import("../secrets/local.js"),
@@ -54,6 +54,7 @@ export const secretsBinding: Command = cloud("secrets set", async (env) => {
   return secretsCommand({
     loadDeclaredSecrets: async (appDir) => (await loadApp(appDir)).definition.secrets,
     setLocalSecret,
+    listLocalSecrets,
     cloud: cloudSecretsBinding(env),
   });
 });

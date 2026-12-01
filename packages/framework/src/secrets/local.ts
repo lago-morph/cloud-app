@@ -5,9 +5,9 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { secretLocation } from "../config/secret-locations.js";
-import { addMissingDevSecrets, setDevVar } from "./dev-vars.js";
+import { addMissingDevSecrets, readDevVars, setDevVar } from "./dev-vars.js";
 import { DEV_GENERATED_SECRETS } from "./local-names.js";
-import type { FrameworkSecretName } from "./names.js";
+import type { GeneratedSecretSpec } from "./names.js";
 
 export const DEV_VARS_FILE = ".dev.vars";
 
@@ -33,13 +33,21 @@ export async function setLocalSecret(appDir: string, name: string, value: string
 }
 
 /**
- * Called by `dev`: generates each missing development-only framework secret into `.dev.vars`,
- * never overwriting a value. Returns the names generated (never the values).
+ * Called by `dev` on every start: generates each missing development-only framework secret and
+ * each of the app's declared generated secrets (SEC-REQ-006) into `.dev.vars`, never overwriting
+ * a value. Returns the names generated (never the values).
  */
-export async function ensureDevSecrets(appDir: string): Promise<FrameworkSecretName[]> {
+export async function ensureDevSecrets(appDir: string, generated: readonly GeneratedSecretSpec[] = []): Promise<string[]> {
   const path = join(appDir, DEV_VARS_FILE);
-  const { text, added } = addMissingDevSecrets(await readText(path));
+  const { text, added } = addMissingDevSecrets(await readText(path), generated);
   if (added.length === 0) return [];
   await writeText(path, text);
-  return DEV_GENERATED_SECRETS.filter((name) => added.includes(secretLocation("local", name)));
+  const names: string[] = [...DEV_GENERATED_SECRETS, ...generated.map((g) => g.name)];
+  return names.filter((name, i) => names.indexOf(name) === i && added.includes(secretLocation("local", name)));
+}
+
+/** `secrets list --target local`: the locations in `.dev.vars` that hold a non-empty value (never the values). */
+export async function listLocalSecrets(appDir: string): Promise<ReadonlySet<string>> {
+  const vars = readDevVars(await readText(join(appDir, DEV_VARS_FILE)));
+  return new Set(Object.entries(vars).flatMap(([location, value]) => (value === "" ? [] : [location])));
 }

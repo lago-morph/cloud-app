@@ -30,29 +30,28 @@ function wranglerRead(text: string): Record<string, string> {
 const dummy = (label: string) => `${label}-${crypto.randomUUID()}`;
 
 describe("generating missing development-only framework secrets (secrets.md §2 Local)", () => {
-  it("adds the session key, the auth secret and the local ticket key, each from at least PAR-253 (32) random bytes", () => {
+  it("adds the session key and the local ticket key, each from at least PAR-253 (32) random bytes; no frameworkAuthSecret (DEC-0698, ca-qsy.3)", () => {
     const { text, added } = addMissingDevSecrets("");
-    expect([...added].sort()).toEqual(["SECRET_FRAMEWORK_AUTH_SECRET", "SECRET_FRAMEWORK_LOCAL_TICKET_KEY", "SECRET_FRAMEWORK_SESSION_KEY"]);
+    expect([...added].sort()).toEqual(["SECRET_FRAMEWORK_LOCAL_TICKET_KEY", "SECRET_FRAMEWORK_SESSION_KEY"]);
     const read = wranglerRead(text);
+    expect(read).not.toHaveProperty("SECRET_FRAMEWORK_AUTH_SECRET");
     const session = read.SECRET_FRAMEWORK_SESSION_KEY!;
-    const auth = read.SECRET_FRAMEWORK_AUTH_SECRET!;
     const ticket = read.SECRET_FRAMEWORK_LOCAL_TICKET_KEY!;
-    for (const key of [session, auth, ticket]) {
+    for (const key of [session, ticket]) {
       expect(key).toMatch(/^[A-Za-z0-9_-]{43,}$/);
       expect(Buffer.from(key, "base64url").length).toBeGreaterThanOrEqual(32);
     }
-    expect(new Set([session, auth, ticket]).size).toBe(3);
+    expect(new Set([session, ticket]).size).toBe(2);
     expect(addMissingDevSecrets("").text).not.toBe(text);
   });
 
   it("never overwrites an existing value and changes nothing when all are present", () => {
     const session = dummy("s");
-    const auth = dummy("a");
     const ticket = dummy("t");
-    const before = `SECRET_API_KEY=a\nSECRET_FRAMEWORK_SESSION_KEY=${session}\nSECRET_FRAMEWORK_AUTH_SECRET=${auth}\nSECRET_FRAMEWORK_LOCAL_TICKET_KEY='${ticket}'\n`;
+    const before = `SECRET_API_KEY=a\nSECRET_FRAMEWORK_SESSION_KEY=${session}\nSECRET_FRAMEWORK_LOCAL_TICKET_KEY='${ticket}'\n`;
     expect(addMissingDevSecrets(before)).toEqual({ text: before, added: [] });
     const partial = addMissingDevSecrets(`SECRET_FRAMEWORK_SESSION_KEY=${session}\n`);
-    expect(partial.added).toEqual(["SECRET_FRAMEWORK_AUTH_SECRET", "SECRET_FRAMEWORK_LOCAL_TICKET_KEY"]);
+    expect(partial.added).toEqual(["SECRET_FRAMEWORK_LOCAL_TICKET_KEY"]);
     expect(wranglerRead(partial.text).SECRET_FRAMEWORK_SESSION_KEY).toBe(session);
   });
 
@@ -60,6 +59,55 @@ describe("generating missing development-only framework secrets (secrets.md §2 
     const { text, added } = addMissingDevSecrets("SECRET_FRAMEWORK_SESSION_KEY=\n");
     expect(added).toContain("SECRET_FRAMEWORK_SESSION_KEY");
     expect(wranglerRead(text).SECRET_FRAMEWORK_SESSION_KEY).toMatch(/^[A-Za-z0-9_-]{43,}$/);
+  });
+});
+
+describe("generating the app's declared generated secrets into .dev.vars (SEC-REQ-006, PL-11)", () => {
+  const framework = ["SECRET_FRAMEWORK_SESSION_KEY", "SECRET_FRAMEWORK_LOCAL_TICKET_KEY"];
+
+  it("adds each absent generated secret with exactly its declared number of random bytes, base64url without padding", () => {
+    const { text, added } = addMissingDevSecrets("", [
+      { name: "signingKey", bytes: 32 },
+      { name: "shortKey", bytes: 16 },
+      { name: "longKey", bytes: 256 },
+      { name: "oddKey", bytes: 17 },
+    ]);
+    expect(added).toEqual([...framework, "SECRET_SIGNING_KEY", "SECRET_SHORT_KEY", "SECRET_LONG_KEY", "SECRET_ODD_KEY"]);
+    const read = wranglerRead(text);
+    for (const [location, bytes] of [["SECRET_SIGNING_KEY", 32], ["SECRET_SHORT_KEY", 16], ["SECRET_LONG_KEY", 256], ["SECRET_ODD_KEY", 17]] as const) {
+      const value = read[location]!;
+      expect(value, location).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(Buffer.from(value, "base64url").length, location).toBe(bytes);
+      expect(Buffer.from(value, "base64url").toString("base64url"), location).toBe(value);
+    }
+  });
+
+  it("never regenerates a generated secret that has a value, set by the owner or generated before", () => {
+    const owner = dummy("owner");
+    const first = addMissingDevSecrets(`SECRET_OWNER_KEY=${owner}\n`, [
+      { name: "ownerKey", bytes: 32 },
+      { name: "signingKey", bytes: 32 },
+    ]);
+    expect(first.added).toEqual([...framework, "SECRET_SIGNING_KEY"]);
+    expect(wranglerRead(first.text).SECRET_OWNER_KEY).toBe(owner);
+    const again = addMissingDevSecrets(first.text, [
+      { name: "ownerKey", bytes: 32 },
+      { name: "signingKey", bytes: 32 },
+    ]);
+    expect(again).toEqual({ text: first.text, added: [] });
+  });
+
+  it("a generated secret whose assignment is empty is filled; one declared with a new length keeps its value", () => {
+    const filled = addMissingDevSecrets("SECRET_SIGNING_KEY=\n", [{ name: "signingKey", bytes: 32 }]);
+    expect(filled.added).toContain("SECRET_SIGNING_KEY");
+    const value = wranglerRead(filled.text).SECRET_SIGNING_KEY!;
+    expect(Buffer.from(value, "base64url").length).toBe(32);
+    expect(addMissingDevSecrets(filled.text, [{ name: "signingKey", bytes: 64 }]).added).toEqual([]);
+  });
+
+  it("two generated secrets never get the same value", () => {
+    const read = wranglerRead(addMissingDevSecrets("", [{ name: "a", bytes: 16 }, { name: "b", bytes: 16 }]).text);
+    expect(read.SECRET_A).not.toBe(read.SECRET_B);
   });
 });
 

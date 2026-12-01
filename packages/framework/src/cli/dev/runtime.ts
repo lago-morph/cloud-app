@@ -226,7 +226,10 @@ function stopRequested(): Promise<void> {
 
 export function realDevDeps(): DevDeps {
   return {
-    build: async (appDir) => ({ app: (await buildApp({ appDir, target: "local", stage: "local" })).deployment.app }),
+    build: async (appDir) => {
+      const built = await buildApp({ appDir, target: "local", stage: "local" });
+      return { app: built.deployment.app, generatedSecrets: built.generatedSecrets };
+    },
     ensureDevSecrets,
     migrate,
     startWorker,

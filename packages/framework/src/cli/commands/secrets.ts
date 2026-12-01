@@ -4,17 +4,26 @@
  * (CLI-REQ-004). Locally the value goes to `<app>/.dev.vars` as `SECRET_<NAME>`; the stage is
  * accepted but unused locally (one `.dev.vars`, DEC-0158). On a cloud the value goes to the
  * stage's store through `cloud` (`secrets-cloud.ts`, D-05).
+ *
+ * `secrets list --target <t> --stage <s>` (SEC-REQ-007, DEC-0855): each declared secret and each
+ * generated framework secret, set or missing, never a value (`list-command.ts`). Locally it reads
+ * `.dev.vars`; on a cloud the stage's secret names. Exit status 0 whatever is missing.
  */
 import { secretLocation } from "../../config/secret-locations.js";
+import { localSetNames, parseSecretsListArgs, secretsListReport } from "../../secrets/list-command.js";
+import { declaredSecretNames } from "../../secrets/names.js";
+import type { SecretDeclaration } from "../../secrets/public.js";
 import { checkSettableName, parseSecretsSetArgs, readSecretValue, SecretsSetUsageError } from "../../secrets/set-command.js";
 import { UsageError } from "../args.js";
-import { EXIT, type Command } from "../io.js";
+import { EXIT, type CliIo, type Command } from "../io.js";
 import type { CloudSecrets } from "./secrets-cloud.js";
 
 export interface SecretsDeps {
-  /** The secret names the app in `appDir` declares. */
-  loadDeclaredSecrets(appDir: string): Promise<readonly string[]>;
+  /** The secrets the app in `appDir` declares: names and generated entries. */
+  loadDeclaredSecrets(appDir: string): Promise<readonly SecretDeclaration[]>;
   setLocalSecret(appDir: string, name: string, value: string): Promise<void>;
+  /** The `.dev.vars` locations in `appDir` that hold a non-empty value (never the values). */
+  listLocalSecrets(appDir: string): Promise<ReadonlySet<string>>;
   /** The cloud targets' store (D-05); without it a cloud target fails naming the prerequisite. */
   readonly cloud?: CloudSecrets;
 }
@@ -29,20 +38,38 @@ async function usage<T>(fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
+const SUBCOMMANDS = "the secrets subcommands are: secrets set <name> --target <t> --stage <s> (value on standard input), and secrets list --target <t> --stage <s>";
+
+function unavailable(command: string, target: string, io: CliIo): number {
+  io.stderr(`${command} --target ${target} is not available yet: it requires the Cloudflare provisioning operations (work item D-05)\n`);
+  return EXIT.failed;
+}
+
+async function list(deps: SecretsDeps, args: readonly string[], io: CliIo): Promise<number> {
+  const { target, stage } = await usage(() => parseSecretsListArgs(args));
+  if (target !== "local") {
+    if (deps.cloud === undefined) return unavailable("secrets list", target, io);
+    const refused = deps.cloud.refuse(target, stage, io, "secrets list");
+    if (refused !== undefined) return refused;
+  }
+  const declared = await deps.loadDeclaredSecrets(io.cwd);
+  const set = target !== "local" && deps.cloud !== undefined ? await deps.cloud.list(io.cwd, target, stage) : localSetNames(declared, await deps.listLocalSecrets(io.cwd));
+  io.stdout(`${secretsListReport({ target, stage, declared, set }).join("\n")}\n`);
+  return EXIT.ok;
+}
+
 export function secretsCommand(deps: SecretsDeps): Command {
   return async (args, io) => {
     const [sub, ...rest] = args;
-    if (sub !== "set") throw new UsageError("the only secrets subcommand is: secrets set <name> --target <t> --stage <s> (value on standard input)");
+    if (sub === "list") return list(deps, rest, io);
+    if (sub !== "set") throw new UsageError(SUBCOMMANDS);
     const { name, target, stage } = await usage(() => parseSecretsSetArgs(rest));
     if (target !== "local") {
-      if (deps.cloud === undefined) {
-        io.stderr(`secrets set --target ${target} is not available yet: it requires the Cloudflare provisioning operations (work item D-05)\n`);
-        return EXIT.failed;
-      }
+      if (deps.cloud === undefined) return unavailable("secrets set", target, io);
       const refused = deps.cloud.refuse(target, stage, io);
       if (refused !== undefined) return refused;
     }
-    const declared = await deps.loadDeclaredSecrets(io.cwd);
+    const declared = declaredSecretNames(await deps.loadDeclaredSecrets(io.cwd));
     await usage(() => checkSettableName(name, declared));
     const value = await usage(() => readSecretValue(io.stdin));
     if (target !== "local" && deps.cloud !== undefined) {

@@ -35,12 +35,27 @@ describe("[SEC-AC-003] local setSecret writes SECRET_<NAME> into the app's .dev.
 });
 
 describe("dev: generating missing development-only framework secrets into .dev.vars", () => {
-  it("creates them when absent and leaves existing values unchanged on the next run", async () => {
+  it("creates them when absent and leaves existing values unchanged on the next run; no frameworkAuthSecret (DEC-0698, ca-qsy.3)", async () => {
     const first = await ensureDevSecrets(dir);
-    expect([...first].sort()).toEqual(["frameworkAuthSecret", "frameworkLocalTicketKey", "frameworkSessionKey"]);
-    expect(readDevVars(await devVars())).toHaveProperty("SECRET_FRAMEWORK_AUTH_SECRET");
+    expect([...first].sort()).toEqual(["frameworkLocalTicketKey", "frameworkSessionKey"]);
+    expect(readDevVars(await devVars())).not.toHaveProperty("SECRET_FRAMEWORK_AUTH_SECRET");
     const text = await devVars();
     expect(await ensureDevSecrets(dir)).toEqual([]);
+    expect(await devVars()).toBe(text);
+  });
+
+  it("also generates the app's declared generated secrets, returning their names, never their values (SEC-REQ-006)", async () => {
+    const owner = dummy("owner");
+    await writeFile(join(dir, ".dev.vars"), `SECRET_API_KEY=${owner}\n`);
+    const first = await ensureDevSecrets(dir, [{ name: "signingKey", bytes: 48 }, { name: "apiKey", bytes: 32 }]);
+    expect(first).toEqual(["frameworkSessionKey", "frameworkLocalTicketKey", "signingKey"]);
+    const vars = readDevVars(await devVars());
+    expect(vars.SECRET_API_KEY).toBe(owner);
+    expect(Buffer.from(vars.SECRET_SIGNING_KEY!, "base64url").length).toBe(48);
+    for (const value of Object.values(vars)) expect(first.join(" ")).not.toContain(value);
+    expect((await stat(join(dir, ".dev.vars"))).mode & 0o777).toBe(0o600);
+    const text = await devVars();
+    expect(await ensureDevSecrets(dir, [{ name: "signingKey", bytes: 48 }])).toEqual([]);
     expect(await devVars()).toBe(text);
   });
 });

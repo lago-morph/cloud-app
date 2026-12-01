@@ -46,8 +46,9 @@ describe("runLocalSetup (plan-setup-wizard §3.1, §4.3 step 0)", () => {
       ["gitignore", "applied"],
     ]);
     const vars = readDevVars(readFileSync(join(dir, ".dev.vars"), "utf8"));
-    expect(Object.keys(vars).sort()).toEqual(["SECRET_API_KEY", "SECRET_FRAMEWORK_AUTH_SECRET", "SECRET_FRAMEWORK_LOCAL_TICKET_KEY", "SECRET_FRAMEWORK_SESSION_KEY"]);
-    expect(new Set(Object.values(vars)).size).toBe(4);
+    // No frameworkAuthSecret: retired with the password provider (DEC-0698, ca-qsy.3).
+    expect(Object.keys(vars).sort()).toEqual(["SECRET_API_KEY", "SECRET_FRAMEWORK_LOCAL_TICKET_KEY", "SECRET_FRAMEWORK_SESSION_KEY"]);
+    expect(new Set(Object.values(vars)).size).toBe(3);
     for (const v of Object.values(vars)) expect(Buffer.from(v, "base64url")).toHaveLength(32);
     expect(statSync(join(dir, ".dev.vars")).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toMatch(/^node_modules\/\n[\s\S]*\n\.env\.cloudflare\n$/);
@@ -66,10 +67,20 @@ describe("runLocalSetup (plan-setup-wizard §3.1, §4.3 step 0)", () => {
   it("never changes a value that is set, and fills an empty one", async () => {
     const dir = project({ ".dev.vars": "SECRET_API_KEY=mine\nSECRET_FRAMEWORK_SESSION_KEY=\n" });
     const r = await runLocalSetup(dir, fakes());
-    expect(r[1]).toMatchObject({ result: "applied", message: "set a random local value for frameworkSessionKey, frameworkAuthSecret, frameworkLocalTicketKey in .dev.vars" });
+    expect(r[1]).toMatchObject({ result: "applied", message: "set a random local value for frameworkSessionKey, frameworkLocalTicketKey in .dev.vars" });
     const vars = readDevVars(readFileSync(join(dir, ".dev.vars"), "utf8"));
     expect(vars.SECRET_API_KEY).toBe("mine");
     expect(vars.SECRET_FRAMEWORK_SESSION_KEY).not.toBe("");
+  });
+
+  it("a generated secret gets its declared number of bytes; a plain secret gets PAR-253's 32 (SEC-REQ-006)", async () => {
+    const dir = project();
+    const r = await runLocalSetup(dir, fakes({ declaredSecrets: () => Promise.resolve(["apiKey", { name: "signingKey", generate: { bytes: 64 } }, { name: "shortKey", generate: { bytes: 16 } }]) }));
+    expect(r[1]).toMatchObject({ result: "applied", message: "set a random local value for frameworkSessionKey, frameworkLocalTicketKey, apiKey, signingKey, shortKey in .dev.vars" });
+    const vars = readDevVars(readFileSync(join(dir, ".dev.vars"), "utf8"));
+    expect(Buffer.from(vars.SECRET_API_KEY!, "base64url")).toHaveLength(32);
+    expect(Buffer.from(vars.SECRET_SIGNING_KEY!, "base64url")).toHaveLength(64);
+    expect(Buffer.from(vars.SECRET_SHORT_KEY!, "base64url")).toHaveLength(16);
   });
 
   it("installs missing dependencies first, and warns (without failing the other steps) when npm install fails", async () => {

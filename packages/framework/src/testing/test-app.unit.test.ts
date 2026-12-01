@@ -106,6 +106,31 @@ describe("createTestApp", { timeout: 60_000 }, () => {
     expect(await code(await without.request("/api/secret"))).toBe("SEC.MISSING");
   });
 
+  it("gives a declared generated secret a fresh value of its declared bytes unless the secrets option sets it (SEC-REQ-006)", async () => {
+    const generatedApp = defineApp({
+      name: "testappgen",
+      config: {},
+      secrets: ["apiKey", { name: "signingKey", generate: { bytes: 48 } }],
+      tables: {},
+      routes: (api) => {
+        api.get("/key", async (c) => c.json({ value: await c.var.secrets.get("signingKey") }));
+        api.get("/api-key", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
+      },
+    });
+    const first = await createTestApp(generatedApp);
+    apps.push(first);
+    const value = ((await (await first.request("/api/key")).json()) as { value: string }).value;
+    expect(Buffer.from(value, "base64url")).toHaveLength(48);
+    // A plain secret is still missing without the option.
+    expect(await code(await first.request("/api/api-key"))).toBe("SEC.MISSING");
+    const second = await createTestApp(generatedApp);
+    apps.push(second);
+    expect(((await (await second.request("/api/key")).json()) as { value: string }).value).not.toBe(value);
+    const given = await createTestApp(generatedApp, { secrets: { signingKey: "fixed-for-test" } });
+    apps.push(given);
+    expect(await (await given.request("/api/key")).json()).toEqual({ value: "fixed-for-test" });
+  });
+
   it("returns log entries in order, with the request ID", async () => {
     const t = await open();
     await t.request("/api/log");
