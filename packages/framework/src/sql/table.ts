@@ -318,6 +318,24 @@ export function checkUpdateSet(table: unknown, set: unknown): void {
   }
 }
 
+/**
+ * The names of the tables `table`'s `ref()` columns point at (itself included for a self
+ * reference), for ordering whole-table deletes and inserts (the local test controls, DEC-0880).
+ * A table not made by `defineTable`, or a ref whose target cannot be resolved, adds nothing.
+ */
+export function referencedTables(table: unknown): string[] {
+  const def = tableDefinition(table);
+  if (def === undefined) return [];
+  const names = new Set<string>();
+  for (const spec of Object.values(def.columns)) {
+    if (spec.kind !== "ref") continue;
+    const target = spec.target?.();
+    const owner = typeof target === "object" && target !== null ? columnOwners.get(target) : undefined;
+    if (owner !== undefined) names.add(owner.entry.def.name);
+  }
+  return [...names];
+}
+
 function resolveRef(table: string, key: string, spec: ColumnSpec, dialect: Dialect): unknown {
   const target = spec.target?.();
   const owner = typeof target === "object" && target !== null ? columnOwners.get(target) : undefined;

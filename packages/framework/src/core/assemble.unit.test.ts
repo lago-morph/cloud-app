@@ -92,7 +92,23 @@ describe("assembleApp: middleware order and c.var", () => {
       }),
     );
     await hono.request("/api/vars");
-    expect(keys).toEqual(["config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"]);
+    expect(keys).toEqual(["clock", "config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"]);
+  });
+
+  it(tag("CORE-AC-009", "c.var.clock reads the runtime's clock, so a test can move the app's time"), async () => {
+    let t = 1_000_000;
+    const { hono } = app((api) => api.get("/now", (c) => c.json({ now: c.var.clock.now() })), { clock: { now: () => t } });
+    expect(await (await hono.request("/api/now")).json()).toEqual({ now: 1_000_000 });
+    t += 86_400_000;
+    expect(await (await hono.request("/api/now")).json()).toEqual({ now: 87_400_000 });
+  });
+
+  it(tag("CORE-AC-009", "without a runtime clock, c.var.clock is real time"), async () => {
+    const { hono } = app((api) => api.get("/now", (c) => c.json({ now: c.var.clock.now() })));
+    const before = Date.now();
+    const { now } = (await (await hono.request("/api/now")).json()) as { now: number };
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
   });
 
   it(tag("CORE-AC-003", "forged Host and forwarding headers do not change c.var.deployment"), async () => {

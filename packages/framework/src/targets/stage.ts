@@ -72,8 +72,12 @@ export interface StageOptions {
   readonly cookies?: CookieSettings;
   /** The authentication mock: only locally and on test stages. */
   readonly mock?: AuthMock;
-  /** AUTH's clock and retry wait (`createTestApp`'s test clock); default the real ones. */
-  readonly authClock?: { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> };
+  /**
+   * The stage's clock (CORE-REQ-008): `c.var.clock` and AUTH's time; `sleep` is AUTH's retry wait
+   * (`createTestApp` moves the clock instead of waiting). Default real time and a real wait. The
+   * local runtime and `createTestApp` pass a movable clock (DEC-0878).
+   */
+  readonly clock?: { readonly now: () => number; readonly sleep?: (ms: number) => Promise<void> };
   /** The stage's real login provider (the auth-app provider, built per request), or the stub in tests. */
   readonly provider?: LoginProvider | ((c: RuntimeContext) => LoginProvider);
   /** Further framework routes under `/api` (the local file-transfer route). */
@@ -120,11 +124,13 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     ...(options.provider === undefined ? {} : { provider: options.provider }),
     ...(options.mock === undefined ? {} : { mock: options.mock }),
     ...(options.cookies === undefined ? {} : { cookies: options.cookies }),
-    ...(options.authClock === undefined ? {} : { now: options.authClock.now, sleep: options.authClock.sleep }),
+    ...(options.clock === undefined ? {} : { now: options.clock.now }),
+    ...(options.clock?.sleep === undefined ? {} : { sleep: options.clock.sleep }),
   });
 
   const app = assembleApp(defined, {
     deployment,
+    ...(options.clock === undefined ? {} : { clock: { now: options.clock.now } }),
     createLog: requestLog(deployment, options),
     createServices: (env, _deployment, log) => {
       const handles = options.sql(env, log);

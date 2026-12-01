@@ -16,6 +16,8 @@ export function refRoutes(api: Api): void {
 
   api.get("/ref/request-id", (c) => c.json({ requestId: c.var.requestId }));
 
+  api.get("/ref/clock", (c) => c.json({ now: c.var.clock.now() }));
+
   api.get("/ref/throw-plain", () => {
     throw new Error("reference plain error");
   });
