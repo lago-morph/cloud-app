@@ -66,6 +66,11 @@
       "paths": ["tests/compliance/criteria/**", "tests/compliance/e2e/**"],
       "reads": "every criterion and scenario test, as the runners list them: E2E-004's offline Cloudflare coverage test lists the driver's Cloudflare selection, so a tag changed or removed there must run it (DEC-0783)",
       "direct": ["tests/compliance/coverage"]
+    },
+    {
+      "paths": ["tests/compliance/e2e/support/forward-proxy.mjs", "tests/compliance/e2e/support/forward-proxy.ts"],
+      "reads": "the real forward proxy process CLI-AC-010's integration test runs requests through (DEC-0903)",
+      "direct": ["packages/framework/test/integration/cli"]
     }
   ],
   "unitTests": ["**/*.unit.test.ts"],

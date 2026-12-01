@@ -136,8 +136,10 @@ describe("[COMPL-AC-002] the real documents", () => {
     // 16, plus E2E-017 (v0.2.0 setup, DEC-0763) and E2E-018 (sign-in, DEC-0764). E2E-019 (upgrade, DEC-0767) is retired (DEC-0804).
     // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19.
     // Then plus E2E-065 (probe, DEC-0914): 20.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(20);
+    // Then plus E2E-061 (a cloud command behind a declared proxy, DEC-0903): 21.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(21);
     expect(ids).toContain("E2E-020");
+    expect(ids).toContain("E2E-061");
     expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);
     // then less the retired DEMO-AC-011, plus AUTH-AC-015, PWD-AC-010, CLI-AC-006 and CLI-AC-007 (DEC-0522, DEC-0526).
@@ -149,11 +151,12 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus SKILL-AC-009 (--force keeps every existing file, DEC-0818): 140.
     // Then plus HTTP-AC-008 (the server html helper, DEC-0838): 141.
     // Then plus CLI-AC-010 (probe, DEC-0914): 142.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(142);
+    // Then plus CLI-AC-011 (the declared proxy, DEC-0902): 143.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(143);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");
-    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "CLI-AC-010", "SETUP-AC-012", "SETUP-AC-013", "SKILL-AC-009", "E2E-065"]) expect(ids).toContain(id);
+    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "CLI-AC-010", "SETUP-AC-012", "SETUP-AC-013", "SKILL-AC-009", "CLI-AC-011", "E2E-065"]) expect(ids).toContain(id);
     for (const id of ["CLI-AC-006", "CLI-AC-007"]) expect(ids).not.toContain(id);
   });
 
