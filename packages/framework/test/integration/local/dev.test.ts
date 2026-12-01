@@ -130,6 +130,65 @@ describe("local state (LOCAL-REQ-002)", () => {
   );
 });
 
+describe("local test controls under dev, on workerd (CORE-REQ-009)", () => {
+  let app: FixtureApp | undefined;
+  let dev: DevServer | undefined;
+
+  beforeAll(async () => {
+    app = await FixtureApp.create({ layers: ["apps/base", "local/app"] });
+    dev = await startDev(app);
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await dev?.process.stop();
+    await app?.dispose();
+  });
+
+  const json = async (path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> => {
+    if (dev === undefined) throw new Error("dev did not start");
+    const res = await http(dev.port, path, body === undefined ? {} : { method: "POST", headers: { origin: dev.origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, body: res.body === "" ? {} : (JSON.parse(res.body) as Record<string, unknown>) };
+  };
+
+  it(tag("CORE-AC-010", "the clock routes move c.var.clock in the Worker, and a session ends when the clock passes its lifetime"), async () => {
+    const appNow = async (): Promise<number> => (await json("/api/clock")).body["now"] as number;
+    expect(Math.abs((await appNow()) - Date.now())).toBeLessThan(60_000);
+    const set = await json("/api/__framework/test/clock", { set: Date.UTC(2030, 0, 1) });
+    expect(set.status).toBe(200);
+    expect(Math.abs((await appNow()) - Date.UTC(2030, 0, 1))).toBeLessThan(60_000);
+    expect(Math.abs(((await json("/api/__framework/test/clock")).body["now"] as number) - Date.UTC(2030, 0, 1))).toBeLessThan(60_000);
+    expect((await json("/api/__framework/test/clock", { real: true })).status).toBe(200);
+
+    if (dev === undefined) return;
+    const login = await http(dev.port, "/api/auth/mock-login", {
+      method: "POST",
+      headers: { origin: dev.origin, "content-type": "application/json" },
+      body: JSON.stringify({ level: "user", id: "u_clocktest" }),
+    });
+    expect(login.status, login.body).toBe(204);
+    const cookie = (([] as string[]).concat(login.headers["set-cookie"] ?? []).find((c) => c.startsWith("session_local=")) ?? "").split(";")[0] ?? "";
+    const whoami = async (): Promise<unknown> => JSON.parse((await http(dev?.port ?? 0, "/api/whoami", { headers: { cookie } })).body);
+    expect(await whoami()).toMatchObject({ level: "user", id: "u_clocktest" });
+    expect((await json("/api/__framework/test/clock", { advance: 12 * 60 * 60 * 1000 + 60_000 })).status).toBe(200);
+    expect(await whoami()).toEqual({ level: "anonymous" });
+    expect((await json("/api/__framework/test/clock", { real: true })).status).toBe(200);
+    expect(await whoami()).toMatchObject({ level: "user", id: "u_clocktest" });
+  });
+
+  it(tag("CORE-AC-010", "reset clears SQL, KV and files in the running Worker without a restart, and a seed is what the app then reads"), async () => {
+    expect((await json("/api/state", {})).status).toBe(204);
+    expect((await json("/api/state")).body).toEqual({ rows: 1, kv: "kept", file: "kept" });
+    const reset = await json("/api/__framework/test/reset", {});
+    expect(reset.status, JSON.stringify(reset.body)).toBe(200);
+    expect((await json("/api/state")).body).toEqual({ rows: 0, kv: null, file: null });
+    const seeded = await json("/api/__framework/test/reset", { seed: { items: [{ id: "6f9619ff-8b86-4011-b42d-00c04fc964ff", title: "persisted-row", createdAt: 0 }] } });
+    expect(seeded.status, JSON.stringify(seeded.body)).toBe(200);
+    expect(seeded.body).toEqual({ seeded: { items: 1 } });
+    expect((await json("/api/state")).body).toEqual({ rows: 1, kv: null, file: null });
+    expect((await json("/api/__framework/test/reset", {})).status).toBe(200);
+  });
+});
+
 describe("consistent local origin (LOCAL-REQ-004)", () => {
   let app: FixtureApp | undefined;
   let dev: DevServer | undefined;
