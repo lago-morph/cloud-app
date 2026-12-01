@@ -266,6 +266,23 @@ Pass:
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
+#### E2E-045 — The app's e2e layer on the framework's Playwright configuration
+Verifies: SYS-REQ-022, SYS-REQ-025, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+In a copy of the template, whose `playwright.config.ts` is the framework's `defineE2eConfig` call (DEC-0870..DEC-0873):
+1. Run its `e2e-api` and `e2e-ui` projects with the pinned browser installed.
+2. Switch the copy to both device classes (`uiDevices: ["phone", "desktop"]`) and run `--project e2e-ui` with `APP_E2E_BROWSER` naming a Chromium executable on the machine, while the pinned browsers' directory (`PLAYWRIGHT_BROWSERS_PATH`) is empty.
+3. With the browsers' directory empty and no override, run `e2e-api` and `e2e-ui` again.
+
+Expected errors and edge cases: no browser at all (step 3); a phone and a desktop project from one spec (step 2); e2e-api never needs the browser (step 3).
+
+Pass:
+- step 1 passes every e2e-api and e2e-ui test and reports the pinned browser;
+- step 2 passes the UI test in both `e2e-ui-phone` and `e2e-ui-desktop` and reports the override with the executable's path;
+- step 3 still passes every e2e-api test, while e2e-ui fails before its tests with a message naming the options (install the pinned browser only with the user's yes, set `APP_E2E_BROWSER`, report `not-run`) and saying nothing was installed; the UI tests do not run, and the browsers' directory is still empty.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

@@ -38,6 +38,8 @@ These rules govern app agents only; agents implementing the framework fix framew
 
 Amendment (Origin: owner, G3 Q3-05 (a), 2026-12-01, bead ca-cvw.20 · Decision: DEC-0823): the last rule gains one outcome. When the owner, and only the owner, approves an adapted outcome for a blocked requirement, the app agent MUST record it in the entry's *Owner decision* field with the entry's status `adapted`; that requirement then counts as finished with a deviation, and the router's definition of done counts it so, with each deviation listed in the agent's report. The agent MUST never decide an adaptation itself. Without the owner's approval the rule is unchanged. The entry fields above are unchanged; *Owner decision* is an added field.
 
+Amendment (Origin: owner, G3 Q3-07 (a) and Q3-08 (a), 2026-12-01, bead ca-cvw.26 · Decision: DEC-0874): the public exports the first rule allows include `/testing/playwright` in the app's `playwright.config.ts` (CORE-REQ-005). The verify rule (with e2e-ui when a page changed) counts an e2e-ui run with the browser override `APP_E2E_BROWSER` set only if the run reports the override. Setting `APP_E2E_BROWSER` is not a change to a framework version pin.
+
 #### SKILL-REQ-004 — Tested examples
 Origin: provenance-unclear · Derives from: SYS-REQ-029
 
