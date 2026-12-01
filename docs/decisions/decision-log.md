@@ -7929,6 +7929,6 @@ Origin: ai-proposed (testing-standards rule 4; WP-12 acceptance: "e2e (CLI): pro
 - **E2E-065, Where: Local.** On a scratch copy of the template under `dev`: the template's probe passes and its record names `probe`; a probe test expecting the wrong answer fails the run (exit 1, the failing result in the record); a probe test that tries `POST` fails with the refusal and the request never reaches the app; a probe test sending a cookie is refused the same way. The cloud side is CLI-AC-010's.
 - **CLI-AC-010, Where: Local, cloud.** Locally against `dev`; on Cloudflare against a further `test-<random>` stage that stands in for production, removed afterwards (never an app's real production stage). The probe accepts any stage, so the stage's name does not change what is tested.
 - **CLI-AC-001:** `probe` joins the local commands run in both forms (`npx`, npm script) against `dev`.
-- **Tests changed** (rule 8): `commands.test.ts` runs `probe` too (behaviour-changed, DEC-0910).
+- **Tests changed** (rule 8): `commands.test.ts` runs `probe` too (behaviour-changed, DEC-0910); the ID counts in `catalogue.unit.test.ts` (E2E 19 to 20, criteria 140 to 141) and `traceability.unit.test.ts` (159 to 161) (behaviour-changed, this decision).
 - **To reverse:** remove the scenario, the criterion and their tests.
 Item: v0.2.0-rc03 WP-12, bead ca-cvw.31.
