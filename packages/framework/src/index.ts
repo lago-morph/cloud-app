@@ -8,7 +8,8 @@ export type { AppDefinition, AppEnv, DefinedApp, DeploymentIdentity, RequestVars
 export { FrameworkError, ERROR_CATALOGUE } from "./core/public.js";
 export type { ErrorCode, ErrorResponseBody } from "./core/public.js";
 
-export { jsonBody, queryParams, z } from "./http/public.js";
+export { html, jsonBody, queryParams, z } from "./http/public.js";
+export type { HtmlValue, SafeHtml } from "./http/public.js";
 
 export {
   defineTable, id, text, integer, number, timestamp, boolean, ref, newId, now, atomic,

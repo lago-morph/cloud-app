@@ -49,6 +49,7 @@ export interface FailingFixture {
 
 const s = (name: string): string => `src/server/fail/${name}.ts`;
 const c = (name: string): string => `src/client/fail/${name}.ts`;
+const sh = (name: string): string => `src/shared/${name}.ts`;
 
 export const RULE_FIXTURES: readonly FailingFixture[] = [
   // allowed-imports
@@ -58,6 +59,8 @@ export const RULE_FIXTURES: readonly FailingFixture[] = [
   { file: s("ai-dynamic-node"), rule: "allowed-imports", what: "a dynamic import of node:os", construct: [/node:os/] },
   { file: s("ai-reexport-node"), rule: "allowed-imports", what: "a re-export of node:fs/promises", construct: [/node:fs\/promises/] },
   { file: s("ai-import-via-reexport"), rule: "allowed-imports", what: "an import of a Node built-in through a local re-export", construct: [/readFile|node:fs/] },
+  // DEC-0840: browser code may value-import shared code, so shared code importing server code stays refused.
+  { file: sh("shared-imports-server"), rule: "allowed-imports", what: "shared code importing server code", construct: [/server\/fail\/tables/] },
   { file: s("ai-drizzle-d1"), rule: "allowed-imports", what: "a Drizzle dialect module (drizzle-orm/d1)", construct: [/drizzle-orm\/d1/] },
   { file: s("ai-drizzle-pg-core"), rule: "allowed-imports", what: "a Drizzle dialect module (drizzle-orm/pg-core)", construct: [/drizzle-orm\/pg-core/] },
   { file: s("ai-pg-view"), rule: "allowed-imports", what: "a view (pgView from a Drizzle dialect module)", construct: [/drizzle-orm\/pg-core|pgView/], sqlFeature: true },
@@ -150,7 +153,9 @@ export const OTHER_CHECK_FIXTURES: readonly FailingFixture[] = [
   { file: s("buffer-use"), rule: null, what: "a server-side Buffer use (fails type checking)", construct: [/Buffer/], typeError: true },
   { file: c("html-inner"), rule: null, what: "a raw-HTML insertion (innerHTML) in browser code", construct: [/innerHTML/] },
   { file: c("html-insert-adjacent"), rule: null, what: "a raw-HTML insertion (insertAdjacentHTML) in browser code", construct: [/insertAdjacentHTML/] },
-  { file: c("shared-value-import"), rule: null, what: "a value import from src/shared/ in browser code", construct: [/shared|noteInput/] },
+  // DEC-0839: no-raw-html also judges server code.
+  { file: s("html-concat"), rule: null, what: "HTML built by string concatenation in server code", construct: [/concatenation/] },
+  { file: s("html-template"), rule: null, what: "HTML built by an untagged interpolating template in server code", construct: [/template/] },
 ];
 
 /** CHECK-AC-002: type escapes (no rule name is specified by check.md). */

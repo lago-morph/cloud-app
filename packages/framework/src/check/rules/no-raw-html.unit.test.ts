@@ -47,7 +47,94 @@ describe("[CHECK-AC-001] raw-HTML sinks in browser code (no-raw-html)", () => {
     expect(forFile(diagnostics, "src/client/ok.ts")).toEqual([]);
   });
 
-  it("applies to browser code only", () => {
+  it("DOM sinks are judged in browser code only", () => {
     expect(rulesFor(diagnostics, "src/server/server-html.ts")).not.toContain("no-raw-html");
   });
+});
+
+const FW = "@lago-morph/prototype-framework";
+const ROUTE = (body: string, imports = ""): string =>
+  `import type { Hono } from "hono";\n${imports}export function routes(api: Hono): void {\n${body}\n}\n`;
+
+/**
+ * Server code (plan PL-03, G3 Q3-11 (a), DEC-0839): HTML built by concatenation or by an
+ * interpolating template without the framework's `html` tag.
+ * Edge cases: a template and a concatenation that look like markup, anywhere in server code (a
+ * helper function's return value included); a body passed to `c.html()` or to an HTML
+ * `new Response()` that shows no markup (variables only), also through a `const`; `String.raw` and
+ * an app's own tag; `+=` building a page. Allowed: the framework's `html` (also renamed on import,
+ * nested, in arrays), static HTML with no interpolation, interpolating text that is not markup
+ * (`value <${x}>`, `a < b`), and the same templates in test and shared code (not judged here).
+ */
+const SERVER_FILES: Record<string, string> = {
+  "src/server/concat.ts": ROUTE(`  api.get("/", (c) => c.html("<p>Hello " + (c.req.query("q") ?? "") + "</p>"));`),
+  "src/server/template.ts": ROUTE(`  api.get("/", (c) => c.html(\`<p>Hello \${c.req.query("q") ?? ""}</p>\`));`),
+  "src/server/helper-fn.ts": `export function card(name: string): string {\n  return \`<div class="card">\${name}</div>\`;\n}\n`,
+  "src/server/response.ts": `export const page = (name: string): Response => new Response(\`<h1>\${name}</h1>\`, { headers: { "content-type": "text/html" } });\n`,
+  "src/server/no-markup.ts": ROUTE(`  api.get("/", (c) => {\n    const head = c.req.query("h") ?? "";\n    const body = c.req.query("b") ?? "";\n    const page = head + body;\n    return c.html(page);\n  });`),
+  "src/server/no-markup-response.ts": `export const page = (a: string, b: string): Response => new Response(\`\${a}\${b}\`, { headers: { "Content-Type": "text/html; charset=utf-8" } });\n`,
+  "src/server/string-raw.ts": ROUTE(`  api.get("/", (c) => c.html(String.raw\`<p>\${c.req.query("q") ?? ""}</p>\`));`),
+  "src/server/own-tag.ts": `const tag = (s: TemplateStringsArray, ...v: unknown[]): string => s.reduce((a, p, i) => a + p + String(v[i] ?? ""), "");\nexport const page = (name: string): string => tag\`<p>\${name}</p>\`;\n`,
+  "src/server/plus-assign.ts": `export function list(items: readonly string[]): string {\n  let out = "<ul>";\n  for (const i of items) out += "<li>" + i + "</li>";\n  return out + "</ul>";\n}\n`,
+  "src/server/html-ok.ts": ROUTE(
+    `  api.get("/", (c) => {\n    const name = c.req.query("q") ?? "";\n    const items = [name, "b"].map((i) => html\`<li>\${i}</li>\`);\n    return c.html(html\`<!doctype html><h1 title="\${name}">\${name}</h1><ul>\${items}</ul>\${h\`<p>\${name}</p>\`}\`);\n  });\n  api.get("/r", (c) => new Response(html\`<p>\${c.req.query("q") ?? ""}</p>\`, { headers: { "content-type": "text/html" } }));\n  api.get("/s", (c) => c.html("<p>static</p>"));\n  api.get("/t", (c) => c.html(\`<p>static</p>\`));`,
+    `import { html } from "${FW}";\nimport { html as h } from "${FW}";\n`,
+  ),
+  "src/server/text-ok.ts": ROUTE(`  api.get("/", (c) => {\n    const x = c.req.query("x") ?? "";\n    const n = Number(x) + 1;\n    c.header("x-note", \`value <\${x}>\`);\n    return c.text(\`a < b and \${x} saved as note \${String(n)}\`);\n  });`),
+  "tests/html.test.ts": `import { expect, it } from "vitest";\nit("x", () => { const n = "a"; expect(\`<p>\${n}</p>\`).toBe("<p>" + n + "</p>"); });\n`,
+  "src/shared/card.ts": `export const card = (name: string): string => \`<div>\${name}</div>\`;\n`,
+};
+
+describe("[CHECK-AC-001] HTML built without the html helper in server code (no-raw-html)", () => {
+  let app: CheckApp;
+  let diagnostics: CheckDiagnostic[];
+
+  beforeAll(async () => {
+    app = await createCheckApp(SERVER_FILES);
+    diagnostics = await app.lint();
+  }, 120_000);
+
+  afterAll(async () => {
+    await app.dispose();
+  });
+
+  const rule = "prototype-framework/no-raw-html";
+  const rejects: [string, RegExp][] = [
+    ["src/server/concat.ts", /concatenation/],
+    ["src/server/template.ts", /template/],
+    ["src/server/helper-fn.ts", /template/],
+    ["src/server/response.ts", /template/],
+    ["src/server/no-markup.ts", /concatenation/],
+    ["src/server/no-markup-response.ts", /template/],
+    ["src/server/string-raw.ts", /String\.raw/],
+    ["src/server/own-tag.ts", /tag/],
+    ["src/server/plus-assign.ts", /concatenation/],
+  ];
+
+  for (const [file, how] of rejects) {
+    it(`rejects ${file}`, () => {
+      const found = forFile(diagnostics, file).filter((d) => d.rule === rule);
+      expect(found.length, JSON.stringify(forFile(diagnostics, file))).toBeGreaterThan(0);
+      expect(found.some((d) => how.test(d.message)), JSON.stringify(found)).toBe(true);
+    });
+  }
+
+  it("the server diagnostic names the html helper, the risk and pages-and-headers.md", () => {
+    const found = forFile(diagnostics, "src/server/template.ts").filter((d) => d.rule === rule);
+    expect(found.map((d) => d.message).join("\n")).toMatch(/\bhtml\b.*tagged template/);
+    expect(found.map((d) => d.message).join("\n")).toMatch(/not escaped/);
+    expect(found.map((d) => d.message).join("\n")).toMatch(/pages-and-headers\.md/);
+  });
+
+  it("reports one diagnostic per construct (a body passed through a const is not reported twice)", () => {
+    expect(forFile(diagnostics, "src/server/template.ts").filter((d) => d.rule === rule)).toHaveLength(1);
+    expect(forFile(diagnostics, "src/server/concat.ts").filter((d) => d.rule === rule)).toHaveLength(1);
+    expect(forFile(diagnostics, "src/server/no-markup.ts").filter((d) => d.rule === rule)).toHaveLength(1);
+  });
+
+  for (const file of ["src/server/html-ok.ts", "src/server/text-ok.ts", "tests/html.test.ts", "src/shared/card.ts"]) {
+    it(`accepts ${file}`, () => {
+      expect(forFile(diagnostics, file), JSON.stringify(forFile(diagnostics, file))).toEqual([]);
+    });
+  }
 });

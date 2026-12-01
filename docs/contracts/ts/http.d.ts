@@ -26,3 +26,27 @@ export declare function jsonBody<T extends z.ZodType>(
 export declare function queryParams<T extends z.ZodType>(
   schema: T,
 ): MiddlewareHandler<Env, string, { in: { query: z.input<T> }; out: { query: z.output<T> } }>;
+
+declare const safeHtmlBrand: unique symbol;
+
+/**
+ * HTML built by `html` (HTTP-REQ-008, DEC-0838): safe to send as a response body, and inserted
+ * unescaped into another `html` template. At run time a `String` object, so `c.html()`,
+ * `new Response()` and template literals take it as text.
+ */
+export type SafeHtml = string & { readonly [safeHtmlBrand]: true };
+
+/** What may be interpolated into `html`. */
+export type HtmlValue = string | number | bigint | boolean | null | undefined | SafeHtml | readonly HtmlValue[];
+
+/**
+ * Tagged template for HTML that server code returns (hard rule 2; HTTP-REQ-008): the template's
+ * own text is markup as written; every interpolated value is escaped for HTML text and quoted
+ * attribute values (`&`, `<`, `>`, `"`, `'`). An earlier `html` result is inserted as it is;
+ * arrays render item by item with nothing between; `null`, `undefined` and booleans render
+ * nothing. Quote every attribute value; never interpolate into `<script>` or `<style>`, an event
+ * handler attribute or a URL attribute (escaping does not make those safe).
+ *
+ * @example c.html(html`<h1>Hello ${name}</h1><ul>${items.map((i) => html`<li>${i}</li>`)}</ul>`)
+ */
+export declare function html(strings: TemplateStringsArray, ...values: readonly HtmlValue[]): SafeHtml;
