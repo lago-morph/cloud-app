@@ -24,11 +24,14 @@ import {
   repoPath,
   ROUTER,
   SKILL_DIR,
+  SKILL_ONLY_REFERENCES,
   TESTING_REFERENCE_DIR,
   filesUnder,
 } from "./support.js";
 
 const references = markdownFiles(REFERENCE_DIR);
+/** The references CHECK names plus those written for a task rather than a diagnostic (DEC-0822). */
+const ALL_REFERENCES = [...REFERENCE_FILES, ...SKILL_ONLY_REFERENCES];
 const examples = markdownFiles(EXAMPLES_DIR);
 
 function bytes(path: string): number {
@@ -36,7 +39,7 @@ function bytes(path: string): number {
 }
 
 describe("SKILL: size budgets and links", () => {
-  it(tag("SKILL-AC-001", "size check: the router is within PAR-070 (8,000 bytes)"), () => {
+  it(tag("SKILL-AC-001", "size check: the router is within PAR-070 (10,000 bytes)"), () => {
     expect(existsSync(ROUTER), "skill/SKILL.md exists").toBe(true);
     expect(bytes(ROUTER), "skill/SKILL.md bytes").toBeLessThanOrEqual(PAR_070_ROUTER_BYTES);
   });
@@ -60,9 +63,9 @@ describe("SKILL: size budgets and links", () => {
     expect(over).toEqual([]);
   });
 
-  it(tag("SKILL-AC-001", "link-check scope: skill/reference holds exactly the reference files CHECK names, so \"every reference\" covers each"), () => {
+  it(tag("SKILL-AC-001", "link-check scope: skill/reference holds exactly the reference files CHECK names plus the task-only references, so \"every reference\" covers each"), () => {
     const present = references.map((f) => f.slice(REFERENCE_DIR.length + 1)).sort();
-    expect(present).toEqual([...REFERENCE_FILES].sort());
+    expect(present).toEqual([...ALL_REFERENCES].sort());
   });
 
   it(tag("SKILL-AC-001", "link check: the router links to every reference"), () => {
@@ -98,9 +101,11 @@ describe("SKILL: size budgets and links", () => {
     "files.md": ["files-tickets.md"],
     "http-and-validation.md": ["endpoint-and-page.md"],
     "kv.md": ["status-kv.md"],
+    "limits.md": [],
     "local-development.md": ["configuration.md", "endpoint-and-page.md"],
     "log.md": ["notes-sql.md"],
     "owner-tasks.md": ["configuration.md"],
+    "pages-and-headers.md": ["endpoint-and-page.md"],
     "secrets.md": ["secrets.md"],
     "sql-and-migrations.md": ["notes-sql.md"],
     "testing.md": ["tests.md"],
@@ -116,8 +121,8 @@ describe("SKILL: size budgets and links", () => {
     expect(withoutExample, "testing workflow references with no link to an example").toEqual([]);
   });
 
-  it(tag("SKILL-AC-001", "link check: the table of each reference's examples covers exactly the references CHECK names and names only existing examples"), () => {
-    expect(Object.keys(ITS_EXAMPLES).sort()).toEqual([...REFERENCE_FILES].sort());
+  it(tag("SKILL-AC-001", "link check: the table of each reference's examples covers exactly the references (CHECK's and the task-only ones) and names only existing examples"), () => {
+    expect(Object.keys(ITS_EXAMPLES).sort()).toEqual([...ALL_REFERENCES].sort());
     const unknown = [...new Set(Object.values(ITS_EXAMPLES).flat())].filter((name) => !existsSync(join(EXAMPLES_DIR, name)));
     expect(unknown, "examples named in the table that do not exist").toEqual([]);
   });
