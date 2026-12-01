@@ -11,9 +11,10 @@ import { ACCOUNT as CLOUD_ACCOUNT, FakeCloud } from "../provision/cloudflare/fak
 import { CLIENT_SECRET_NAMES } from "../provision/cloudflare/oauth-clients.js";
 import { ACCOUNT_SETUP_VERSION } from "../provision/cloudflare/permissions.js";
 import { SIGNING_SECRET_NAMES } from "../provision/cloudflare/r2-token.js";
-import { LOCK_DATABASE } from "../provision/cloudflare/setup-lock.js";
+import { LOCK_DATABASE, readSetupLock } from "../provision/cloudflare/setup-lock.js";
 import { handleAdminRequest, type AdminDeps } from "./app.js";
 import { API_BASE, CLIENT_ID, CLIENT_SECRET, DISCOVERY, fakeCloudflare, ORIGIN, type FakeCloudflare } from "./fake-cloudflare.test-support.js";
+import { SETUP_PAGE_API_REQUEST_CAP, SETUP_PAGE_LOCK_TTL_SECONDS, SETUP_PAGE_SUBREQUEST_BUDGET } from "./params.js";
 import { PAGE_SCOPES } from "./scopes.js";
 import { createSetupPage } from "./setup-page.js";
 
@@ -25,17 +26,24 @@ let logs: string[];
 const jar = new Map<string, string>();
 
 /** The account's API behind the fake Cloudflare: C's FakeCloud, whose D1 runs on real SQLite (the setup lock's too, DEC-0819). */
-const account: CloudflareApi = (method, path, body) => cloud.api(method, path, body);
+const account: CloudflareApi = async (method, path, body) => {
+  await beforeRequest?.(method, path);
+  return cloud.api(method, path, body);
+};
+/** Runs before each account request reaches FakeCloud (a test looks at the lock mid-run). */
+let beforeRequest: ((method: string, path: string) => Promise<void>) | undefined;
 /** The account's D1 databases other than the setup lock's. */
 const dbs = () => cloud.d1Databases.filter((d) => d.name !== LOCK_DATABASE);
 
 const setupPage = createSetupPage({ authAppSource: () => AUTH_SOURCE, frameworkVersion: "0.2.0-test" });
+/** The page under test (a test may replace it with one built with other options). */
+let currentPage = setupPage;
 const deps = (): AdminDeps => ({
   fetch: cf.fetch,
   now: Date.now,
   log: (l) => logs.push(l),
   config: { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, accountId: ACCOUNT, origin: ORIGIN, discoveryUrl: DISCOVERY, apiBase: API_BASE },
-  pages: [setupPage],
+  pages: [currentPage],
 });
 
 async function send(path: string, post = false): Promise<Response> {
@@ -70,6 +78,8 @@ function afterBootstrap(): void {
 
 beforeEach(async () => {
   jar.clear();
+  beforeRequest = undefined;
+  currentPage = setupPage;
   logs = [];
   cloud = new FakeCloud();
   afterBootstrap();
@@ -205,3 +215,117 @@ describe("page 1: account setup", () => {
     for (const t of cf.issued) expect(all).not.toContain(t.access);
   });
 });
+
+/**
+ * The Workers limit of 50 subrequests per request (Workers Free; bug ca-cvw.18, DEC-0918): every
+ * fetch the page's callback request makes counts, the OAuth ones and each Cloudflare API call. From
+ * WP-13's acceptance: the page stays within PAR-536's budget (42, below 50 with headroom) in each
+ * account state; its own cap on API requests (PAR-537) stops it before the runtime would, so the
+ * lock is still freed and the tokens still revoked; and its lock expires PAR-538 (3 minutes) after
+ * its last renewal, so a request the runtime kills does not hold the account's setup for 10 minutes.
+ */
+describe("the Workers subrequest limit (PAR-536, PAR-537, PAR-538)", () => {
+  /** Runs the page once (signing in first); what its callback request sent. */
+  async function measured(): Promise<{ status: number; html: string; fetches: number; api: string[] }> {
+    if (!jar.has("__Host-admin-session")) {
+      const s = await send("/signin", true);
+      await send(cf.consent(s.headers.get("location")!, { sub: "owner" }));
+    }
+    const start = await send("/setup", true);
+    const before = cf.requests.length;
+    const apiBefore = cloud.requests.length;
+    const r = await send(cf.consent(start.headers.get("location")!, { sub: "owner" }));
+    return { status: r.status, html: await r.text(), fetches: cf.requests.length - before, api: cloud.requests.slice(apiBefore) };
+  }
+  const BUDGET = 42;
+
+  it("the budget is 42 subrequests, and the cap with the OAuth requests around it stays within Cloudflare's 50", () => {
+    expect(SETUP_PAGE_SUBREQUEST_BUDGET).toBe(BUDGET);
+    expect(SETUP_PAGE_API_REQUEST_CAP).toBe(43);
+    // Before the page: discovery, token, JWKS, /user (an ID token without email), memberships; after: two revocations.
+    expect(5 + SETUP_PAGE_API_REQUEST_CAP + 2).toBeLessThanOrEqual(50);
+    expect(SETUP_PAGE_LOCK_TTL_SECONDS).toBe(180);
+  });
+
+  it("a new account with no lock database yet (the most requests): the whole setup within the budget", async () => {
+    const r = await measured();
+    expect(r.status, r.html).toBe(200);
+    expect(r.html).toContain(`Recorded account setup version ${String(ACCOUNT_SETUP_VERSION)}.`);
+    expect(r.fetches).toBeLessThanOrEqual(BUDGET);
+  });
+
+  it("an account already set up: within the budget", async () => {
+    await measured();
+    const r = await measured();
+    expect(r.status, r.html).toBe(200);
+    expect(r.fetches).toBeLessThanOrEqual(BUDGET);
+  });
+
+  it("a 0.1.x account whose signing credential moves into Secrets Store: within the budget", async () => {
+    cloud.buckets.set("sst-state", new Set());
+    cloud.addSigningCredential();
+    const r = await measured();
+    expect(r.html).toContain("Moved the R2 signing credential prototype-r2-signing into Secrets Store.");
+    expect(r.fetches).toBeLessThanOrEqual(BUDGET);
+  });
+
+  it("under the lock it inspects again only what it found missing: on a set-up account each bucket is read once", async () => {
+    await measured();
+    const r = await measured();
+    expect(r.status, r.html).toBe(200);
+    for (const b of ["prototype-logs", "sst-state", "prototype-backups"]) expect(r.api.filter((x) => x === `GET /accounts/${ACCOUNT}/r2/buckets/${b}`), b).toHaveLength(1);
+  });
+
+  it("an account with only the buckets: under the lock it still sees what is missing and creates it", async () => {
+    for (const b of ["prototype-logs", "sst-state", "prototype-backups"]) cloud.buckets.set(b, new Set());
+    cloud.lifecycles.set("prototype-backups", []);
+    const r = await measured();
+    expect(r.status, r.html).toBe(200);
+    expect(r.html).toContain("Created the R2 signing credential");
+    expect(cloud.lifecycles.get("prototype-backups")?.length).toBeGreaterThan(0);
+    expect(r.fetches).toBeLessThanOrEqual(BUDGET);
+  });
+
+  it("the cap reached after the lock: the page stops naming the limit and how to finish, keeps what it did, frees the lock; the next run finishes", async () => {
+    currentPage = createSetupPage({ authAppSource: () => AUTH_SOURCE, frameworkVersion: "0.2.0-test", maxApiRequests: 20 });
+    const r = await measured();
+    expect(r.status).toBe(502);
+    expect(r.html).toContain("50 requests");
+    expect(r.html).toContain("run Account setup on the admin app again to finish");
+    expect(r.api.length).toBeLessThanOrEqual(20);
+    expect(cloud.workers.has("prototype-auth")).toBe(true);
+    expect(await readSetupLock(cloud.api, ACCOUNT)).toBeUndefined();
+    for (const t of cf.issued) expect(t.revokedAccess && t.revokedRefresh).toBe(true);
+    currentPage = setupPage;
+    const again = await measured();
+    expect(again.status, again.html).toBe(200);
+    expect(again.html).toContain(`Recorded account setup version ${String(ACCOUNT_SETUP_VERSION)}.`);
+  });
+
+  it("the cap reached before the lock: the page stops and writes nothing", async () => {
+    currentPage = createSetupPage({ authAppSource: () => AUTH_SOURCE, frameworkVersion: "0.2.0-test", maxApiRequests: 4 });
+    const r = await measured();
+    expect(r.status).toBe(502);
+    expect(r.html).toContain("run Account setup on the admin app again to finish");
+    expect(r.api.length).toBeLessThanOrEqual(4);
+    expect(cloud.requests.filter((x) => !x.startsWith("GET "))).toEqual([]);
+    expect(cloud.d1Databases).toEqual([]);
+  });
+
+  it("the page's lock expires 3 minutes after it was taken or renewed, not 10", async () => {
+    const seen: number[] = [];
+    beforeRequest = async (method, path) => {
+      if (method === "PUT" && path.endsWith("/workers/scripts/prototype-auth")) {
+        const lock = await readSetupLock(cloud.api, ACCOUNT);
+        expect(lock?.holder).toBe("the admin app");
+        seen.push(lock!.remainingSeconds);
+      }
+    };
+    const r = await measured();
+    expect(r.status, r.html).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBeGreaterThan(170);
+    expect(seen[0]).toBeLessThanOrEqual(180);
+  });
+});
+
