@@ -19,7 +19,7 @@ Each request handler gets SQL tables, key-value storage, files, configuration, s
 
 ## Install
 
-You need Node.js 22.22.0 and git. Local development needs no account of any kind.
+You need Node.js 22 (22.22.0 or a newer 22.x) and git. Local development needs no account of any kind.
 
 ### Start a new app
 

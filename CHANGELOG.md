@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The skill's `templates/ROOT-CAUSE.md`: the root-cause record of a test failure, in the full form and the light lane's short form (DEC-0824).
 - The skill's `reference/pages-and-headers.md`, describing today's pages and headers; later 0.2.0 changes fill it in (DEC-0822).
 - `html`, a tagged template on the framework's server export for HTML that server code returns: it escapes every value it inserts (`&`, `<`, `>`, `"`, `'`), inserts an earlier `html` result as it is, and works with `c.html()` and `new Response()`. The skill's `reference/pages-and-headers.md` shows how to use it (DEC-0838).
+- `npm run version-check` reports a Node outside the supported range `>=22.22.0 <23` and says which Node to use (DEC-0897).
 
 ### Changed
 
@@ -35,6 +36,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `npm create @lago-morph/prototype-app <dir> --force` no longer overwrites anything: every file already in the folder is kept as it is, only the template's missing files are added, and the files it skipped are listed at the end. An existing `package.json` gains the template's missing dependencies, devDependencies and scripts (your values and other keys kept); one that is not valid JSON stops it with nothing changed. An existing skill copy is kept; `npm run upgrade` refreshes it. The repository's `skill/scripts/scaffold --force` does the same (DEC-0818).
 - `npm run cloudflare-setup` lets only one run at a time set up a Cloudflare account. A second run started meanwhile changes nothing and says another setup is running; run it again once the first is done. The lock is freed when a run ends, fails or is stopped with Ctrl-C, and a crashed run's lock frees itself within 10 minutes. It is kept in a small new D1 database, `prototype-setup-lock` (DEC-0811).
 - `setup-account --target cloudflare` and the admin app's Account setup page now take the same account lock as `npm run cloudflare-setup`, so none of the three can run while another is setting up the account: the later one changes nothing and says another setup run is going on (DEC-0819).
+- The supported Node is now `>=22.22.0 <23` (was exactly 22.22.0) in the framework's, the starter's and the template's `engines`, so npm no longer warns on a newer Node 22; CI tests the lowest and the newest 22.x. New apps state the range in their `package.json`; an existing app needs no change (DEC-0897).
+- `npm create @lago-morph/prototype-app <dir> --name <app>` now also sets the new app's `package.json` `name` to `<app>`, as it already did in `src/app.ts` and the page title. Without `--name` nothing changes; with `--force` an existing `package.json` keeps its name (DEC-0895).
+- App names still have no dashes, and the starter's refusal, the build's error and the skill now say why: cloud resources are named `<app>-<stage>` and stage names may contain dashes, so a dashed app name could give two apps the same resource names (DEC-0894).
+- The skill that the packages bundle (and so every new app's copy) and the starter's and the framework's npm READMEs now name their own release in the create line, for example `npm create @lago-morph/prototype-app@0.2.0-rc03 my-app`, instead of `@latest` with a note about `@next`. The repository's copy keeps both forms (DEC-0896).
 
 ### Fixed
 

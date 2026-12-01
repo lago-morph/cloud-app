@@ -260,11 +260,28 @@ Expected errors (0.2.0-rc02's command; each stops before changing anything):
 
 Pass:
 - the framework pin moves to the build's version and every companion pin to the build's own dependency version, `@vitest/browser-playwright` included (set to another version before the upgrade, so that its move is seen);
-- the committed skill copy (`.claude/skills/prototype-framework`) is the build's `skill/`, byte for byte, with its version marker;
+- the committed skill copy (`.claude/skills/prototype-framework`) is the build's bundled `skill/`, byte for byte, with its version marker: the repository's `skill/` with its create line naming the build's version (DEC-0896);
 - the upgrade's `verify` passes;
 - the next `dev` has applied every framework migration of the build and every migration of the app, the one added in step 3 included, each recorded with its file's checksum, and the app's data survives;
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
+
+#### E2E-057 — Name a new app, and get the release's own create line
+Verifies: SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+With the `npm create` starter packed as `npm publish` packs it (template and skill bundled), and without installing dependencies (`--no-install`; E2E-001 covers the install):
+1. Read the packed starter's README and its bundled skill (`SKILL.md`, `reference/local-development.md`, `reference/owner-tasks.md`), then make an app with no options and read its committed skill copy.
+2. Make an app in a folder with a dash, with `--name` set to a valid name; make another in a dashed folder without `--name`; make apps with a one-character name and a 20-character name (PAR-290).
+3. Make an app with a dashed `--name`; then the same command with the dash removed.
+
+Expected errors (each exits 1 and creates no folder): a `--name` with a dash, an empty one, one of 21 characters, one with an uppercase letter, one with a non-ASCII letter. Each message names the app-name rule and its reason: cloud resources are named `<app>-<stage>` and stage names may contain dashes, so a dash in an app name could give two apps the same resource names.
+
+Pass:
+- the README, the bundled skill and the app's skill copy give `npm create @lago-morph/prototype-app@<version>`, the starter's own version, with no `@latest` (DEC-0896);
+- with `--name`, `package.json` `name`, the app name in `src/app.ts` and the `<title>` of `index.html` all carry that name (DEC-0895); without it, the app name is the folder's with the dash dropped and the package name is the folder's;
+- every refused name leaves no folder behind, and the corrected command then succeeds (DEC-0894).
 
 ## Retired scenarios
 
