@@ -28,7 +28,7 @@ export type ProcessEnvironment = Readonly<Record<string, string | undefined>>;
 export function cloudProcessProblems(env: ProcessEnvironment, dispatcher: Dispatcher = getGlobalDispatcher()): string[] {
   if (declaredProxyOptions(env) === undefined || env.NODE_USE_ENV_PROXY === "1" || routesThroughProxy(dispatcher)) return [];
   return [
-    "HTTPS_PROXY is set, but requests from this process would bypass the proxy (the framework's proxy dispatcher is not installed): run the command through the framework's CLI (npx prototype-framework <command>, or its npm script), or start the process with NODE_USE_ENV_PROXY=1",
+    "HTTPS_PROXY is set, but requests from this process would bypass the proxy (the framework's proxy dispatcher is not installed): run the command through the framework's CLI (its npm script, or npm exec --no -- prototype-framework <command>), or start the process with NODE_USE_ENV_PROXY=1",
   ];
 }
 
