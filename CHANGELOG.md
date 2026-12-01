@@ -14,9 +14,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Added
 
 - `npm run upgrade -- --next` moves an app to npm's `next` (the newest release candidate). An app already on a release candidate follows `next` by itself: `npm run upgrade` moves it to the newer of `latest` and `next`, and `npm run version-check` compares it with both (DEC-0806).
+- The skill states what the framework does not do, before a build starts: a "What the framework does not do" list in `SKILL.md`, one line per limit with an ID (`LIM-01` …), and `reference/limits.md` with what each limit rules out, what to do instead and whether it will change. Each later change that removes a limit removes its entry (DEC-0821, DEC-0822).
+- The skill's `templates/ROOT-CAUSE.md`: the root-cause record of a test failure, in the full form and the light lane's short form (DEC-0824).
+- The skill's `reference/pages-and-headers.md`, describing today's pages and headers; later 0.2.0 changes fill it in (DEC-0822).
 
 ### Changed
 
+- Hard rule 7 of the skill: a requirement blocked by a framework issue or limit may end in an adapted outcome when the owner, and only the owner, approves it. The skill records it in the `FRAMEWORK-ISSUE.md` entry's new **Owner decision** field with status `adapted`, and "Done means" counts it as finished with a deviation that the agent reports. Without that approval the rule is unchanged: stop work on the requirement and do not declare the app done (DEC-0823).
+- The skill's failure procedure has a light lane for a test failure whose cause one quoted line shows and whose fix changes only the test or its data, keeping every check: one subagent diagnoses and fixes, another reviews and re-checks, with a short record. Every other failure keeps the full procedure (DEC-0824).
+- The skill's router may be up to 10,000 bytes (PAR-070, was 8,000), to hold the limits list (DEC-0821).
+- The skill's owner tasks no longer carry the steps for upgrading from 0.1.x; they are in these release notes ("Upgrading an app made with 0.1.x" below). The commands that list and read a Cloudflare stage's log entries moved from `reference/troubleshooting.md` to `reference/log.md` (DEC-0825).
 - The instructions that say `@latest` now say to use `@next` instead when you are evaluating a development release (release candidate), and the skill knows how to create and upgrade on `next` (DEC-0806).
 - `npm run upgrade` with no version leaves an app on a release candidate that is newer than both npm's `latest` and `next` (for example an unpublished local build) where it is, changes nothing and says it is already ahead of the published versions; `npm run upgrade -- --next` or a named version still moves it (DEC-0808).
 - The plugin instructions recommend installing it at project (or local) scope, not for every project, and say that apps made with `npm create` already carry the skill and need no plugin (DEC-0807).
@@ -30,6 +37,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `npm create @lago-morph/prototype-app <dir> --force` no longer adds a template dependency that your `package.json` already lists in another section: a framework you list under `devDependencies`, `peerDependencies` or `optionalDependencies` is no longer added to `dependencies` too. Your entry and version are kept, and the names it left alone are listed at the end. `skill/scripts/scaffold --force` does the same (DEC-0820).
 - `npm create @lago-morph/prototype-app <dir> --force` warns when your existing `package.json` has no `"type": "module"`. The app is ES modules and the build may fail without it. The warning gives the exact line to add, and says that adding it changes how your existing `.js` files load (CommonJS). The starter does not add the line itself (DEC-0820).
 - `npm run cloudflare-setup` finds the OAuth clients it made by their stored IDs, so on an account with many OAuth clients it no longer risks making a second copy of a client it already has (DEC-0812).
+
+### Upgrading an app made with 0.1.x
+
+`npm run upgrade` to 0.2.0 says Cloudflare setup needs re-running. Once per account, follow the owner tasks' "Cloudflare: one token, one command": put one token with the listed permissions (your old everyday token lacks some) and the account ID in `~/.secrets/cloudflare` or the environment, delete `.env.cloudflare`, and run `npm run cloudflare-setup`. Password accounts and sessions are gone, so everyone signs in again with Cloudflare; the old sign-in and test-mail tables are dropped on the next `dev` or `deploy`, and the app's own data stays. Remove `framework.email` from values files if you like: it is no longer used. The admin app's **Clean up v0.1.x email** page optionally removes the old email resources (sending domain, routing rules, test mailbox); nothing is removed automatically.
 
 ## [0.2.0-rc02] - 2026-11-28
 

@@ -35,32 +35,7 @@ The date and time are UTC. `smoke` prints today's prefix.
 
 **Dashboard (no setup; these menu names are not yet verified).** Open Storage & databases → R2 → `prototype-logs`. Then open the folders `<app>` / `<stage>` / year / month / day. The file name ends in the request ID. Open the file and choose Download to read it.
 
-**Command line, only where both values are in the environment.** These commands need `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the shell's environment, for example in a cloud session whose environment settings hold them. When the token is only in `~/.secrets/cloudflare` (the usual case on a computer, [owner-tasks.md](owner-tasks.md) §2), the variables are empty and the requests fail: use the dashboard route above instead. Never `source`, `cat` or otherwise read `~/.secrets/cloudflare` (or an old `.env.cloudflare`) to fill them in. These two `curl` commands are **verified on Cloudflare**: on a real test stage, the list command found a failed request's key and the read command returned its `CORE.INTERNAL` entry (E2E-011, Cloudflare pass 2–5; the framework repository's `validation/cloudflare/pass-2to5/SUMMARY.md` and `logs/5-trouble.log`). List one day's keys:
-
-```sh
-STAGE='<stage>'; DAY=$(date -u +%Y/%m/%d)
-curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-  "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/prototype-logs/objects?per_page=1000&prefix=$APP/$STAGE/$DAY/" \
-  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);if(!r.success){console.error(JSON.stringify(r.errors));process.exit(1)}for(const o of r.result)console.log(o.key)})'
-```
-
-Add `| grep '<requestId>'` to the list command to find one request. Add `| grep -- '-error-'` to see only the day's errors. Then read one entry by pasting its key:
-
-```sh
-KEY='<paste the key here>'
-curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-  "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/prototype-logs/objects/$(node -p 'encodeURIComponent(process.argv[1])' "$KEY")"
-```
-
-**S3-compatible CLI (optional).** First create a read-only R2 token. Open R2 → Manage R2 API tokens (menu names not yet verified) → Create API token. Choose the permission **Object Read only**, and apply it to the bucket `prototype-logs` only. Copy the Access Key ID and the Secret Access Key. Then run:
-
-```sh
-export AWS_ACCESS_KEY_ID='<Access Key ID>' AWS_SECRET_ACCESS_KEY='<Secret Access Key>' AWS_DEFAULT_REGION=auto
-aws s3 ls "s3://prototype-logs/$APP/$STAGE/$DAY/" --endpoint-url "https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
-aws s3 cp "s3://prototype-logs/$KEY" - --endpoint-url "https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
-```
-
-Not yet verified on Cloudflare in this phase.
+**Command line or an S3-compatible CLI:** [log.md](log.md), "Reading a cloud stage's entries", gives the commands (the `curl` ones are verified on Cloudflare); they need `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the shell's environment.
 
 ### When there is no log entry
 
@@ -70,7 +45,7 @@ Not yet verified on Cloudflare in this phase.
   ```sh
   npx wrangler tail "$APP-$STAGE" --format pretty
   ```
-  It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell's environment, as the `curl` commands above do; with the token only in `~/.secrets/cloudflare`, use the dashboard instead (Workers & Pages → `<app>-<stage>` → Logs, menu names not yet verified). Not yet verified on Cloudflare in this phase.
+  It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell's environment, as the log commands do; with the token only in `~/.secrets/cloudflare`, use the dashboard instead (Workers & Pages → `<app>-<stage>` → Logs, menu names not yet verified). Not yet verified on Cloudflare in this phase.
 - If entries are printed as lines starting `[prototype-framework:log]` in `wrangler tail`, the Worker has no `LOGS` binding. Run `deploy` again.
 - Locally, entries reach `.logs/` only while `npm run dev` runs. In-process tests write no files.
 

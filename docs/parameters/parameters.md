@@ -157,7 +157,7 @@ Deferred to a later release (DEC-0508): these parameters belong to the AWS targe
 
 | ID | Parameter | Value | Category | Notes |
 | --- | --- | --- | --- | --- |
-| PAR-070 | Maximum size of the skill's top-level router document | 8,000 UTF-8 bytes | ai-proposed | |
+| PAR-070 | Maximum size of the skill's top-level router document | 10,000 UTF-8 bytes | owner | Raised from 8,000 to hold the limits list (G3 Q3-19 (a), DEC-0821). |
 | PAR-071 | Maximum size of each capability reference document | 12,000 UTF-8 bytes | ai-proposed | |
 | PAR-072 | Maximum size of each complete example | 20,000 UTF-8 bytes | ai-proposed | |
 | PAR-371 | Time limit of each `version-check` network lookup | 5 seconds | ai-proposed | The npm registry's latest version and the release tag's CHANGELOG (DEC-0594). A lookup that fails or runs out of time skips the npm row quietly. |

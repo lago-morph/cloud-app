@@ -126,7 +126,7 @@ The apps learn a role change when the person **next signs in**, to any app on th
 
 ## 10. Coming from 0.1.x
 
-`npm run upgrade` to 0.2.0 says Cloudflare setup needs re-running. Once per account, do §2: put one token with the listed permissions (your old everyday token lacks some) and the account ID in `~/.secrets/cloudflare` or the environment, delete `.env.cloudflare`, and run `npm run cloudflare-setup`. Password accounts and sessions are gone, so everyone signs in again with Cloudflare; the old sign-in and test-mail tables are dropped on the next `dev` or `deploy`, and the app's own data stays. Remove `framework.email` from values files if you like: it is no longer used. The admin app's **Clean up v0.1.x email** page optionally removes the old email resources (sending domain, routing rules, test mailbox); nothing is removed automatically.
+Follow "Upgrading an app made with 0.1.x" in the release notes ([CHANGELOG.md](https://github.com/lago-morph/cloud-app/blob/main/CHANGELOG.md)).
 
 ## Examples
 

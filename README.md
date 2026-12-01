@@ -57,6 +57,8 @@ Locally and on `test-` stages, the authentication mock signs people in instead, 
 
 ### The Claude Code skill
 
+Before you build an app to an existing specification, check what the framework does not do: [skill/reference/limits.md](skill/reference/limits.md).
+
 - **Apps made with `npm create`** already carry the skill in `.claude/skills/prototype-framework/`.
 - **Cloud sessions:** add the setup script in [QUICKSTART.md](QUICKSTART.md#the-skill-in-every-cloud-session-the-setup-script) to your environment's settings.
 - **Command line, as a plugin, for one project:** in a Claude Code session in the project's folder, `/plugin marketplace add lago-morph/cloud-app`, then `/plugin install prototype-framework@lago-morph` and choose **Install for all collaborators on this repository (project scope)** (or **Install for you, in this repo only (local scope)**); from a shell, `claude plugin marketplace add lago-morph/cloud-app`, then `claude plugin install prototype-framework@lago-morph --scope project`. Avoid the default user scope, which turns it on in every project. Apps made with `npm create` already carry the skill and need no plugin.

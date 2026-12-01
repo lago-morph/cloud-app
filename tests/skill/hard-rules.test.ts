@@ -58,6 +58,19 @@ const RULES: readonly Rule[] = [
       /\b(?:do not|don't|never|not)\b (?:yet )?declare the app done\b/i,
     ],
   },
+  // SKILL-REQ-003 amendment (G3 Q3-05 (a), DEC-0823): the owner, and only the owner, may approve an
+  // adapted outcome; it is recorded in the entry and the requirement counts as finished with a deviation.
+  {
+    name: "an adapted outcome only when the owner approves it, recorded in the entry, finished with a deviation",
+    clauses: [
+      /\bafter recording\b/i,
+      /\bowner approves?\b[^.;]*\badapted outcome\b/i,
+      /\bOwner decision\b[^.;]*\bfield\b/i,
+      /\badapted\b[^.;]*\bstatus\b|\bstatus\b[^.;]*\badapted\b/i,
+      /\bfinished with a deviation\b/i,
+      /\bnever\b[^.;]*\b(?:decide|choose|approve)\w*\b[^.;]*\badapt\w*\b[^.;]*\byourself\b/i,
+    ],
+  },
 ];
 
 /**
@@ -93,6 +106,17 @@ describe("SKILL: the router's hard rules", () => {
       }
     });
   }
+});
+
+describe("SKILL: \"Done means\" counts an owner-approved adaptation (G3 Q3-05 (a), DEC-0823)", () => {
+  it("\"Done means\" keeps the open-entry condition and counts an entry the owner approved as adapted as finished with a deviation", () => {
+    const section = sections(withoutFrontMatter(read(ROUTER))).find((s) => s.level === 2 && /^done means$/i.test(s.heading.trim()));
+    const text = collapse(section?.body ?? "");
+    expect(text, "the router's Done means section").toMatch(/FRAMEWORK-ISSUE\.md has no open entry blocking a requirement/);
+    expect(text).toMatch(/\badapted\b[^.]*\bowner\b|\bowner\b[^.]*\badapted\b/i);
+    expect(text).toMatch(/\bfinished with a deviation\b/i);
+    expect(text).toMatch(/\b(?:list|report)\w*\b[^.]*\bdeviations?\b/i);
+  });
 });
 
 describe("SKILL: hard rules widened by plan-v0.2.0 §7a.3", () => {

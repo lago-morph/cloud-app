@@ -26,8 +26,28 @@ Read this page, then only the references your task needs (task map below).
    - the workaround not taken.
 
    Use [templates/FRAMEWORK-ISSUE.md](templates/FRAMEWORK-ISSUE.md).
-7. **After recording an entry**, stop work on the blocked requirement; continue only work that does not depend on it; report the issue and the list of unfinished requirements to the user; and do not declare the app done.
+7. **After recording an entry**, stop work on the blocked requirement; continue only work that does not depend on it; report the issue and the list of unfinished requirements to the user; and do not declare the app done. Only if the owner approves an adapted outcome, record it in the entry's *Owner decision* field with status `adapted`; that requirement then counts as finished with a deviation. Never decide an adaptation yourself.
 8. **A cloud run that cannot go ahead is not a framework issue** (Cloudflare not set up yet, a run paused, a quota used up). Do not add a `FRAMEWORK-ISSUE.md` entry for it; in your build record, list each check that needs it as `blocked` with the reason.
+
+## What the framework does not do
+
+Check your requirements against these before you build; each entry in [limits.md](reference/limits.md) says what to do instead.
+
+- LIM-01 App routes only under `/api`.
+- LIM-02 No security headers on the page; page headers can't be set.
+- LIM-03 Only Cloudflare-account members sign in; sign-in can't be turned off.
+- LIM-04 Four error codes; the browser reads only the error envelope.
+- LIM-05 No generated app secrets or secret list.
+- LIM-06 No scheduled jobs.
+- LIM-07 No custom domains.
+- LIM-08 App code can't read its public address.
+- LIM-09 Browser code imports shared code for types only.
+- LIM-10 No app clock or test-state control in e2e.
+- LIM-11 No fakes for outside services.
+- LIM-12 No production check.
+- LIM-13 No stage contract description.
+- LIM-14 App names have no dashes (permanent).
+- LIM-15 Portable SQL only (permanent).
 
 ## Cloudflare setup
 
@@ -41,6 +61,8 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Task | Read |
 | --- | --- |
 | Start a new app; run it locally | [local-development.md](reference/local-development.md) |
+| What the framework cannot do | [limits.md](reference/limits.md) |
+| A page or route outside `/api`; page and static-file headers | [pages-and-headers.md](reference/pages-and-headers.md) |
 | Add an endpoint (route, validation, error codes, browser call) | [http-and-validation.md](reference/http-and-validation.md), then the capability it uses |
 | Store data | Records you query: [sql-and-migrations.md](reference/sql-and-migrations.md). Small values by key: [kv.md](reference/kv.md) |
 | Change a table (migration) | [sql-and-migrations.md](reference/sql-and-migrations.md) |
@@ -64,4 +86,4 @@ A new app starts from the template: `npm create @lago-morph/prototype-app@latest
 
 ## Done means
 
-`npm run verify` passes; every requirement is implemented and tested, each flow end to end ([testing.md](reference/testing.md)); for each cloud you claim, the smoke test passed on a deployed test stage there; and `FRAMEWORK-ISSUE.md` has no open entry blocking a requirement. Cloud runs that could not go ahead are listed as unfinished (`not-run` or `blocked`, hard rule 8), not raised as issues.
+`npm run verify` passes; every requirement is implemented and tested, each flow end to end ([testing.md](reference/testing.md)); for each cloud you claim, the smoke test passed on a deployed test stage there; and `FRAMEWORK-ISSUE.md` has no open entry blocking a requirement; an entry the owner approved as `adapted` counts as finished with a deviation, and you list each deviation in your report. Cloud runs that could not go ahead are listed as unfinished (`not-run` or `blocked`, hard rule 8), not raised as issues.

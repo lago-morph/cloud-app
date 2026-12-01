@@ -23,8 +23,16 @@ export const EXAMPLES_DIR = join(SKILL_DIR, "examples");
  */
 export const TESTING_REFERENCE_DIR = join(REFERENCE_DIR, "testing");
 
+/**
+ * References in `skill/reference/` that no CHECK diagnostic names, so they are not in
+ * `REFERENCE_FILES` (`packages/framework/src/check/references.ts`): the limits list (PL-20) and the
+ * pages-and-headers reference (SK-07), by G3 Q3-20 (a) and DEC-0822. A reference added for a task,
+ * not for a diagnostic, is listed here.
+ */
+export const SKILL_ONLY_REFERENCES = ["limits.md", "pages-and-headers.md"] as const;
+
 /** Size budgets in UTF-8 bytes (docs/parameters/parameters.md). */
-export const PAR_070_ROUTER_BYTES = 8_000;
+export const PAR_070_ROUTER_BYTES = 10_000;
 export const PAR_071_REFERENCE_BYTES = 12_000;
 export const PAR_072_EXAMPLE_BYTES = 20_000;
 

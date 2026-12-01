@@ -33,9 +33,24 @@
     },
     {
       "paths": ["skill/**", "apps/template/**/*.md"],
-      "reads": "skill text and examples: tests/skill and the starter's copy of the skill and template",
-      "unit": ["packages/create-prototype-app/test/create.unit.test.ts"],
+      "reads": "skill text and examples: tests/skill (the limits list's unit test among them) and the starter's copy of the skill and template",
+      "unit": ["packages/create-prototype-app/test/create.unit.test.ts", "tests/skill/limits.unit.test.ts", "tests/skill/process-amendments.unit.test.ts"],
       "integration": ["SKILL"]
+    },
+    {
+      "paths": ["docs/decisions/decision-log.md"],
+      "reads": "recorded decision IDs: the limits list test fails while a limit names a work package whose decisions are recorded (DEC-0821)",
+      "unit": ["tests/skill/limits.unit.test.ts"]
+    },
+    {
+      "paths": ["docs/RELEASING.md", "docs/parameters/parameters.md"],
+      "reads": "the release checklist's limits-list step and PAR-070's value (WP-01 evaluator test)",
+      "unit": ["tests/skill/process-amendments.unit.test.ts"]
+    },
+    {
+      "paths": ["ai/review/rc02-feedback/04-rc03/work-packages.md"],
+      "reads": "the work packages' reserved decision blocks, which each limits-list tag must name (DEC-0821)",
+      "unit": ["tests/skill/limits.unit.test.ts"]
     },
     {
       "paths": ["ai/implementation/live-pass-v0.2.0.md"],
