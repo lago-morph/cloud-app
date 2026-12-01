@@ -266,6 +266,25 @@ Pass:
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
+#### E2E-041 — A fast test loop in a new app
+Verifies: SYS-REQ-025
+Where: Local
+Origin: ai-proposed
+
+In an app made with the `npm create` starter (E2E-001's app, with no network), during development (pair P-11, CLI-REQ-007, DEC-0864):
+1. Run one test file with `npm test -- <file>`, and one test by name with `npm test -- -t <name>`.
+2. Add a test that fails and whose teardown also fails (an afterEach hook and an afterAll hook that throw), and run that file with `npm test -- <file>`; then remove it.
+
+Expected errors (each exits 2 and runs no test):
+- a test file that does not exist;
+- an option `test` does not have.
+
+Pass:
+- step 1 runs only the named file (or test), on SQLite only, passes, and says that a subset run is not `verify`;
+- in step 2 the line after the failing test's name is the test's own error, the teardown errors are summarised in one line each that names `.framework/test-logs/sqlite.log`, none of their text is printed, and the log holds it.
+
+`verify` is unchanged: it still runs every test on both dialects (E2E-001, CLI-AC-002).
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

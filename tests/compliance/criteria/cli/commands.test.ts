@@ -32,7 +32,7 @@ type Form = "npx" | "npm";
 const FORMS: readonly Form[] = ["npx", "npm"];
 
 /** Commands that run fully locally: they must succeed. */
-const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "reset-local", "dev", "smoke", "version-check"] as const;
+const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "version-check"] as const;
 /**
  * Commands that need a cloud, a token or the npm registry: dispatched only (the cloud ones with
  * `--target local`, `upgrade` with a version npm does not have, `cloudflare-setup` with no token).
@@ -55,6 +55,7 @@ const ARGS: Readonly<Record<string, readonly string[]>> = {
   build: ["--target", "local", "--stage", "local"],
   "generate-migration": [],
   verify: [],
+  test: [],
   "reset-local": [],
   smoke: ["--target", "local", "--stage", "local"],
   deploy: ["--target", "local", "--stage", "local"],

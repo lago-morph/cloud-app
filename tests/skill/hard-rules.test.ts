@@ -68,6 +68,11 @@ const RULES: readonly Rule[] = [
       /\bserver code\b[^.]*\bHTML\b[^.]*\bframework's `?html`? (?:helper|tagged template)\b/i,
     ],
   },
+  // SKILL-REQ-003 amendment (plan PL-22, SK-01 rule 3, DEC-0862): a subset run (`test`) never replaces `verify`.
+  {
+    name: "a subset run (`npm test -- <file>`) never replaces `npm run verify` before work is done",
+    clauses: [new RegExp(`\\bpass\\w*\\b[^.]*${PACKAGE_COMMAND.source}`, "i"), /\bsubset run\b[^.]*\bnpm test\b[^.]*\bnever replaces?\b/i],
+  },
   // SKILL-REQ-003 amendment (G3 Q3-05 (a), DEC-0823): the owner, and only the owner, may approve an
   // adapted outcome; it is recorded in the entry and the requirement counts as finished with a deviation.
   {
