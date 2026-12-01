@@ -205,6 +205,43 @@ export declare function createTestApp<C extends ConfigDeclaration, S extends str
  */
 export declare function connectTestStage(): Promise<TestApp>;
 
+/** The methods the observe-only probe client sends (PL-30, DEC-0910). */
+export type ProbeMethod = "GET" | "HEAD";
+
+export interface ProbeRequestInit {
+  /** `GET` (the default) or `HEAD`; any other method is refused before anything is sent. */
+  readonly method?: ProbeMethod;
+  /** Request headers. A `cookie` or `authorization` header is refused: the probe runs signed out. */
+  readonly headers?: HeadersInit;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Observes a stage without changing it (PL-30, DEC-0910, DEC-0911): it sends only `GET` and
+ * `HEAD`, signed out (no mock sign-in, no cookie or authorization header, no cookie kept from
+ * an answer), follows no redirect, and refuses a body or a URL on another origin, each before
+ * anything is sent, rejecting with a message that names the method, the path and why. It cannot
+ * prove that an app's `GET` handler changes nothing; that rests on the app never changing state
+ * in a `GET` route.
+ */
+export interface ProbeClient {
+  request(path: string, init?: ProbeRequestInit): Promise<Response>;
+}
+
+/**
+ * The probe client for the stage that the running `probe` command targets (CLI): any stage,
+ * production included, or the local `dev` server when `probe` runs locally. The base URL comes
+ * from the stage's recorded deploy output. It sends nothing until the first request. Outside a
+ * `probe` run it rejects with a message saying how to start one.
+ */
+export declare function connectProbeStage(): Promise<ProbeClient>;
+
+/**
+ * The same client over an in-process test app, so a probe test also runs under `verify`. Pass
+ * an anonymous test app (not one made with `as`); the same requests are refused.
+ */
+export declare function probeTestApp(app: TestApp): ProbeClient;
+
 export declare const mockUsers: {
   readonly anonymous: CurrentUser;
   readonly user: (id?: string) => CurrentUser;
