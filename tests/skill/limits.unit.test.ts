@@ -175,6 +175,57 @@ describe("the limits-list checker", () => {
   });
 });
 
+// Evaluator addition (WP-01, testing-standards rule 1): the landed-WP rule above only works if each
+// `removed-by` tag names its work package's own reserved decision block. A tag naming another range
+// would never fail, so the entry could outlive its work package. The blocks are the plan's "ID blocks"
+// table (ai/review/rc02-feedback/04-rc03/work-packages.md), which DEC-0821 names as the tag's source.
+const WORK_PACKAGES = join(REPO_ROOT, "ai", "review", "rc02-feedback", "04-rc03", "work-packages.md");
+
+/** The reserved decision block of each work package, from the plan's "ID blocks" table rows `| WP-xx | aaaa–bbbb | …`. */
+function reservedBlocks(plan: string): Map<string, { from: number; to: number }> {
+  const blocks = new Map<string, { from: number; to: number }>();
+  for (const m of plan.matchAll(/^\|\s*(WP-\d{2})\s*\|\s*(\d{4})\s*[–-]\s*(\d{4})\s*\|/gm)) {
+    if (m[1] !== undefined) blocks.set(m[1], { from: Number(m[2]), to: Number(m[3]) });
+  }
+  return blocks;
+}
+
+/** Problems with `removed-by` tags whose range is not their work package's reserved block. */
+function blockProblems(limitsText: string, blocks: ReadonlyMap<string, { from: number; to: number }>): string[] {
+  const problems: string[] = [];
+  for (const e of parseLimits(limitsText)) {
+    const t = e.tags[0]?.tag;
+    if (t?.kind !== "removed-by") continue;
+    const block = blocks.get(t.wp);
+    if (block === undefined) problems.push(`${e.id ?? e.heading} names ${t.wp}, which has no reserved decision block`);
+    else if (block.from !== t.from || block.to !== t.to) {
+      problems.push(`${e.id ?? e.heading} names ${t.wp} with DEC-${t.from}..DEC-${t.to}, but ${t.wp}'s block is DEC-${block.from}..DEC-${block.to}`);
+    }
+  }
+  return problems;
+}
+
+describe("the limits tags name their work package's own decision block (evaluator, DEC-0821)", () => {
+  const PLAN = "| WP | DEC | E2E | PAR |\n|---|---|---|---|\n| WP-02 | 0830–0837 | 025–028 | 492–495 |\n";
+
+  it("accepts a tag whose range is its work package's block", () => {
+    expect(blockProblems(TWO, reservedBlocks(PLAN))).toEqual([]);
+  });
+
+  it("rejects a tag with another range, or a work package with no block", () => {
+    const shifted = TWO.replace("DEC-0830..DEC-0837", "DEC-0838..DEC-0845");
+    expect(blockProblems(shifted, reservedBlocks(PLAN))).toEqual(["LIM-01 names WP-02 with DEC-838..DEC-845, but WP-02's block is DEC-830..DEC-837"]);
+    const unknown = TWO.replace("removed-by: WP-02", "removed-by: WP-99");
+    expect(blockProblems(unknown, reservedBlocks(PLAN))).toEqual(["LIM-01 names WP-99, which has no reserved decision block"]);
+  });
+
+  it("every removed-by tag in limits.md uses its work package's reserved block", () => {
+    const blocks = reservedBlocks(read(WORK_PACKAGES));
+    expect(blocks.size, "work packages with a decision block in the plan").toBeGreaterThan(0);
+    expect(blockProblems(read(LIMITS), blocks)).toEqual([]);
+  });
+});
+
 describe("the skill's limits list (PL-20)", () => {
   it("limits.md and the router's list are current: IDs, tags, lines, no landed work package, same order", () => {
     expect(limitProblems(read(LIMITS), read(ROUTER), recordedDecisions(read(DECISION_LOG)))).toEqual([]);
