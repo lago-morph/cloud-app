@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { validateEvidence } from "../../evidence/schema.js";
 import type { GitState, WriteEvidenceInput } from "../../evidence/writer.js";
-import type { SmokeConnection } from "../../testing/connect.js";
+import { SMOKE_CONNECTION_ENV, type SmokeConnection } from "../../testing/connect.js";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
 import {
@@ -17,6 +17,7 @@ import {
   recordDevServer,
   smokeCommand,
   SMOKE_GLOB,
+  smokeWorkerEnvironment,
   type SmokeDeps,
   type SmokeTestRun,
 } from "./smoke.js";
@@ -258,5 +259,17 @@ describe("recorded dev server and deploy output", () => {
     expect(JSON.parse(readFileSync(deployRecordPath(dir, "cloudflare", "test-abc"), "utf8"))).toEqual({ publicOrigin: "https://w.sub.workers.dev" });
     expect(readDeployedOrigin(dir, "cloudflare", "test-abc")).toBe("https://w.sub.workers.dev");
     expect(readDeployedOrigin(dir, "cloudflare", "test-other")).toBeUndefined();
+  });
+});
+
+describe("smoke's Vitest workers behind a declared proxy (DEC-0902)", () => {
+  const connection = { baseUrl: "https://app-test-1.example.workers.dev" } as unknown as SmokeConnection;
+
+  it("[CLI-AC-010] the workers get the connection and, with HTTPS_PROXY set, NODE_USE_ENV_PROXY=1 (a child process does not share the parent's dispatcher)", () => {
+    expect(smokeWorkerEnvironment(connection, { HTTPS_PROXY: "http://proxy:1" })).toMatchObject({ [SMOKE_CONNECTION_ENV]: JSON.stringify(connection), NODE_USE_ENV_PROXY: "1", NO_PROXY: expect.stringContaining("localhost") });
+  });
+
+  it("with no proxy the workers get only the connection", () => {
+    expect(smokeWorkerEnvironment(connection, {})).toEqual({ [SMOKE_CONNECTION_ENV]: JSON.stringify(connection) });
   });
 });

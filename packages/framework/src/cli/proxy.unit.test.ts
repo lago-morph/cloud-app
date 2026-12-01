@@ -12,7 +12,7 @@
  */
 import { Agent, EnvHttpProxyAgent, getGlobalDispatcher, ProxyAgent, setGlobalDispatcher, type Dispatcher } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { declaredProxyOptions, installDeclaredProxy, LOOPBACK_NO_PROXY, routesThroughProxy } from "./proxy.js";
+import { childProxyEnvironment, declaredProxyOptions, installDeclaredProxy, LOOPBACK_NO_PROXY, routesThroughProxy } from "./proxy.js";
 
 describe("declaredProxyOptions (PL-34, DEC-0902)", () => {
   it("[CLI-AC-010] HTTPS_PROXY declares the proxy; loopback is always direct", () => {
@@ -79,5 +79,20 @@ describe("routesThroughProxy", () => {
     expect(routesThroughProxy(new EnvHttpProxyAgent({ httpsProxy: "http://p:1" }))).toBe(true);
     expect(routesThroughProxy(new ProxyAgent("http://p:1"))).toBe(true);
     expect(routesThroughProxy(new Agent())).toBe(false);
+  });
+});
+
+describe("childProxyEnvironment (DEC-0902: Node child processes keep NODE_USE_ENV_PROXY=1)", () => {
+  it("[CLI-AC-010] with a declared proxy a Node child (smoke's Vitest workers) gets NODE_USE_ENV_PROXY=1 and the same NO_PROXY list, loopback included", () => {
+    const loopback = { NODE_USE_ENV_PROXY: "1", NO_PROXY: LOOPBACK_NO_PROXY, no_proxy: LOOPBACK_NO_PROXY };
+    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1" })).toEqual(loopback);
+    expect(childProxyEnvironment({ https_proxy: "http://p:1" })).toEqual(loopback);
+    const listed = `svc.local,${LOOPBACK_NO_PROXY}`;
+    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", no_proxy: "svc.local" })).toEqual({ NODE_USE_ENV_PROXY: "1", NO_PROXY: listed, no_proxy: listed });
+  });
+
+  it("with no declared proxy it adds nothing", () => {
+    expect(childProxyEnvironment({})).toEqual({});
+    expect(childProxyEnvironment({ HTTP_PROXY: "http://h:1" })).toEqual({});
   });
 });

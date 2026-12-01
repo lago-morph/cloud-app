@@ -52,6 +52,17 @@ export function installDeclaredProxy(env: Environment = process.env, set: (dispa
   return true;
 }
 
+/**
+ * What a Node child process of the CLI (smoke's Vitest workers) adds to its environment: the
+ * in-process dispatcher does not reach a child, so with a declared proxy the child gets
+ * `NODE_USE_ENV_PROXY=1` (DEC-0085), and its own `fetch` uses the proxy too, with the same
+ * exceptions as this process: `NO_PROXY` and `no_proxy` both set to the declared list plus loopback.
+ */
+export function childProxyEnvironment(env: Environment): Record<string, string> {
+  const options = declaredProxyOptions(env);
+  return options === undefined ? {} : { NODE_USE_ENV_PROXY: "1", NO_PROXY: options.noProxy, no_proxy: options.noProxy };
+}
+
 /** Whether `dispatcher` sends requests through a proxy (one of undici's proxy agents). */
 export function routesThroughProxy(dispatcher: Dispatcher): boolean {
   return dispatcher instanceof EnvHttpProxyAgent || dispatcher instanceof ProxyAgent;
