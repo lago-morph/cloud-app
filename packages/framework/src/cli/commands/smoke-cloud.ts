@@ -35,14 +35,14 @@ export function targetArgument(args: readonly string[]): string | undefined {
   return undefined;
 }
 
-/** `command` (smoke), checking the process environment first when it targets a cloud. */
-export function withCloudProcessCheck(command: Command, env: ProcessEnvironment = process.env): Command {
+/** `command` (`smoke`, or `probe` named by `name`), checking the process environment first when it targets a cloud. */
+export function withCloudProcessCheck(command: Command, env: ProcessEnvironment = process.env, name = "smoke"): Command {
   return async (args, io) => {
     const target = targetArgument(args);
     if (target !== undefined && target !== "local" && (TARGETS as readonly string[]).includes(target)) {
       const problems = cloudProcessProblems(env);
       if (problems.length > 0) {
-        io.stderr(`smoke: ${problems.join("; ")}\n`);
+        io.stderr(`${name}: ${problems.join("; ")}\n`);
         return EXIT.failed;
       }
     }
