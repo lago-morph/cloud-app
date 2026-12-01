@@ -21,6 +21,18 @@ export interface DeploymentIdentity {
   readonly stage: string;
 }
 
+/**
+ * The app's clock (`c.var.clock`; docs/components/core.md CORE-REQ-008). The framework's own
+ * time checks (session and sign-in times, the role refresh) read the same clock. On every
+ * deployed stage it is real time. In tests it moves: in-process with `TestApp.clock`, and on the
+ * local `dev` server through the test controls (testing.d.ts `localTestControls`). Read time the
+ * tests must control here; `Date` and the SQL `now()` helper stay real time (fake timers aside).
+ */
+export interface ClockService {
+  /** The current time, in ms since the epoch. */
+  now(): number;
+}
+
 /** Named context shape: the capabilities available to server-side app code. */
 export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> {
   readonly sql: PortableDb;
@@ -29,6 +41,7 @@ export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S ext
   readonly config: ConfigService<C>;
   readonly secrets: SecretsService<S>;
   readonly log: LogService;
+  readonly clock: ClockService;
 }
 
 /** Named context shape: everything an HTTP handler sees as `c.var`. */

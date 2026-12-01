@@ -87,12 +87,17 @@ export interface TestAuthApp {
   readonly calls: { readonly redeem: number; readonly role: number };
 }
 
-/** A test app's clock (`TestApp.clock`). */
+/**
+ * A test app's clock (`TestApp.clock`): the app's `c.var.clock` (core.d.ts `ClockService`) and
+ * AUTH's time. It reads the runner's `Date`, so fake timers still move it.
+ */
 export interface TestClock {
   /** The current time, in ms since the epoch. */
   now(): number;
-  /** Moves the clock forward by `ms`. */
+  /** Moves the clock forward by `ms` (a finite number, 0 or more; a negative step throws). */
   advance(ms: number): void;
+  /** Moves the clock to `time` (ms since the epoch, or a `Date`), forward or back; it runs on from there. */
+  set(time: number | Date): void;
 }
 
 export interface TestApp {
@@ -142,9 +147,10 @@ export interface TestApp {
    */
   readonly authApp: TestAuthApp;
   /**
-   * In-process: the clock AUTH reads for session times and the role refresh (PAR-425), and the
-   * fake auth app for code lifetimes. `advance(ms)` moves it forward; a role-refresh retry delay
-   * (PAR-427) moves it instead of waiting. Throws on a connected stage.
+   * In-process: the app's clock, `c.var.clock` (CORE-REQ-008), which AUTH also reads for session
+   * times and the role refresh (PAR-425), and the fake auth app for code lifetimes. `advance(ms)`
+   * moves it forward and `set(time)` to any time; a role-refresh retry delay (PAR-427) moves it
+   * instead of waiting. Throws on a connected stage (use `localTestControls` on the local server).
    */
   readonly clock: TestClock;
   /**
@@ -241,6 +247,42 @@ export declare function connectProbeStage(): Promise<ProbeClient>;
  * an anonymous test app (not one made with `as`); the same requests are refused.
  */
 export declare function probeTestApp(app: TestApp): ProbeClient;
+/** Rows to insert after a reset, by the app's table keys (`AppDefinition.tables`); values as `insert` takes them. */
+export type TestSeed = Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
+
+/** The local server's clock as an e2e test drives it; each call resolves to the server's new time (ms). */
+export interface LocalTestClock {
+  now(): Promise<number>;
+  /** Forward by `ms` (finite, 0 or more). */
+  advance(ms: number): Promise<number>;
+  /** To `time` (ms since the epoch, or a `Date`), forward or back. */
+  set(time: number | Date): Promise<number>;
+  /** Back to real time. */
+  useRealTime(): Promise<number>;
+}
+
+export interface LocalTestControls {
+  /** The local server's `c.var.clock`, which AUTH also reads (sessions expire when it passes their lifetime). */
+  readonly clock: LocalTestClock;
+  /**
+   * Clears the app's local data as `reset-local` does, without stopping `dev`: every app table,
+   * KV and every stored file (the local log and the migration record stay). Then it inserts
+   * `seed` through the app's tables (their value checks apply; referenced tables first) and
+   * returns the clock to real time. A seed naming an unknown table, or rows that are not objects,
+   * is refused (`HTTP.INVALID_INPUT`) before anything is cleared.
+   */
+  resetState(options?: { readonly seed?: TestSeed }): Promise<void>;
+}
+
+/**
+ * The test controls of the local `dev` server at `baseUrl` (Playwright's `baseURL`), for e2e
+ * tests (docs/components/core.md CORE-REQ-009). They live only in the local entry
+ * (`/api/__framework/test/*`): a base URL that is not `http://` on localhost, 127.0.0.1 or
+ * [::1] throws before anything is sent, and a deployed stage, test stages included, answers 404,
+ * which rejects with a message saying so. The clock and the data are the whole server's: every
+ * test running against it at the same time sees them (the template's e2e config runs one worker).
+ */
+export declare function localTestControls(baseUrl: string): LocalTestControls;
 
 export declare const mockUsers: {
   readonly anonymous: CurrentUser;
