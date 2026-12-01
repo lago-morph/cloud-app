@@ -4,7 +4,8 @@
  *
  * Runs against the run's stage (the driver's `test-<run ID>` deployment of apps/reference), so
  * it creates nothing. Reading (D-T.md): "serves the client" = `/` and a deep link answer the
- * entry page (static assets with fallback to the entry page, cloudflare.md §2), and every
+ * entry page (static assets; a navigation to an unclaimed path reaches the Worker, which serves the
+ * entry page through the assets binding, cloudflare.md §2, DEC-0831), and every
  * script and stylesheet the page loads comes from that same origin and answers 200; "the API"
  * = `/api/ref/deployment` answers JSON from that origin; "unknown API paths" = several paths
  * under `/api` (incl. `/api` itself, nested, under `__framework`, and a POST) each answer 404
@@ -54,13 +55,14 @@ if (!isLocal()) {
         expect(r.headers.get("content-type") ?? "", `asset ${url.pathname} is not the entry page`).not.toMatch(/^text\/html\b/i);
       }
 
-      const deep = c.expectStatus(await c.get(`/deep/link-${rand()}/page`), 200);
+      // A navigation (Accept: text/html): unclaimed paths reach the Worker, which serves the entry page (DEC-0831).
+      const deep = c.expectStatus(await c.get(`/deep/link-${rand()}/page`, { headers: { accept: "text/html" } }), 200);
       expect(deep.headers.get("content-type") ?? "", "a deep link answers the entry page").toMatch(/^text\/html\b/i);
       expect(deep.text, "a deep link answers the same entry page as /").toBe(root.text);
 
       const api = c.expectStatus(await c.get("/api/ref/deployment"), 200);
       expect(api.headers.get("content-type") ?? "", "the API answers JSON").toMatch(/^application\/json\b/i);
-      expect(api.json(), "the API at the same origin is this stage's app").toEqual({ deployment: { app: "reference", stage: target().stage } });
+      expect(api.json(), "the API at the same origin is this stage's app").toEqual({ deployment: { app: "reference", stage: target().stage, publicOrigin: origin } });
     });
 
     it(tag("CF-AC-001", "unknown API paths return JSON 404s with HTTP.NOT_FOUND"), async () => {

@@ -7,7 +7,9 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import type { RouterRoute } from "hono/types";
 import type { RuntimeContext, RuntimeEnv, RuntimeParts } from "../core/assemble.js";
+import type { FallbackOptions } from "../core/public.js";
 import { createErrorHandler, createNotFoundHandler, type SecretValues } from "./errors.js";
+import { servesClientPage } from "./fallback.js";
 
 /**
  * One deploy health check (framework.openapi.yaml `/api/__framework/health`): throws a
@@ -21,6 +23,13 @@ export interface HttpOptions {
   readonly healthChecks?: readonly HealthCheck[];
   /** The secret values this request may hold (SEC, wired by the target runtime); redacted from responses and log entries. */
   readonly secretValues?: SecretValues;
+  /** The app's `fallback` option: which unclaimed paths outside `/api` get the client page (DEC-0831). */
+  readonly fallback?: FallbackOptions | false;
+  /**
+   * The target's client page for a request the fallback chose; undefined when the target has none
+   * (the request then gets 404). Without it, every unclaimed path is 404.
+   */
+  readonly clientPage?: (c: RuntimeContext) => Response | undefined | Promise<Response | undefined>;
 }
 
 export interface HttpParts {
@@ -41,7 +50,12 @@ export function createHttpParts(options: HttpOptions = {}): HttpParts {
   return {
     parts: {
       errorHandler: createErrorHandler(options.secretValues ? { secretValues: options.secretValues } : {}),
-      notFound: createNotFoundHandler(routes),
+      notFound: createNotFoundHandler(routes, (c) => {
+        const { clientPage } = options;
+        if (clientPage === undefined) return undefined;
+        const request = { method: c.req.method, path: c.req.path, accept: c.req.header("accept") };
+        return servesClientPage(request, options.fallback) ? clientPage(c as RuntimeContext) : undefined;
+      }),
       frameworkRoutes: (api) => {
         // Registered under /api before app routes, so it wraps every API route.
         api.use("*", noStore);

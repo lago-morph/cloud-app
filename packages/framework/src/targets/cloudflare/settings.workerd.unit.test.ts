@@ -3,8 +3,9 @@
  * Cloudflare account): a `build --target cloudflare --stage test-x` bundle with
  * `wranglerWorkerConfig(cloudflareWorkerSettings(…))`, a built client directory, and local D1 and
  * R2 for the bindings. Checks the routing of cloudflare.md §2 (Worker first for `/api` and
- * `/api/*`, static assets otherwise, entry-page fallback) and that the bundle's log entries reach
- * the `LOGS` binding.
+ * `/api/*`, static assets when a file matches, otherwise the Worker: page routes, the entry page
+ * for navigations through the `ASSETS` binding, 404 for unknown files; DEC-0831) and that the
+ * bundle's log entries reach the `LOGS` binding.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,13 @@ export default defineApp({
       c.var.log.write("APP", "info", "hello route");
       return c.json({ from: "worker", requestId: c.var.requestId });
     });
+  },
+  pages: (app) => {
+    app.get("/healthz", (c) => c.text("page route " + c.var.deployment.publicOrigin));
+    app.get("/old-home", (c) => c.redirect("/", 301));
+    app.get("/forbidden-page", (c) => c.html("<p>forbidden page</p>", 403));
+    // Same path as a built static file: the asset layer serves the file without running the Worker.
+    app.get("/assets/app.js", (c) => c.text("worker shadowed the asset"));
   },
 });
 `;
@@ -87,16 +95,42 @@ describe("stage Worker settings under workerd", { timeout: 60_000 }, () => {
     }
   });
 
-  it(tag("CF-AC-001", "local workerd: other paths are static assets with fallback to the entry page"), async () => {
+  it(tag("CF-AC-001", "local workerd: matched static files are served without the Worker; unmatched navigations get the entry page"), async () => {
     const root = await worker.fetch("http://localhost/", navigate);
     expect(await root.text()).toContain("entry page marker");
     const asset = await worker.fetch("http://localhost/assets/app.js");
     expect(await asset.text()).toContain("client asset marker");
-    for (const path of ["/notes/42", "/apix"]) {
+    for (const path of ["/notes/42", "/apix", "/deep/link/"]) {
       const res = await worker.fetch(`http://localhost${path}`, navigate);
       expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type") ?? "", path).toMatch(/^text\/html/);
       expect(await res.text(), path).toContain("entry page marker");
     }
+    const head = await worker.fetch("http://localhost/notes/42", { ...navigate, method: "HEAD" });
+    expect(head.status).toBe(200);
+  });
+
+  it(tag("HTTP-AC-001", "local workerd: unknown file paths and non-navigations are 404, never the entry page"), async () => {
+    for (const [path, init] of [
+      ["/missing.js", navigate],
+      ["/assets/missing.css", {}],
+      ["/img/logo.png", navigate],
+      ["/notes/42", { headers: { accept: "*/*" } }],
+    ] as const) {
+      const res = await worker.fetch(`http://localhost${path}`, init);
+      expect(res.status, path).toBe(404);
+      expect(await res.text(), path).not.toContain("entry page marker");
+    }
+  });
+
+  it(tag("HTTP-AC-001", "local workerd: page routes outside /api answer with their own status, redirect and body; publicOrigin is the stage's"), async () => {
+    const health = await worker.fetch("http://localhost/healthz", navigate);
+    expect([health.status, await health.text()]).toEqual([200, `page route ${ORIGIN}`]);
+    const old = await worker.fetch("http://localhost/old-home", { ...navigate, redirect: "manual" });
+    expect(old.status).toBe(301);
+    expect(old.headers.get("location")).toBe("/");
+    const forbidden = await worker.fetch("http://localhost/forbidden-page", navigate);
+    expect([forbidden.status, await forbidden.text()]).toEqual([403, "<p>forbidden page</p>"]);
   });
 
   it(tag("LOG-AC-004", "local workerd: the Cloudflare bundle stores a request's entry in the LOGS binding under the key layout"), async () => {

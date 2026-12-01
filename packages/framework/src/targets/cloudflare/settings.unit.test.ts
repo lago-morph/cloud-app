@@ -28,9 +28,9 @@ const production: StageWorkerInput = {
 };
 
 describe("cloudflareWorkerSettings", () => {
-  it("runs the Worker first for /api and /api/*, other paths from static assets with entry-page fallback", () => {
+  it("runs the Worker first for /api and /api/*, other paths from static assets, unmatched ones to the Worker through no asset fallback, with the ASSETS binding (DEC-0831)", () => {
     const settings = cloudflareWorkerSettings(input);
-    expect(settings.assets).toEqual({ directory: "/apps/notes/dist/client", notFoundHandling: "single-page-application", runWorkerFirst: ["/api", "/api/*"] });
+    expect(settings.assets).toEqual({ directory: "/apps/notes/dist/client", binding: "ASSETS", notFoundHandling: "none", runWorkerFirst: ["/api", "/api/*"] });
   });
 
   it("binds D1 as DB, the stage bucket as FILES and the shared log bucket prototype-logs as LOGS", () => {
@@ -96,7 +96,7 @@ describe("wranglerWorkerConfig", () => {
       compatibility_date: COMPATIBILITY_DATE,
       compatibility_flags: ["nodejs_compat"],
       workers_dev: true,
-      assets: { directory: "/apps/notes/dist/client", not_found_handling: "single-page-application", run_worker_first: ["/api", "/api/*"] },
+      assets: { directory: "/apps/notes/dist/client", binding: "ASSETS", not_found_handling: "none", run_worker_first: ["/api", "/api/*"] },
       d1_databases: [{ binding: "DB", database_id: input.database.id, database_name: "notes-test-abc-db-1" }],
       r2_buckets: [
         { binding: "FILES", bucket_name: "notes-test-abc-files" },

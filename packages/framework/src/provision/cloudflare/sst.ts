@@ -121,9 +121,10 @@ function workerSettings(stage: Stage, w: NonNullable<SstInput["worker"]>) {
 }
 
 /**
- * SST's Worker `assets` argument from the Worker settings (DEC-0356): the built client,
- * entry-page fallback, the Worker first for `/api` and `/api/*`. SST 4.17.2 passes
- * `notFoundHandling` and `runWorkerFirst` on as the script's `assets.config`.
+ * SST's Worker `assets` argument from the Worker settings (DEC-0356, DEC-0831): the built client,
+ * no asset-layer fallback (unmatched paths reach the Worker), the Worker first for `/api` and
+ * `/api/*`. SST 4.17.2 passes `notFoundHandling` and `runWorkerFirst` on as the script's
+ * `assets.config` and adds the assets binding itself, named `ASSETS` (the settings' `binding`).
  */
 function workerAssets(settings: ReturnType<typeof cloudflareWorkerSettings>) {
   const { assets } = settings;

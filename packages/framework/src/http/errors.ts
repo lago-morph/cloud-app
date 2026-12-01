@@ -71,7 +71,11 @@ export function createErrorHandler(options: { readonly secretValues?: SecretValu
  * registers for another method is 405 `HTTP.METHOD_NOT_ALLOWED` with `Allow`; anything else
  * is 404 `HTTP.NOT_FOUND`. Middleware (method `ALL`) does not count as a route.
  */
-export function createNotFoundHandler(routes: () => readonly RouterRoute[]): NotFoundHandler {
+export function createNotFoundHandler(
+  routes: () => readonly RouterRoute[],
+  /** Called for a request no route claims for any method; a response it returns is sent instead of the 404 (the client-page fallback, DEC-0831). */
+  unclaimed?: (c: Context) => Response | undefined | Promise<Response | undefined>,
+): NotFoundHandler {
   let indexed: { count: number; router: TrieRouter<true>; methods: string[] } | undefined;
   const index = () => {
     const list = routes().filter((r) => r.method !== "ALL");
@@ -82,10 +86,10 @@ export function createNotFoundHandler(routes: () => readonly RouterRoute[]): Not
     }
     return indexed;
   };
-  return (c) => {
+  return async (c) => {
     const { router, methods } = index();
     const allowed = methods.filter((m) => router.match(m, c.req.path)[0].length > 0);
-    if (allowed.length === 0) return errorResponse(c, "HTTP.NOT_FOUND");
+    if (allowed.length === 0) return (await unclaimed?.(c)) ?? errorResponse(c, "HTTP.NOT_FOUND");
     c.header("Allow", allowed.join(", "));
     return errorResponse(c, "HTTP.METHOD_NOT_ALLOWED");
   };
