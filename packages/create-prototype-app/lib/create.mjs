@@ -209,6 +209,28 @@ export const TYPE_MODULE_WARNING = [
 ].join("\n");
 
 /**
+ * What `--force` reports (DEC-0818, DEC-0820), the same for the starter and the repository
+ * scaffolder: the merged files, each kept dependency and each skipped file (lines for standard
+ * output), and the missing `"type": "module"` warning (lines for standard error).
+ *
+ * @param {{ merged: string[], keptDependencies: string[], skipped: string[], typeModuleMissing: boolean }} result
+ * @returns {{ out: string[], err: string[] }}
+ */
+export function forceReport({ merged, keptDependencies, skipped, typeModuleMissing }) {
+  const out = [];
+  if (merged.length > 0) out.push(`Merged the template's entries into your ${merged.join(", ")} (your values kept).`);
+  if (keptDependencies.length > 0) {
+    out.push(`Kept ${keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
+    for (const name of keptDependencies) out.push(`  ${name}`);
+  }
+  if (skipped.length > 0) {
+    out.push(`Kept ${skipped.length} existing file(s) as they were, without the template's version:`);
+    for (const rel of skipped) out.push(`  ${rel}`);
+  }
+  return { out, err: typeModuleMissing ? [TYPE_MODULE_WARNING] : [] };
+}
+
+/**
  * The existing package.json in `dir` merged with `template` (DEC-0818), or undefined when `dir`
  * has none in any form. Throws, before anything is written, when the file is not a JSON object
  * (a broken symlink included) or a section cannot be merged.
