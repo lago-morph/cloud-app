@@ -15,6 +15,8 @@ The skill MUST consist of:
 - complete working examples (each at most PAR-072);
 - templates applied by the scaffolder.
 
+Amendment (Origin: owner, G3 Q3-19 (a), Q3-20 (a), 2026-12-01, bead ca-cvw.20 · Decision: DEC-0821, DEC-0822): the router MUST also list, before any build starts, what the framework does not do: one line per limit, each with an ID, linking a limits reference (`reference/limits.md`) whose entry for that limit says what cannot be done, what to do instead, its status, and either the planned work that removes it or the reason it is permanent. The change that removes or narrows a limit removes or narrows its entry, and a new limit gets an entry, in the same change. The router's budget PAR-070 is raised to hold the list.
+
 #### SKILL-REQ-002 — Read only what the task needs
 Origin: provenance-unclear · Derives from: SYS-REQ-029
 
@@ -33,6 +35,8 @@ The router MUST require app agents to:
 - after recording an entry, stop work on the blocked requirement, continue only work that does not depend on it, report the issue and the unfinished requirements to the user, and not declare the app done.
 
 These rules govern app agents only; agents implementing the framework fix framework defects directly (DEC-0056).
+
+Amendment (Origin: owner, G3 Q3-05 (a), 2026-12-01, bead ca-cvw.20 · Decision: DEC-0823): the last rule gains one outcome. When the owner, and only the owner, approves an adapted outcome for a blocked requirement, the app agent MUST record it in the entry's *Owner decision* field with the entry's status `adapted`; that requirement then counts as finished with a deviation, and the router's definition of done counts it so, with each deviation listed in the agent's report. The agent MUST never decide an adaptation itself. Without the owner's approval the rule is unchanged. The entry fields above are unchanged; *Owner decision* is an added field.
 
 #### SKILL-REQ-004 — Tested examples
 Origin: provenance-unclear · Derives from: SYS-REQ-029
@@ -106,7 +110,9 @@ The router MUST tell app agents never to open, print or search `.env.cloudflare`
 - local development;
 - deploying;
 - testing;
-- troubleshooting.
+- troubleshooting;
+- what the framework does not do (limits; SKILL-REQ-001 amendment);
+- pages and headers.
 
 Specific content the references carry:
 - **HTTP and validation.** Guards are applied per route (`requireUser()` or `requireAdmin()` on the route itself), so the handler sees a `LoggedInUser`. Where a guard is applied with `use()`, handlers obtain the user with `requireCurrentUser(c)`. Route modules take `Hono<Env>` from `src/server/env.ts` (see the template). Response types are declared once in `src/shared/` and passed to `api<T>` in browser code. Codes apps throw follow CORE-REQ-007: missing or private resource → `HTTP.NOT_FOUND`; visible but not changeable → `AUTH.FORBIDDEN`; bad input → `HTTP.INVALID_INPUT`; state or limit → `HTTP.CONFLICT`; never `SQL.*`/`KV.*`/`FILES.*`/`SEC.*`/`CFG.*`.
@@ -116,15 +122,15 @@ Specific content the references carry:
 - **Admin steps** (owner tasks, AUTH-REQ-005 as amended). The owner gives the person an administrator role in the Cloudflare account's dashboard (Manage Account, Members). It takes effect at the person's next sign-in, with no commit and no deploy, and the person's other open sessions follow within the role-refresh interval (PAR-425); removing the role reverses it the same way (DEC-0703). `/api/auth/me` shows a person's level and user ID.
 - **Deploying.** A stage whose name starts with `test-` is a test stage: it uses `config/<target>/test.json` and the authentication mock, holds no real data, and is removed after use. Every other stage is production and needs its own committed `config/<target>/<stage>.json`.
 - **Testing.** One test file under `tests/smoke/**` runs both in-process (`createTestApp`) and against a deployed test stage through `smoke --target <t> --stage <s>` (`connectTestStage()`). Time-dependent behaviour (for example share-link expiry) is tested locally with the test runner's fake timers, not in the smoke test.
-- **Troubleshooting.** Copy-and-paste commands per cloud to list a day's log entries and find the entry for a `requestId` under the LOG-REQ-004 key layout. On Cloudflare this uses the dashboard or an S3-compatible CLI with a manually created read-only R2 token. "When there is no log entry": `aws logs tail` on the stage Lambda's log group, or `wrangler tail` while reproducing. It points to the `meaning` of each code in `errors.d.ts`, and covers login failures: `/?authError=login_failed` with its `requestId` (the `AUTH` log entry `login failed: <reason>`), a person who is not a member of the owner's Cloudflare account, and a session ended because the role could not be confirmed (`role refresh failed`; DEC-0694). (The AWS commands: deferred, branch `aws`.)
+- **Troubleshooting.** How to find the entry for a `requestId` under the LOG-REQ-004 key layout, per cloud; on Cloudflare through the dashboard. The copy-and-paste commands that list a day's log entries and read one (on Cloudflare, `curl` against the API or an S3-compatible CLI with a manually created read-only R2 token) are in the log reference, which troubleshooting links (DEC-0825). "When there is no log entry": `aws logs tail` on the stage Lambda's log group, or `wrangler tail` while reproducing. It points to the `meaning` of each code in `errors.d.ts`, and covers login failures: `/?authError=login_failed` with its `requestId` (the `AUTH` log entry `login failed: <reason>`), a person who is not a member of the owner's Cloudflare account, and a session ended because the role could not be confirmed (`role refresh failed`; DEC-0694). (The AWS commands: deferred, branch `aws`.)
 
 **Diagnostics** from CHECK name the reference to read. Each reference a diagnostic can name has a section "Check rules that send you here" listing each such rule ID and what to do.
 
 **Implementation** (E-01, decisions DEC-0367…DEC-0372 in the [decision log](../decisions/decision-log.md)):
-- References are the thirteen files named in `packages/framework/src/check/references.ts`. Each starts with its title and then a paragraph beginning "Read this when", links to at least one example, and ends with a section "Stopping condition" beginning "Stop reading when".
-- `SKILL.md` carries YAML front matter (`name`, `description`), the first step (`version-check`), the hard rules as a numbered list, the "Cloudflare setup" section (SKILL-REQ-007, SKILL-REQ-008), the task map as a table, and links to every reference, example and template; the task map is the router's one list of references (DEC-0600).
+- References are the files named in `packages/framework/src/check/references.ts` (those CHECK's diagnostics name), plus `limits.md` and `pages-and-headers.md`, which no diagnostic names (DEC-0822), plus the testing workflow references under `reference/testing/` (DEC-0738). Each starts with its title and then a paragraph beginning "Read this when", links to at least one example, and ends with a section "Stopping condition" beginning "Stop reading when".
+- `SKILL.md` carries YAML front matter (`name`, `description`), the first step (`version-check`), the hard rules as a numbered list, the "What the framework does not do" section (one line per limit ID, SKILL-REQ-001 amendment), the "Cloudflare setup" section (SKILL-REQ-007, SKILL-REQ-008), the task map as a table, and links to every reference, example and template; the task map is the router's one list of references (DEC-0600).
 - Each example is a Markdown file of whole source files copied unchanged from `apps/template` or `apps/reference`. Each copied file is a fenced block directly preceded by `<!-- example-source: <repo path> -->`. The code is type-checked and tested where it lives, by each app's `verify`; a test can compare every block with its source byte for byte, and reject any source under `apps/demo/`.
-- `skill/templates/` holds the files an app agent copies and fills in: `FRAMEWORK-ISSUE.md` (the entry fields of SKILL-REQ-003) and `production-stage.json` (a schema-valid production values file). The app itself is scaffolded from `apps/template`.
+- `skill/templates/` holds the files an app agent copies and fills in: `FRAMEWORK-ISSUE.md` (the entry fields of SKILL-REQ-003, plus *Owner decision* and the status `adapted`, DEC-0823), `ROOT-CAUSE.md` (a test failure's root-cause record, full and light-lane forms, DEC-0824) and `production-stage.json` (a schema-valid production values file). The app itself is scaffolded from `apps/template`.
 - The template carries the finalize route (`src/server/routes/files.ts`, with an `uploads` table) and the HMAC helper (`src/server/signing.ts`, with `tests/signing.test.ts`); `files-tickets.md` and `secrets.md` in `skill/examples/` copy them, and the references point there (E-03).
 
 **The template's Claude Code settings** (DEC-0599). `apps/template/.claude/settings.json`, copied into every new app, denies `Read(.env.cloudflare)` and `Edit(.env.cloudflare)`, and since DEC-0795 `Read(~/.secrets/**)` and `Edit(~/.secrets/**)` (the secrets file), which also cover Claude Code's file tools and the file commands it recognizes in Bash (`cat`, `head`, `tail`, `sed`), plus `grep`, `rg`, `awk`, `less`, `more`, `source` and `.` naming either file, an `echo` of the token variables, and whole-environment dumps (`env`, `printenv`, `set`, `export`, `declare -p`/`-x`, `/proc/*/environ`), also when piped into `grep`. The skill's `git check-ignore` and `git ls-files` checks match none of these. Claude Code applies these rules on a best-effort basis: they do not reach a program that opens the file itself, so the skill's rule stays the first defence.

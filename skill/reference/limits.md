@@ -26,7 +26,7 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** let people outside the owner's Cloudflare account sign in, use another sign-in method, or run an app with no sign-in ([current-user.md](current-user.md)).
 - **Instead:** leave routes open where no sign-in is needed (no guard); public sign-up or another provider is a blocked requirement.
-- **Status:** planned for 0.2.0 (an app-verified sign-in and a no-sign-in mode); other providers are not planned.
+- **Status:** planned for 0.2.0.
 
 ## LIM-04 Four error codes for app errors; the browser reads only the error envelope
 
@@ -58,7 +58,7 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** serve a stage on your own domain; a stage's address is `https://<app>-<stage>.<subdomain>.workers.dev` ([deploying.md](deploying.md)).
 - **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
-- **Status:** planned (after the routes and headers work).
+- **Status:** planned.
 
 ## LIM-08 App code cannot read its public address
 
