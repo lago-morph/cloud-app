@@ -1,4 +1,4 @@
 {
   "values": { "greeting": "Hello from prodcheck" },
-  "framework": {}
+  "framework": { "schedules": { "heartbeat": "off", "refFail": "off" } }
 }

@@ -26,6 +26,7 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 | `GET /ref/secret` | | Reads secret `apiKey`; never returns it | `{ sha256 }` (lowercase hex SHA-256 of the UTF-8 value) | SEC-AC-001, SEC-AC-005, MIG-AC-006 |
 | `GET /ref/schema-version` | | Version of the migration fixture compiled in | `{ version: "v1" }` (`"v2"`, `"unique-fail"` with an overlay applied) | E2E-010, MIG-AC-003 |
 | `GET /ref/me` | | Returns `c.var.user` unchanged (anonymous: `{ level }`; user/admin: `{ level, id, displayName }`) | `{ user }` | AUTH-AC-001, HTTP-AC-005, E2E-005 |
+| `GET /ref/schedule` | | The last run the `heartbeat` job recorded (see "Scheduled jobs") | `{ heartbeat: { runId, scheduledTime, stage } \| null }` | CORE-AC-010…012, E2E-053 |
 
 ## Access levels
 
@@ -118,9 +119,14 @@ A case is `(services: CaseServices, input: unknown) => Promise<unknown>` with `C
 
 `GET /` (and any non-`/api` path) serves the client entry page. It shows the account section (`data-testid="account"`, buttons `login` / `logout`) and, for a logged-in user, a files section for E2E-009 and FILES-AC-003: a file input `data-testid="file-input"`, button `upload`, status text `upload-status` (`Uploaded.` when done), and one list item `data-testid="file"` per file in `files-list` (filled after each upload, before the status turns `Uploaded.`), each with an `<img data-testid="preview">` and a download link `data-testid="download"`, both using `downloadUrl`. Uploaded files go under `photos/<user id>/`.
 
+## Scheduled jobs (CORE-AC-010…012, E2E-053)
+
+- `heartbeat` (cron `*/30 * * * *`): stores `{ runId, scheduledTime, stage }` under the KV key `ref:schedule:heartbeat` and writes one `info` entry `heartbeat recorded` (component `reference`). `config/cloudflare/test.json` runs it every minute on test stages (so a cloud run sees it fire); `prodcheck.json` turns it off.
+- `refFail` (cron `0 0 1 1 *`): always throws `new Error("reference schedule failure")`; off on every deployed stage, so it runs only when triggered (`run-schedule refFail`).
+
 ## Configuration and secrets
 
-- Config keys: `greeting` (string, default `"Hello"`), `pageSize` (integer, default `20`), `featureOn` (boolean, default `false`), `tags` (string list, default `[]`). `config/local.json` sets `greeting` to `"Hello from local"`; `config/cloudflare/test.json` sets it to `"Hello from a test stage"`. `config/cloudflare/prodcheck.json` (the production-check stage, COMPL §2) sets it to `"Hello from prodcheck"`. All three have an empty `framework` section (no login-provider settings; admins are a role, DEC-0521).
+- Config keys: `greeting` (string, default `"Hello"`), `pageSize` (integer, default `20`), `featureOn` (boolean, default `false`), `tags` (string list, default `[]`). `config/local.json` sets `greeting` to `"Hello from local"`; `config/cloudflare/test.json` sets it to `"Hello from a test stage"`. `config/cloudflare/prodcheck.json` (the production-check stage, COMPL §2) sets it to `"Hello from prodcheck"`. None has login-provider settings (admins are a role, DEC-0521); the two Cloudflare files set only `framework.schedules` (see "Scheduled jobs").
 - Secret: `apiKey` (the test secret). Set locally with `npm run secrets -- set apiKey --target local --stage local` (value on stdin).
 
 ## Tables

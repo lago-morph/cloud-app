@@ -38,7 +38,6 @@ Check your requirements against these before you build; each entry in [limits.md
 - LIM-03 Only Cloudflare-account members sign in; sign-in can't be turned off.
 - LIM-04 Four error codes; the browser reads only the error envelope.
 - LIM-05 No generated app secrets or secret list.
-- LIM-06 No scheduled jobs.
 - LIM-07 No custom domains.
 - LIM-08 App code can't read its public address.
 - LIM-10 No app clock or test-state control in e2e.
@@ -70,6 +69,7 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Add a per-stage setting | [configuration.md](reference/configuration.md) |
 | Use an API key; sign or verify data | [secrets.md](reference/secrets.md) |
 | Record what happened | [log.md](reference/log.md) |
+| Run work on a schedule (cron) | [schedules.md](reference/schedules.md) |
 | Test (TDD, in-process, e2e, smoke, fuzz); a test or check fails; a test must change | [testing.md](reference/testing.md) and the file it names |
 | Deploy, run the smoke test on a cloud, remove a stage | [deploying.md](reference/deploying.md) |
 | Diagnose a failing request or deploy; a `verify` diagnostic | [troubleshooting.md](reference/troubleshooting.md), and the reference the diagnostic names |
@@ -79,7 +79,7 @@ Every `verify` diagnostic ends with `(read skill/reference/<file>.md)`; that fil
 
 ## Examples and templates
 
-Examples are whole files from the template and reference app, tested in CI: [endpoint-and-page](examples/endpoint-and-page.md), [notes-sql](examples/notes-sql.md), [status-kv](examples/status-kv.md), [files-tickets](examples/files-tickets.md), [admin-and-current-user](examples/admin-and-current-user.md), [secrets](examples/secrets.md), [configuration](examples/configuration.md), [tests](examples/tests.md). Start from the template, not from any other app.
+Examples are whole files from the template and reference app, tested in CI: [endpoint-and-page](examples/endpoint-and-page.md), [notes-sql](examples/notes-sql.md), [status-kv](examples/status-kv.md), [files-tickets](examples/files-tickets.md), [admin-and-current-user](examples/admin-and-current-user.md), [secrets](examples/secrets.md), [configuration](examples/configuration.md), [schedules](examples/schedules.md), [tests](examples/tests.md). Start from the template, not from any other app.
 
 A new app starts from the template: `npm create @lago-morph/prototype-app@latest <dir>` (`@next` for a release candidate), or `skill/scripts/scaffold <dir>` in the framework repository ([local-development.md](reference/local-development.md)); [templates/](templates/README.md) holds the files you fill in.
 

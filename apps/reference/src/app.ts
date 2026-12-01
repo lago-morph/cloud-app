@@ -8,6 +8,7 @@ import { fixtureRoutes } from "./server/routes/fixture";
 import { kvRoutes } from "./server/routes/kv";
 import { levelRoutes } from "./server/routes/levels";
 import { refRoutes } from "./server/routes/ref";
+import { schedules } from "./server/schedules";
 import { authors, blobs, posts, tags } from "./server/schema";
 
 /** The compliance reference app (COMPL §2). Its routes are listed in ROUTES.md. */
@@ -25,6 +26,7 @@ export const app = defineApp({
     fixtureRoutes(api);
     caseRoutes(api);
   },
+  schedules,
 });
 
 export default app;

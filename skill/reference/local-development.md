@@ -52,6 +52,7 @@ Run them in the app directory, as `npm run <command>` (flags after `--`) or `npm
 | `dev` | Applies pending migrations to the local database, generates missing local framework keys into `.dev.vars`, and serves the app at the printed `http://localhost:<port>/` |
 | `verify` | Type checks, portability rules, migration checker, then your tests on SQLite and on Postgres. Must pass before you call work done |
 | `generate-migration` | Writes the next migration pair from your tables ([sql-and-migrations.md](sql-and-migrations.md)) |
+| `run-schedule <name>` | Runs one scheduled job now in the running `dev` server ([schedules.md](schedules.md)); locally jobs never run on their cron |
 | `smoke --target local` | Runs `tests/smoke/**` against the running `dev` server ([testing.md](testing.md)) |
 | `secrets set <name> --target local --stage local` | Sets a local secret from standard input ([secrets.md](secrets.md)) |
 | `reset-local` | Deletes local data: `.wrangler/` (database, KV, files) and `.logs/`. Sources, `config/`, `migrations/` and `.dev.vars` stay |

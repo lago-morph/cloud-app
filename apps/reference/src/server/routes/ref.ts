@@ -3,6 +3,7 @@ import type { ConfigValues } from "../../shared/types";
 import { sha256Hex } from "../encoding";
 import type { Api } from "../env";
 import { SCHEMA_VERSION } from "../evolution";
+import { HEARTBEAT_KEY } from "../schedules";
 
 const logRequest = z.object({ severity: z.enum(["debug", "info", "warn", "error"]), message: z.string() });
 const echoBody = z.object({ text: z.string() });
@@ -61,4 +62,9 @@ export function refRoutes(api: Api): void {
   api.get("/ref/schema-version", (c) => c.json({ version: SCHEMA_VERSION }));
 
   api.get("/ref/me", (c) => c.json({ user: c.var.user }));
+
+  api.get("/ref/schedule", async (c) => {
+    const stored = await c.var.kv.get(HEARTBEAT_KEY);
+    return c.json({ heartbeat: stored === null ? null : (JSON.parse(stored) as unknown) });
+  });
 }
