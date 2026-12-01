@@ -284,6 +284,23 @@ Pass:
 - step 3 exits 1, and each added test fails with the client's refusal naming its method or header; the refusal is made before anything is sent (the client's integration tests show it against a port where nothing listens).
 
 The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
+#### E2E-049 — Test controls: the app's clock and its state from an e2e test
+Verifies: SYS-REQ-020, SYS-REQ-022, SYS-REQ-025
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, run a copy of the reference app under its own `dev` and, through `./testing`'s `localTestControls`, drive it over HTTP only (DEC-0882):
+1. Set its clock to a leap day, step it a day, step it by 0, set it back before now; read the app's clock (`/api/ref/clock`) after each.
+2. Sign in with the mock, step the clock to just before the session's lifetime (PAR-250), then just past it; return to real time.
+3. Load the reference app's data fixture and a KV entry; step the clock; reset; reset twice more (once with an empty seed); then reset with a seed of one parent and one child row.
+
+Expected errors: a seed naming an unknown table, and clock requests with no operation, two operations, a negative step, a time that is not a number or `real` other than `true`, are refused with `HTTP.INVALID_INPUT` and change nothing.
+
+On a test stage: call the same helper with the stage's URL, and send the control requests to the stage directly.
+
+Pass:
+- locally, the app's clock shows each set and step; the session is still signed in just before its lifetime and anonymous just past it; after a reset the app reads no fixture rows, files or KV entry and its clock is real time again; after the seeded reset it reads exactly the seeded rows;
+- on a test stage, the helper refuses the stage's URL before sending anything, the stage answers every control request 404, and its clock is real time.
 
 ## Retired scenarios
 

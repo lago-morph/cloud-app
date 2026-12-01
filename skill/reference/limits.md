@@ -68,14 +68,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** build links relative to the page in browser code, or keep the address in a per-stage setting ([configuration.md](configuration.md)).
 - **Status:** planned for 0.2.0.
 
-## LIM-10 No app clock or test-state control in e2e tests
-
-<!-- limit: LIM-10 · removed-by: WP-08 · decisions: DEC-0878..DEC-0885 -->
-
-- **Cannot:** set the app's time, or reset or seed its data, from an e2e test.
-- **Instead:** test time-dependent behaviour in-process with fake timers ([testing.md](testing.md)); e2e tests create the data they need through the API.
-- **Status:** planned for 0.2.0.
-
 ## LIM-11 No fakes for outside services
 
 <!-- limit: LIM-11 · later: ca-cbp.11 -->

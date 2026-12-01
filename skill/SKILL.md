@@ -41,7 +41,6 @@ Check your requirements against these before you build; each entry in [limits.md
 - LIM-06 No scheduled jobs.
 - LIM-07 No custom domains.
 - LIM-08 App code can't read its public address.
-- LIM-10 No app clock or test-state control in e2e.
 - LIM-11 No fakes for outside services.
 - LIM-13 No stage contract description.
 - LIM-14 App names have no dashes (permanent).
