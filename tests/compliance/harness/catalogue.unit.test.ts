@@ -134,9 +134,10 @@ describe("[COMPL-AC-002] the real documents", () => {
   it("define every component criterion and scenario once", () => {
     const ids = catalogue.map((e) => e.id);
     // 16, plus E2E-017 (v0.2.0 setup, DEC-0763) and E2E-018 (sign-in, DEC-0764). E2E-019 (upgrade, DEC-0767) is retired (DEC-0804).
-    // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(19);
+    // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19. Then plus E2E-045 (the app's e2e layer, DEC-0873): 20.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(20);
     expect(ids).toContain("E2E-020");
+    expect(ids).toContain("E2E-045");
     expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);
     // then less the retired DEMO-AC-011, plus AUTH-AC-015, PWD-AC-010, CLI-AC-006 and CLI-AC-007 (DEC-0522, DEC-0526).
