@@ -58,7 +58,7 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** serve a stage on your own domain; a stage's address is `https://<app>-<stage>.<subdomain>.workers.dev` ([deploying.md](deploying.md)).
 - **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
-- **Status:** planned.
+- **Status:** planned for 0.2.0.
 
 ## LIM-08 App code cannot read its public address
 
@@ -82,7 +82,7 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** set the app's time, or reset or seed its data, from an e2e test.
 - **Instead:** test time-dependent behaviour in-process with fake timers ([testing.md](testing.md)); e2e tests create the data they need through the API.
-- **Status:** planned.
+- **Status:** planned for 0.2.0.
 
 ## LIM-11 No fakes for outside services
 
@@ -98,7 +98,7 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** check a production stage with the framework: `smoke` runs only against `test-` stages.
 - **Instead:** smoke-test a `test-` stage; the owner checks production by hand.
-- **Status:** planned.
+- **Status:** planned for 0.2.0.
 
 ## LIM-13 No description of a stage's contract
 
@@ -106,7 +106,7 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** print what a deployed stage offers (its address, routes, reserved paths, sign-in mode) in one command.
 - **Instead:** read `deploy`'s output and the app's code.
-- **Status:** planned.
+- **Status:** planned for 0.2.0.
 
 ## LIM-14 App names have no dashes
 

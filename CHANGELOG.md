@@ -35,12 +35,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Fixed
 
 - `npm create @lago-morph/prototype-app <dir> --force` no longer adds a template dependency that your `package.json` already lists in another section: a framework you list under `devDependencies`, `peerDependencies` or `optionalDependencies` is no longer added to `dependencies` too. Your entry and version are kept, and the names it left alone are listed at the end. `skill/scripts/scaffold --force` does the same (DEC-0820).
+- `npm create @lago-morph/prototype-app <dir> --force` warns when your existing `package.json` has no `"type": "module"`. The app is ES modules and the build may fail without it. The warning gives the exact line to add, and says that adding it changes how your existing `.js` files load (CommonJS). The starter does not add the line itself (DEC-0820).
+- `npm run cloudflare-setup` finds the OAuth clients it made by their stored IDs, so on an account with many OAuth clients it no longer risks making a second copy of a client it already has (DEC-0812).
 
 ### Upgrading an app made with 0.1.x
 
 `npm run upgrade` to 0.2.0 says Cloudflare setup needs re-running. Once per account, follow the owner tasks' "Cloudflare: one token, one command": put one token with the listed permissions (your old everyday token lacks some) and the account ID in `~/.secrets/cloudflare` or the environment, delete `.env.cloudflare`, and run `npm run cloudflare-setup`. Password accounts and sessions are gone, so everyone signs in again with Cloudflare; the old sign-in and test-mail tables are dropped on the next `dev` or `deploy`, and the app's own data stays. Remove `framework.email` from values files if you like: it is no longer used. The admin app's **Clean up v0.1.x email** page optionally removes the old email resources (sending domain, routing rules, test mailbox); nothing is removed automatically.
-- `npm create @lago-morph/prototype-app <dir> --force` warns when your existing `package.json` has no `"type": "module"`. The app is ES modules and the build may fail without it. The warning gives the exact line to add, and says that adding it changes how your existing `.js` files load (CommonJS). The starter does not add the line itself (DEC-0820).
-- `npm run cloudflare-setup` finds the OAuth clients it made by their stored IDs, so on an account with many OAuth clients it no longer risks making a second copy of a client it already has (DEC-0812).
 
 ## [0.2.0-rc02] - 2026-11-28
 
