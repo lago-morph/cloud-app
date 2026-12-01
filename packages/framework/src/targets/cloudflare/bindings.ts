@@ -76,7 +76,25 @@ export function workerSecretValues(env: Env): string[] {
     .map(([, value]) => value as string);
 }
 
-/** The minimal Workers `fetch` handler shape the generated entry exports. */
+/** The platform's scheduled event, as the `scheduled` handler receives it (Workers `ScheduledController`). */
+export interface ScheduledEventLike {
+  /** The cron expression of the trigger that fired. */
+  readonly cron: string;
+  /** When the event was scheduled, in ms since the epoch (UTC). */
+  readonly scheduledTime: number;
+}
+
+/** The execution context the platform passes to `scheduled`. */
+export interface ScheduledContextLike {
+  waitUntil(pending: Promise<unknown>): void;
+}
+
+/**
+ * The minimal Workers handler shape the generated entry exports: `fetch`, and `scheduled` for the
+ * app's scheduled jobs (CORE-REQ-010, DEC-0888; every bundle has it, an app without jobs logs the
+ * unexpected event).
+ */
 export interface WorkerHandler {
   fetch(request: Request, env: Env, ctx: unknown): Response | Promise<Response>;
+  scheduled(event: ScheduledEventLike, env: Env, ctx: ScheduledContextLike): Promise<void>;
 }

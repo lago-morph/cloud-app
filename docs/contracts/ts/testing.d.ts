@@ -174,6 +174,14 @@ export interface TestApp {
    */
   setUnavailable(capabilities: readonly TestCapability[]): void;
   /**
+   * In-process only: runs the app's scheduled job `name` once, now, with the services a cron run
+   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-010).
+   * Runs whatever the job's cron. A job that throws resolves with outcome `"failed"` and its
+   * `error` entry in `logs()`; an undeclared name rejects, listing the declared ones.
+   * `scheduledTime` defaults to `clock.now()`. Rejects after `dispose` and on a connected stage.
+   */
+  runSchedule(name: string, options?: { readonly scheduledTime?: Date }): Promise<TestScheduleRun>;
+  /**
    * Discards all state created by this test app. In-process, the original and every test
    * app made from it with `as` share one app: disposing any of them disposes all, and later
    * requests through any of them reject. On a connected stage it only logs that test app
@@ -187,6 +195,16 @@ export interface TestApp {
  * level that every verified account has, not a role.
  */
 export type TestRole = "admin";
+
+/** The outcome of `TestApp.runSchedule`. */
+export interface TestScheduleRun {
+  readonly name: string;
+  /** The run ID: the `requestId` of every log entry of this run. */
+  readonly runId: string;
+  readonly outcome: "succeeded" | "failed";
+  /** For a failed run: the error code logged (`CORE.INTERNAL` for anything not a `FrameworkError`). */
+  readonly code?: string;
+}
 
 /** In-process app with fresh local storage, migrations applied, and the authentication mock. */
 export declare function createTestApp<C extends ConfigDeclaration, S extends string>(

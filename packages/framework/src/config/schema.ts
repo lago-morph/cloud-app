@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { FrameworkError } from "../core/errors.js";
+import { cronProblem, SCHEDULE_OFF } from "../core/schedules.js";
 import type { ConfigValue } from "./keys.js";
 
 /**
@@ -17,6 +18,8 @@ export interface StageConfigFile {
   readonly framework: {
     /** The framework's own email: only the sender's display name (MAIL-REQ-003, DEC-0514). */
     readonly email?: { readonly senderName?: string };
+    /** Per-stage cron of a scheduled job, or `"off"` (CORE-REQ-010, DEC-0887). Names are checked against the app at resolution. */
+    readonly schedules?: Readonly<Record<string, string>>;
   };
 }
 
@@ -40,6 +43,14 @@ const stageConfig = z.strictObject({
           .optional(),
       })
       .optional(),
+    schedules: z
+      .record(
+        z.string(),
+        z.string().refine((cron) => cron === SCHEDULE_OFF || cronProblem(cron) === undefined, {
+          error: (issue) => `must be "${SCHEDULE_OFF}" or a cron expression: ${cronProblem(issue.input) ?? "invalid"}`,
+        }),
+      )
+      .optional(),
   }),
 });
 
@@ -59,11 +70,12 @@ export function parseStageConfig(text: string, file: string): StageConfigFile {
   }
   const result = stageConfig.safeParse(data);
   if (!result.success) throw invalid(file, result.error.issues.flatMap(describeIssue));
-  const { email } = result.data.framework;
+  const { email, schedules } = result.data.framework;
   return {
     values: result.data.values,
     framework: {
       ...(email === undefined ? {} : { email: email.senderName === undefined ? {} : { senderName: email.senderName } }),
+      ...(schedules === undefined ? {} : { schedules }),
     },
   };
 }

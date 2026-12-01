@@ -19,14 +19,15 @@ import { LOCAL_COOKIES } from "../../auth/local-cookies.js";
 import { createLocalTicketIssuer } from "../../files/local/tickets.js";
 import { registerLocalTransferRoute } from "../../files/local/route.js";
 import { workerPublicOrigin, workerSecretValues, workerSql, workerStore, type WorkerHandler } from "../cloudflare/bindings.js";
-import { assembleStage } from "../stage.js";
+import { assembleStage, createStageScheduler, scheduledHandler, type StageOptions } from "../stage.js";
+import { registerScheduleTrigger } from "./schedule-trigger.js";
 
 export type { WorkerHandler } from "../cloudflare/bindings.js";
 
 export function createLocalWorker<C extends ConfigDeclaration, S extends string>(app: DefinedApp<C, S>, resolved: ResolvedConfig): WorkerHandler {
   const target = "local";
   const ticketKey = (c: RuntimeContext) => createFrameworkSecrets({ read: envSecretReader(c.env, target), log: c.var.log, extra: LOCAL_FRAMEWORK_SECRETS }).get(LOCAL_TICKET_KEY);
-  const hono = assembleStage(app, {
+  const stageOptions: StageOptions = {
     resolved,
     sink: workerOutputSink(),
     publicOrigin: (c) => workerPublicOrigin(c.env),
@@ -40,7 +41,16 @@ export function createLocalWorker<C extends ConfigDeclaration, S extends string>
     cookies: LOCAL_COOKIES,
     // Mock login only (plan-v0.2.0 §4.3).
     mock: createAuthMock(),
-    routes: (api) => registerLocalTransferRoute(api, { key: ticketKey }),
-  });
-  return { fetch: (request, env, ctx) => hono.fetch(request, env, ctx as never) };
+    routes: (api) => {
+      registerLocalTransferRoute(api, { key: ticketKey });
+      // Jobs never run on a cron locally; `run-schedule <name>` triggers one (DEC-0889).
+      registerScheduleTrigger(api, () => scheduler);
+    },
+  };
+  const hono = assembleStage(app, stageOptions);
+  const scheduler = createStageScheduler(app, stageOptions);
+  return {
+    fetch: (request, env, ctx) => hono.fetch(request, env, ctx as never),
+    scheduled: scheduledHandler(scheduler),
+  };
 }

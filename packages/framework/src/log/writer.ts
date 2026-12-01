@@ -19,9 +19,17 @@ export interface RequestInfo {
 export interface WriterContext extends EntryContext {
   /** Set for a writer created during an HTTP request; used by `logFailure`. */
   readonly request?: RequestInfo;
+  /** Set for a writer created for a scheduled job's run (its `requestId` is the run ID); used by `logFailure`. */
+  readonly schedule?: string;
 }
 
 const requests = new WeakMap<LogService, RequestInfo>();
+const schedules = new WeakMap<LogService, string>();
+
+/** The scheduled job `log` was created for, when it is a writer created for a run. */
+export function scheduleOf(log: LogService): string | undefined {
+  return schedules.get(log);
+}
 
 /** The request `log` was created for, when it is a writer created with one. */
 export function requestOf(log: LogService): RequestInfo | undefined {
@@ -41,5 +49,6 @@ export function createLogWriter(context: WriterContext, sink: LogSink): LogServi
     },
   };
   if (context.request !== undefined) requests.set(log, { method: context.request.method, path: context.request.path });
+  if (context.schedule !== undefined) schedules.set(log, context.schedule);
   return log;
 }

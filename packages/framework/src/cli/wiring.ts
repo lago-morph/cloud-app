@@ -79,6 +79,9 @@ export const verifyBinding: Command = lazy(async () => {
 
 export const devBinding: Command = lazy(async () => (await import("./commands/dev.js")).devBinding());
 
+/** `run-schedule <name>` (DEC-0889): one run of a scheduled job in the running `dev` server. */
+export const runScheduleBinding: Command = lazy(async () => (await import("./commands/run-schedule.js")).runScheduleBinding());
+
 /** `version-check` and `upgrade` (plan-setup-wizard §4.8a; DEC-0594, DEC-0595). */
 export const versionCheckBinding: Command = lazy(async () => (await import("./commands/version-check.js")).versionCheckBinding());
 export const upgradeBinding: Command = lazy(async () => (await import("./commands/upgrade.js")).upgradeBinding());

@@ -30,6 +30,7 @@ import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
 import { bundleWorker } from "./bundle.js";
 import { ALLOWED_NODE_MODULES, disallowedNodeModules, providerSdksIn } from "./inspect.js";
 import { FrameworkError } from "../core/errors.js";
+import { checkSchedules, distinctCrons, stageCrons } from "../core/schedules.js";
 
 /** The framework's package name, as generated entry points import it. */
 export const PACKAGE_NAME = "@lago-morph/prototype-framework";
@@ -67,6 +68,12 @@ export interface BuildResult {
   readonly bundle: string;
   /** Local target only: the Wrangler configuration for `dev`. */
   readonly wranglerConfig?: string;
+  /**
+   * The distinct cron expressions of the app's scheduled jobs on this stage, after the values file's
+   * `framework.schedules` (CORE-REQ-010); deploy creates one Cron Trigger each. Empty locally (local
+   * jobs run only when triggered) and for an app without jobs.
+   */
+  readonly crons: readonly string[];
   /** Every module bundled. */
   readonly modules: readonly string[];
 }
@@ -140,8 +147,9 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const { defined, exportName } = await loadAppModule(appDir);
   const definition = defined.definition;
   checkSecretDeclarations(definition.secrets);
+  checkSchedules(definition.schedules);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
-  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: definition.secrets }, nodeFileReader(appDir));
+  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: definition.secrets, schedules: Object.keys(definition.schedules ?? {}) }, nodeFileReader(appDir));
 
   const outDir = join(appDir, BUILD_DIR, options.target);
   clearBuildOutput(outDir);
@@ -180,5 +188,6 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     wranglerConfig = join(outDir, "wrangler.jsonc");
     writeFileSync(wranglerConfig, localWranglerConfig(deployment));
   }
-  return { deployment, resolved, outDir, entry, configModule, bundle, modules, ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
+  const crons = options.target === "local" ? [] : distinctCrons(stageCrons(definition.schedules, resolved.schedules));
+  return { deployment, resolved, outDir, entry, configModule, bundle, crons, modules, ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
 }
