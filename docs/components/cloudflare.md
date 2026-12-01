@@ -11,6 +11,8 @@ Origin: provenance-unclear · Derives from: SYS-REQ-001, SYS-REQ-008
 
 Each stage MUST run as one Worker that serves the API and the client's static assets from one origin (HTTP), exporting a standard `fetch` handler.
 
+Amendment (Origin: owner-approved, G3 plan PL-14 · Decision: DEC-0888): the Worker also exports a standard `scheduled` handler, which runs the app's scheduled jobs (CORE-REQ-008) when one of the stage's Cron Triggers fires.
+
 #### CF-REQ-002 — Stage resources
 Origin: ai-proposed · Derives from: SYS-REQ-001, SYS-REQ-024
 
@@ -49,6 +51,7 @@ Resources are created by SST (PAR-100) through its Cloudflare components, with r
 - **Log.** Each entry is one JSON object (`application/json`) in the shared log bucket through the `LOGS` binding, at the LOG-REQ-004 key; `<id>` is the request ID, or a random UUID for an entry without one (`src/log/cloudflare/`). The write is handed to the request's `waitUntil`, so it never delays the response, and a failed write is dropped. Without a `LOGS` binding, entries are printed as marked Worker output lines instead, as locally, and requests are unaffected (DEC-0323).
 - **Secrets.** Read per request from the Worker env as `SECRET_<NAME>` with SEC's env reader; nothing is cached across requests, so a value set by `secrets set` is seen by the next request once the platform serves it (DEC-0092), and an empty or deleted secret is `SEC.MISSING` (DEC-0326).
 - **Cookies.** The cloud cookie settings (`__Host-session`, `__Host-login`, Secure, HttpOnly, SameSite=Lax, Path=/, no Domain); the local settings are never imported by this runtime and are refused on a cloud target (DEC-0195).
+- **Scheduled jobs** (CORE-REQ-008, DEC-0888). `scheduled(controller, env, ctx)` runs, one after the other, every job whose cron on this stage equals `controller.cron`, at `controller.scheduledTime`, with the request services over `env`; each run's log entries go to the log bucket like a request's, with the run ID as `<id>`, each write handed to `ctx.waitUntil`. The handler resolves when the jobs are done and never rejects (failures are logged), so the platform has nothing to retry. **Cron Triggers.** The build resolves the stage's distinct crons (the declared ones after `framework.schedules`); `deploy` hands them to the SST program, which declares one Pulumi Cloudflare `WorkersCronTrigger` (`Schedules`) on the stage's Worker script with those `schedules`, the account from SST's `CLOUDFLARE_DEFAULT_ACCOUNT_ID`, as SST 4.17.2's own `sst.cloudflare.Cron` does. A stage with no crons declares none, so a deploy removes an earlier trigger, and `remove` deletes it with the Worker. Not yet verified live (CORE-AC-012). `stop` turns off the route only; the triggers keep firing.
 
 The stage's public origin is its `workers.dev` URL. It is computed before deploy as `<worker>.<account subdomain>.workers.dev`, from the Worker's name and the account subdomain that `setup-account` recorded. `setup-account --target cloudflare` registers and records the account's `workers.dev` subdomain if it has none. Custom domains are not supported (DEC-0073).
 

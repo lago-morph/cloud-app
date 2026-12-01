@@ -16,6 +16,8 @@
  *   `FRAMEWORK_AUTH_APP_ORIGIN` (DEC-0667; Pulumi's `service` binding with `entrypoint` is
  *   *unverified* live, DEC-0726). Since v0.2.0 no stage binds `EMAIL` or gets `FRAMEWORK_MAIL_FROM`
  *   (cloudflare.md §2's v0.2.0 amendment, DEC-0698, DEC-0732).
+ * - when the stage has crons (its scheduled jobs, CORE-REQ-008), one `cloudflare.WorkersCronTrigger`
+ *   on the Worker's script with those schedules (`CRON_COMPONENT`, DEC-0888).
  *
  * The program appends its own bindings to the `cloudflare.WorkersScript` that SST 4.17.2's
  * `sst.cloudflare.Worker` creates (Pulumi Cloudflare 6.15.0, PAR-108), in the `transform.worker`

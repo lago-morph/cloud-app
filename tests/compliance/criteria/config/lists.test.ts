@@ -84,9 +84,9 @@ if (isLocal()) {
       }
     });
 
-    it(tag("CFG-AC-005", "the stage configuration schema's framework properties are exactly email"), () => {
+    it(tag("CFG-AC-005", "the stage configuration schema's framework properties are exactly email and schedules (DEC-0887)"), () => {
       const schema = JSON.parse(readFileSync(join(DOCS, "contracts", "schemas", "stage-config.schema.json"), "utf8")) as { properties?: { framework?: { properties?: Record<string, unknown> } } };
-      expect(Object.keys(schema.properties?.framework?.properties ?? {})).toEqual(["email"]);
+      expect(Object.keys(schema.properties?.framework?.properties ?? {})).toEqual(["email", "schedules"]);
     });
 
     it(tag("CFG-AC-005", "the committed values files of the template, the reference app and the demo, and skill/templates/production-stage.json, hold neither framework.admins nor framework.users"), () => {

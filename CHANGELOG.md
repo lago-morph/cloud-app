@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The skill's `templates/ROOT-CAUSE.md`: the root-cause record of a test failure, in the full form and the light lane's short form (DEC-0824).
 - The skill's `reference/pages-and-headers.md`, describing today's pages and headers; later 0.2.0 changes fill it in (DEC-0822).
 - `html`, a tagged template on the framework's server export for HTML that server code returns: it escapes every value it inserts (`&`, `<`, `>`, `"`, `'`), inserts an earlier `html` result as it is, and works with `c.html()` and `new Response()`. The skill's `reference/pages-and-headers.md` shows how to use it (DEC-0838).
+- Scheduled jobs: `defineApp({ schedules: { <name>: { cron, run } } })` runs `run(job)` on each deployed stage on its UTC cron, with the request services (SQL, KV, files, configuration, secrets, log), no user, and a run ID on every log entry; a job that throws is logged as an error naming the job. A stage's values file can change a job's cron or turn it off (`framework.schedules`). `deploy` creates the stage's Cloudflare Cron Triggers and `remove` deletes them. Locally, `npm run run-schedule -- <name>` runs a job in the running `dev` server; in tests, `TestApp.runSchedule(name)`. The skill's new `reference/schedules.md` and `examples/schedules.md` describe them, and limit LIM-06 is gone. Nothing changes for an app without `schedules`; add the `run-schedule` script to your `package.json` to use it as `npm run run-schedule` (DEC-0886…DEC-0890).
 
 ### Changed
 

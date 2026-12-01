@@ -93,6 +93,22 @@ export function defineSchedulesSuite(dialect: Dialect): void {
       expect(t.logs().filter((e) => e.severity === "error").map((e) => e.message.split("\n")[0])).toContain("schedule record failed with KV.UNAVAILABLE");
     });
 
+    it(tag("CORE-AC-009", `createTestApp refuses a bad job name, a day of week 0, a missing handler and an override for an undeclared job, naming each ${on}`), async () => {
+      const bad = defineApp({
+        name: "schedbad",
+        config: {},
+        secrets: [],
+        tables: {},
+        routes: () => {},
+        schedules: { "nightly-sync": { cron: "0 3 * * *", run: async () => {} }, weekly: { cron: "0 3 * * 0", run: async () => {} }, noHandler: { cron: "0 3 * * *" } as never },
+      });
+      const refused = createTestApp(bad);
+      await expect(refused).rejects.toThrow(/job "nightly-sync": job names are lowerCamelCase/);
+      await expect(refused).rejects.toThrow(/job "weekly": cron field 5 \(day of week\)/);
+      await expect(refused).rejects.toThrow(/job "noHandler": run must be a function/);
+      await expect(make({ config: { framework: { schedules: { recrd: "off" } } } })).rejects.toThrow('framework.schedules: job "recrd" is not declared by the app');
+    });
+
     it(tag("CORE-AC-011", `an undeclared name rejects and runs nothing ${on}`), async () => {
       const t = await make();
       await expect(t.runSchedule("recrd")).rejects.toThrow('no scheduled job "recrd"; declared: record, duplicate');

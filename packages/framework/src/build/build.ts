@@ -3,7 +3,7 @@
  * config.md §2 "Delivery"; CORE-REQ-002, CORE-REQ-003, CORE-REQ-006, PROV-REQ-005). The CLI
  * (B-17) calls `buildApp`. Steps:
  * 1. load the app definition from `src/app.ts`;
- * 2. check the declared secret names (SEC) and fix the deployment identity (CORE name rules,
+ * 2. check the declared secret names (SEC) and scheduled jobs (CORE-REQ-008), and fix the deployment identity (CORE name rules,
  *    test-stage flag from the stage name);
  * 3. resolve the stage's committed values file (CFG) and write it as the generated
  *    configuration module (DEC-0063);
@@ -14,7 +14,8 @@
  * 5. bundle the entry for Workers (esbuild) and inspect it: no Node.js module other than
  *    `node:crypto` and `node:async_hooks`, and no provider SDK by module path or marker string
  *    (CF-REQ-003, DEC-0554, `inspect.ts`);
- * 6. locally, write the `wrangler.jsonc` `dev` runs (local D1 `DB`, local R2 `FILES`).
+ * 6. locally, write the `wrangler.jsonc` `dev` runs (local D1 `DB`, local R2 `FILES`); on a cloud, return the
+ *    stage's distinct crons (`crons`, after `framework.schedules`) for its Cron Triggers (DEC-0887).
  * Everything goes under `<app>/.framework/<target>/`, which is replaced on every build except `stages/`, the deploy records (DEC-0529).
  * Node only.
  */
