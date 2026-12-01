@@ -1,0 +1,58 @@
+/**
+ * The declared proxy, used automatically (PL-34; DEC-0902, amending DEC-0349's mechanism; CLI-REQ-007).
+ *
+ * Node's `fetch` ignores `HTTPS_PROXY` unless the process was started with `NODE_USE_ENV_PROXY=1`,
+ * which a running process cannot turn on for itself. Instead, when the environment declares an HTTPS
+ * proxy (`HTTPS_PROXY`, or `https_proxy`), the package binary installs undici's `EnvHttpProxyAgent`
+ * as the global dispatcher before it dispatches any command (`main` in `public.ts`). Node's `fetch`
+ * reads the same global dispatcher, so every request of every command goes through the proxy, except
+ * the hosts `NO_PROXY` (or `no_proxy`) names and the loopback addresses: a remote proxy cannot reach
+ * this machine's own servers (`dev`, a local `smoke`). Nothing re-executes the process.
+ *
+ * The cloud commands' process check (`cloudProcessProblems` in `commands/smoke-cloud.ts`) stays as
+ * the fallback: it still stops a command when a proxy is declared and requests would bypass it.
+ * Child processes (SST) keep getting `NODE_USE_ENV_PROXY=1` (`sstEnvironment`, DEC-0107).
+ */
+import { EnvHttpProxyAgent, ProxyAgent, setGlobalDispatcher, type Dispatcher } from "undici";
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+/** Hosts that always go direct, in the form undici's `NO_PROXY` matching compares (an IPv6 host keeps its brackets). */
+export const LOOPBACK_NO_PROXY = "localhost,127.0.0.1,[::1]";
+
+const value = (v: string | undefined): string | undefined => (v === undefined || v.trim() === "" ? undefined : v.trim());
+
+export interface DeclaredProxyOptions {
+  readonly httpsProxy: string;
+  readonly httpProxy?: string;
+  readonly noProxy: string;
+}
+
+/** The proxy the environment declares for HTTPS, as `EnvHttpProxyAgent` options; undefined when none is. */
+export function declaredProxyOptions(env: Environment): DeclaredProxyOptions | undefined {
+  const httpsProxy = value(env.HTTPS_PROXY) ?? value(env.https_proxy);
+  if (httpsProxy === undefined) return undefined;
+  const httpProxy = value(env.HTTP_PROXY) ?? value(env.http_proxy);
+  const declared = value(env.NO_PROXY) ?? value(env.no_proxy);
+  return {
+    httpsProxy,
+    ...(httpProxy === undefined ? {} : { httpProxy }),
+    noProxy: declared === undefined ? LOOPBACK_NO_PROXY : `${declared},${LOOPBACK_NO_PROXY}`,
+  };
+}
+
+/**
+ * Installs the declared proxy as the global dispatcher (`set`, undici's `setGlobalDispatcher` by
+ * default). Returns whether one was installed; with no declared proxy nothing changes.
+ */
+export function installDeclaredProxy(env: Environment = process.env, set: (dispatcher: Dispatcher) => void = setGlobalDispatcher): boolean {
+  const options = declaredProxyOptions(env);
+  if (options === undefined) return false;
+  set(new EnvHttpProxyAgent(options));
+  return true;
+}
+
+/** Whether `dispatcher` sends requests through a proxy (one of undici's proxy agents). */
+export function routesThroughProxy(dispatcher: Dispatcher): boolean {
+  return dispatcher instanceof EnvHttpProxyAgent || dispatcher instanceof ProxyAgent;
+}
