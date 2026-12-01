@@ -152,4 +152,40 @@ describe("verify (CLI-REQ-002)", () => {
     expect(await verifyCommand(deps({ gitSafetyWarnings: throwing }))([], throwingIo)).toBe(0);
     expect(throwingIo.out).not.toContain("WARNING");
   });
+
+  it("[CLI-AC-010] prints a failed test's own error first and collapses the errors after it into one line naming the log (PL-23)", async () => {
+    const io = captureIo();
+    const run: TestRun = {
+      tests: [{ file: "tests/slow.test.ts", name: "times out", state: "failed", errors: ["Test timed out in 60000ms."], teardownErrors: 12 }],
+      fileErrors: [
+        { file: "tests/slow.test.ts", message: "database is closed\n    at dispose", afterFailure: true },
+        { file: "(test run)", message: "connection terminated", afterFailure: true },
+      ],
+      log: ".framework/test-logs/postgres.log",
+    };
+    expect(await verifyCommand(deps({ runTests: async (_dir, dialect) => (dialect === "postgres" ? run : passing) }))([], io)).toBe(1);
+    const section = io.out.slice(io.out.indexOf("verify: tests (postgres)\n"));
+    expect(section).toBe(
+      [
+        "verify: tests (postgres)",
+        "  FAIL  tests/slow.test.ts > times out",
+        "        Test timed out in 60000ms.",
+        "        + 12 more errors after this failure (teardown); full text in .framework/test-logs/postgres.log",
+        "  + 2 more errors outside the tests after a failure (teardown in (test run), tests/slow.test.ts); full text in .framework/test-logs/postgres.log",
+        "verify: tests (postgres): 1 failed (0 passed, 1 failed, 0 skipped)",
+        "verify failed: tests (postgres)",
+        "",
+      ].join("\n"),
+    );
+    expect(io.out).not.toContain("database is closed");
+    expect(io.out).not.toContain("connection terminated");
+  });
+
+  it("[CLI-AC-010] an error outside the tests with no failed test before it is the cause, printed in full", async () => {
+    const io = captureIo();
+    const run: TestRun = { tests: passing.tests, fileErrors: [{ file: "tests/after-pass.test.ts", message: "afterAll failed" }], log: ".framework/test-logs/sqlite.log" };
+    expect(await verifyCommand(deps({ runTests: async () => run }))([], io)).toBe(1);
+    expect(io.out).toContain("  FAIL  tests/after-pass.test.ts (the file did not run)\n        afterAll failed\n");
+    expect(io.out).not.toContain("more error");
+  });
 });

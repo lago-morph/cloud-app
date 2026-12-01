@@ -77,6 +77,18 @@ export const verifyBinding: Command = lazy(async () => {
   });
 });
 
+/** `test` (CLI-REQ-007, DEC-0862): a subset run with `verify`'s test runner; loads neither ESLint nor tsc. */
+export const testBinding: Command = lazy(async () => {
+  const [{ testCommand }, { runAppTests }, { statSync }] = await Promise.all([import("./commands/test.js"), import("./verify/tests.js"), import("node:fs")]);
+  return testCommand({
+    runTests: runAppTests,
+    pathKind: (path) => {
+      const stat = statSync(path, { throwIfNoEntry: false });
+      return stat === undefined ? undefined : stat.isDirectory() ? "directory" : "file";
+    },
+  });
+});
+
 export const devBinding: Command = lazy(async () => (await import("./commands/dev.js")).devBinding());
 
 /** `version-check` and `upgrade` (plan-setup-wizard §4.8a; DEC-0594, DEC-0595). */
