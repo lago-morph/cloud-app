@@ -12,7 +12,7 @@ import { tag } from "../../../../tests/support/tags.js";
 const FRAMEWORK_DIR = fileURLToPath(new URL("../..", import.meta.url));
 
 /** CORE-REQ-005: exactly these subpaths, one per supported target (local, cloudflare). */
-const SUBPATHS = [".", "./client", "./testing", "./targets/local", "./targets/cloudflare", "./provision", "./check"];
+const SUBPATHS = [".", "./client", "./testing", "./testing/playwright", "./targets/local", "./targets/cloudflare", "./provision", "./check"];
 
 const pkg = JSON.parse(readFileSync(`${FRAMEWORK_DIR}package.json`, "utf8")) as { exports: Record<string, { types?: unknown; default?: unknown }> };
 

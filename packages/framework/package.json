@@ -39,6 +39,10 @@
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
     },
+    "./testing/playwright": {
+      "types": "./dist/testing/playwright.d.ts",
+      "default": "./dist/testing/playwright.js"
+    },
     "./targets/local": {
       "types": "./dist/targets/local/public.d.ts",
       "default": "./dist/targets/local/public.js"
