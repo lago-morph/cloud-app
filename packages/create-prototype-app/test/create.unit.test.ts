@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, keptDependencies, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, SKILL_TARGET, SKIP } from "../lib/create.mjs";
+import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, keptDependencies, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, pinCreateLines, SKILL_TARGET, SKIP } from "../lib/create.mjs";
 import { bundle } from "../scripts/bundle.mjs";
 
 const PKG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,6 +88,23 @@ describe("names", () => {
     expect(existsSync(target)).toBe(false);
     expect(existsSync(join(root, "ok"))).toBe(false);
   });
+
+  // PL-35 (a), Q3-10 (a), DEC-0894: the refusal states the rule's reason, not only the rule.
+  it("refuses a dashed name and says why: cloud resources are named <app>-<stage> and stage names may contain dashes", () => {
+    let message = "";
+    try {
+      create({ target: join(root, "ok"), templateDir: TEMPLATE, frameworkSpec: "0.1.0", appName: "my-notes" });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain('app name "my-notes" is not valid');
+    expect(message).toContain("no dashes");
+    expect(message).toContain("<app>-<stage>");
+    expect(message).toContain("stage names may contain dashes");
+    expect(message).toContain("same resource names");
+    expect(message).toContain("--name <name>");
+    expect(existsSync(join(root, "ok"))).toBe(false);
+  });
 });
 
 describe("create", () => {
@@ -133,6 +150,25 @@ describe("create", () => {
     expect(readFileSync(join(target, "src", "app.ts"), "utf8")).toContain('name: "board",');
   });
 
+  // Q3-17 (a), DEC-0895: one name in every place the starter writes one.
+  it("--name sets package.json's name too, as well as src/app.ts and the page title", () => {
+    const target = join(root, "notes-folder");
+    const r = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", appName: "board" });
+    expect(r).toMatchObject({ appName: "board", packageName: "board" });
+    expect((JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as { name: string }).name).toBe("board");
+    expect(readFileSync(join(target, "src", "app.ts"), "utf8")).toContain('name: "board",');
+    expect(readFileSync(join(target, "index.html"), "utf8")).toContain("<title>board</title>");
+  });
+
+  it("--name with --force leaves an existing package.json's name as it is (existing files are kept, DEC-0818)", () => {
+    const target = join(root, "mine");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "my-own-package", private: true }, null, 2));
+    const r = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", appName: "board", force: true });
+    expect(r.packageName).toBe("my-own-package");
+    expect((JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as { name: string }).name).toBe("my-own-package");
+  });
+
   it("copies the skill into .claude/skills/prototype-framework without the repository's scripts", () => {
     const target = join(root, "app");
     expect(create({ target, templateDir: TEMPLATE, skillDir: SKILL, frameworkSpec: "0.1.0" }).skill).toBe(true);
@@ -141,7 +177,9 @@ describe("create", () => {
     expect(got).toContain("reference/local-development.md");
     expect(got).toContain("templates/FRAMEWORK-ISSUE.md");
     expect(got.filter((f) => f.startsWith("scripts/") || f.startsWith(".claude-plugin/"))).toEqual([]);
-    expect(readFileSync(join(target, SKILL_TARGET, "SKILL.md"), "utf8")).toBe(readFileSync(join(SKILL, "SKILL.md"), "utf8"));
+    // The repository's SKILL.md with its create line naming the skill's release (PL-37, DEC-0896).
+    const plugin = JSON.parse(readFileSync(join(SKILL, ".claude-plugin", "plugin.json"), "utf8")) as { version: string };
+    expect(readFileSync(join(target, SKILL_TARGET, "SKILL.md"), "utf8")).toBe(pinCreateLines(readFileSync(join(SKILL, "SKILL.md"), "utf8"), plugin.version));
     // The template's committed Claude Code settings come along, with the rule that keeps the agent out of .env.cloudflare (DEC-0599).
     const settings = JSON.parse(readFileSync(join(target, ".claude", "settings.json"), "utf8")) as { permissions: { deny: string[] } };
     expect(settings.permissions.deny).toContain("Read(.env.cloudflare)");
@@ -635,6 +673,25 @@ describe("command line", () => {
     expect(nextStep(".")).toBe("Run `npm run dev`, or open this folder in Claude Code and say what to build.");
   });
 
+  it("--name names the app in package.json, src/app.ts and index.html", () => {
+    const r = run("notes-folder", "--no-install", "--name", "mynotes", "--framework", "0.1.0");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("Created mynotes in");
+    const app = join(root, "notes-folder");
+    expect((JSON.parse(readFileSync(join(app, "package.json"), "utf8")) as { name: string }).name).toBe("mynotes");
+    expect(readFileSync(join(app, "src", "app.ts"), "utf8")).toContain('name: "mynotes",');
+    expect(readFileSync(join(app, "index.html"), "utf8")).toContain("<title>mynotes</title>");
+  });
+
+  it("refuses --name with a dash with exit 1, stating the rule and its reason, and creates nothing", () => {
+    const r = run("notes", "--no-install", "--name", "my-notes");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('app name "my-notes" is not valid');
+    expect(r.stderr).toContain("no dashes");
+    expect(r.stderr).toContain("<app>-<stage>");
+    expect(existsSync(join(root, "notes"))).toBe(false);
+  });
+
   it("exits 2 with usage on bad arguments, and 1 on a non-empty folder", () => {
     expect(run().status).toBe(2);
     expect(run("a", "b").status).toBe(2);
@@ -925,5 +982,146 @@ describe("--force keeps every existing file and adds only the missing ones", () 
     expect(pkg.peerDependencies).toEqual(mine.peerDependencies);
     expect(pkg.overrides).toEqual(mine.overrides);
     expect("optionalDependencies" in pkg).toBe(false);
+  });
+});
+
+// PL-37, SK-04, DEC-0896: a bundled skill and the packed READMEs name the release's own exact
+// version in the create line, so a reader of a release candidate's copy gets that candidate. The
+// repository copy keeps both forms (`@latest`, and `@next` for a release candidate).
+describe("the create line names the release (PL-37)", () => {
+  const CREATE = "npm create @lago-morph/prototype-app";
+  const RC = "0.2.0-rc03";
+
+  it("pinCreateLines: every @latest create line names the version; the release-candidate note and paragraph go; other @next text stays", () => {
+    const repo = [
+      "A new app: `npm create @lago-morph/prototype-app@latest <dir>` (`@next` for a release candidate), or the scaffolder.",
+      "",
+      "```sh",
+      "npm create @lago-morph/prototype-app@latest my-app",
+      "```",
+      "",
+      "If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: see below.",
+      "",
+      "Next paragraph.",
+      "- **New app:** `npm create @lago-morph/prototype-app@next my-app`. The app pins that candidate's exact version.",
+      "",
+    ].join("\n");
+    expect(pinCreateLines(repo, RC)).toBe(
+      [
+        `A new app: \`${CREATE}@${RC} <dir>\`, or the scaffolder.`,
+        "",
+        "```sh",
+        `${CREATE}@${RC} my-app`,
+        "```",
+        "",
+        "Next paragraph.",
+        "- **New app:** `npm create @lago-morph/prototype-app@next my-app`. The app pins that candidate's exact version.",
+        "",
+      ].join("\n"),
+    );
+    expect(pinCreateLines("no create line here\n", RC)).toBe("no create line here\n");
+  });
+
+  it("pinCreateLines refuses a version that is not exact, and text it would leave naming @latest", () => {
+    expect(() => pinCreateLines("x", "latest")).toThrow(/exact version/);
+    expect(() => pinCreateLines("x", "^0.2.0")).toThrow(/exact version/);
+    expect(() => pinCreateLines("Use `@next` instead of `@latest` here.\n", RC)).toThrow(/@latest/);
+  });
+
+  it("copySkill from the repository's skill names the plugin version in SKILL.md, local-development.md and owner-tasks.md, and leaves no @latest anywhere", () => {
+    const plugin = JSON.parse(readFileSync(join(SKILL, ".claude-plugin", "plugin.json"), "utf8")) as { version: string };
+    const out = join(root, "skill");
+    copySkill(SKILL, out);
+    const read = (f: string): string => readFileSync(join(out, f), "utf8");
+    expect(read("SKILL.md")).toContain(`\`${CREATE}@${plugin.version} <dir>\``);
+    expect(read("reference/local-development.md")).toContain(`${CREATE}@${plugin.version} my-app`);
+    expect(read("reference/owner-tasks.md")).toContain(`${CREATE}@${plugin.version} my-app`);
+    for (const f of files(out).filter((x) => x.endsWith(".md"))) {
+      expect(read(f), f).not.toContain(`${CREATE}@latest`);
+      expect(read(f), f).not.toContain("(`@next` for a release candidate)");
+      expect(read(f), f).not.toContain("instead of `@latest`");
+    }
+    // The release-candidate section keeps its `@next` line.
+    expect(read("reference/local-development.md")).toContain(`${CREATE}@next my-app`);
+    // Every other file is copied byte for byte.
+    const changed = files(out).filter((f) => f !== "VERSION" && read(f) !== readFileSync(join(SKILL, f), "utf8"));
+    expect(changed.sort()).toEqual(["SKILL.md", "reference/local-development.md", "reference/owner-tasks.md"]);
+    // The repository's copy keeps both forms.
+    expect(readFileSync(join(SKILL, "SKILL.md"), "utf8")).toContain(`${CREATE}@latest <dir>\` (\`@next\` for a release candidate)`);
+  });
+
+  it("a release candidate's skill copy names that candidate; a copy of a copy stays as it is", () => {
+    const skill = join(root, "src-skill");
+    copyTree(SKILL, skill, new Set());
+    const manifest = join(skill, ".claude-plugin", "plugin.json");
+    writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), version: RC }));
+    expect(copySkill(skill, join(root, "a"))).toBe(RC);
+    expect(readFileSync(join(root, "a", "SKILL.md"), "utf8")).toContain(`\`${CREATE}@${RC} <dir>\``);
+    expect(copySkill(join(root, "a"), join(root, "b"))).toBe(RC);
+    expect(readFileSync(join(root, "b", "SKILL.md"), "utf8")).toBe(readFileSync(join(root, "a", "SKILL.md"), "utf8"));
+  });
+
+  /** A repository copy at version RC with the three packages' bundle scripts and READMEs. */
+  function rcRepo(): string {
+    const repo = join(root, "repo");
+    for (const pkg of ["create-prototype-app", "framework", "prototype-framework-skill"]) {
+      const from = join(REPO, "packages", pkg);
+      const to = join(repo, "packages", pkg);
+      for (const part of ["bin", "lib", "scripts"]) if (existsSync(join(from, part))) copyTree(join(from, part), join(to, part), SKIP);
+      writeFileSync(join(to, "README.md"), readFileSync(join(from, "README.md")));
+      const pkgJson = JSON.parse(readFileSync(join(from, "package.json"), "utf8")) as object;
+      writeFileSync(join(to, "package.json"), JSON.stringify({ ...pkgJson, version: RC }, null, 2));
+    }
+    copyTree(TEMPLATE, join(repo, "apps", "template"), SKIP);
+    const tplFile = join(repo, "apps", "template", "package.json");
+    const tpl = JSON.parse(readFileSync(tplFile, "utf8")) as { dependencies: Record<string, string> };
+    tpl.dependencies[FRAMEWORK_PACKAGE] = RC;
+    writeFileSync(tplFile, JSON.stringify(tpl, null, 2));
+    copyTree(SKILL, join(repo, "skill"), SKIP);
+    const manifest = join(repo, "skill", ".claude-plugin", "plugin.json");
+    writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), version: RC }));
+    return repo;
+  }
+
+  it.each([
+    ["create-prototype-app", "scripts/bundle.mjs"],
+    ["framework", "scripts/bundle-skill.mjs"],
+  ])("prepack of %s names the release candidate in its bundled skill and its README; postpack restores the README", (pkg, script) => {
+    const repo = rcRepo();
+    const pkgDir = join(repo, "packages", pkg);
+    const before = readdirSync(pkgDir).sort();
+    const readme = readFileSync(join(pkgDir, "README.md"), "utf8");
+    expect(readme).toContain(`${CREATE}@latest my-app`);
+    const packed = spawnSync(process.execPath, [join(pkgDir, script)], { encoding: "utf8" });
+    expect(packed.status, packed.stderr).toBe(0);
+    const bundled = readFileSync(join(pkgDir, "README.md"), "utf8");
+    expect(bundled).toContain(`${CREATE}@${RC} my-app`);
+    expect(bundled).not.toContain(`${CREATE}@latest`);
+    expect(bundled).not.toContain("instead of `@latest`");
+    expect(readFileSync(join(pkgDir, "skill", "SKILL.md"), "utf8")).toContain(`\`${CREATE}@${RC} <dir>\``);
+    expect(readFileSync(join(pkgDir, "skill", "reference", "local-development.md"), "utf8")).toContain(`${CREATE}@${RC} my-app`);
+    // A second prepack (a re-run after a failed pack) keeps the repository's README to restore.
+    expect(spawnSync(process.execPath, [join(pkgDir, script)], { encoding: "utf8" }).status).toBe(0);
+    const cleaned = spawnSync(process.execPath, [join(pkgDir, script), "--clean"], { encoding: "utf8" });
+    expect(cleaned.status, cleaned.stderr).toBe(0);
+    expect(readFileSync(join(pkgDir, "README.md"), "utf8")).toBe(readme);
+    expect(readdirSync(pkgDir).sort()).toEqual(before);
+  });
+
+  it("prepack of the skill package names the release candidate in its bundled skill", () => {
+    const repo = rcRepo();
+    const pkgDir = join(repo, "packages", "prototype-framework-skill");
+    const packed = spawnSync(process.execPath, [join(pkgDir, "scripts", "bundle.mjs")], { encoding: "utf8" });
+    expect(packed.status, packed.stderr).toBe(0);
+    expect(readFileSync(join(pkgDir, "skill", "SKILL.md"), "utf8")).toContain(`\`${CREATE}@${RC} <dir>\``);
+  });
+
+  it("an app made from the release candidate's starter carries the candidate's create line in its skill copy", () => {
+    const repo = rcRepo();
+    const pkgDir = join(repo, "packages", "create-prototype-app");
+    expect(spawnSync(process.execPath, [join(pkgDir, "scripts", "bundle.mjs")], { encoding: "utf8" }).status).toBe(0);
+    const r = spawnSync(process.execPath, [join(pkgDir, "bin", "create-prototype-app.js"), "rcapp", "--no-install"], { cwd: root, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(join(root, "rcapp", SKILL_TARGET, "SKILL.md"), "utf8")).toContain(`\`${CREATE}@${RC} <dir>\``);
   });
 });
