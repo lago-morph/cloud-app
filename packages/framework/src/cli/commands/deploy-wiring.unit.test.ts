@@ -63,6 +63,15 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     });
   });
 
+  it("the build's crons for the stage become the Worker code's crons, which the SST program turns into Cron Triggers (CORE-REQ-008)", async () => {
+    const base = prepareDeps();
+    const deps = prepareDeps({ build: async (o) => ({ ...(await base.build(o)), crons: ["0 6 * * *", "*/15 * * * *"] }) });
+    const prepared = await prepareDeploy(deps)(appDir(), "cloudflare", "prod");
+    expect((prepared.code as WorkerCode).crons).toEqual(["0 6 * * *", "*/15 * * * *"]);
+    const none = prepareDeps({ build: async (o) => ({ ...(await base.build(o)), crons: [] }) });
+    expect("crons" in ((await prepareDeploy(none)(appDir(), "cloudflare", "prod")).code as WorkerCode)).toBe(false);
+  });
+
   it("an app without a client (no index.html) deploys without static assets", async () => {
     const prepared = await prepareDeploy(prepareDeps({ buildClient: async () => undefined }))(appDir(), "cloudflare", "test-abc");
     expect((prepared.code as WorkerCode).assetsDirectory).toBeUndefined();

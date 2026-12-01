@@ -91,7 +91,7 @@ export interface ScheduledContextLike {
 
 /**
  * The minimal Workers handler shape the generated entry exports: `fetch`, and `scheduled` for the
- * app's scheduled jobs (CORE-REQ-010, DEC-0888; every bundle has it, an app without jobs logs the
+ * app's scheduled jobs (CORE-REQ-008, DEC-0888; every bundle has it, an app without jobs logs the
  * unexpected event).
  */
 export interface WorkerHandler {

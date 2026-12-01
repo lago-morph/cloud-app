@@ -62,7 +62,7 @@ export interface WorkerCode {
   readonly variables?: Readonly<Record<string, string>>;
   /** The Worker binding name of the shared log bucket (D-01's log writer). */
   readonly logBucketBinding: string;
-  /** The stage's distinct cron expressions of the app's scheduled jobs (CORE-REQ-010); none or empty: no Cron Triggers. */
+  /** The stage's distinct cron expressions of the app's scheduled jobs (CORE-REQ-008); none or empty: no Cron Triggers. */
   readonly crons?: readonly string[];
 }
 
@@ -102,7 +102,7 @@ export interface SecretsStoreBinding {
 }
 
 /**
- * The Pulumi resource of the stage's Cron Triggers (CORE-REQ-010, DEC-0888): Pulumi Cloudflare
+ * The Pulumi resource of the stage's Cron Triggers (CORE-REQ-008, DEC-0888): Pulumi Cloudflare
  * 6.15.0's `cloudflare.WorkersCronTrigger` on the stage's Worker script, as SST 4.17.2's own
  * `sst.cloudflare.Cron` declares it (account from `CLOUDFLARE_DEFAULT_ACCOUNT_ID`, `schedules` of
  * `{ cron }`). Declared only when the stage has crons, so a deploy without them deletes it, and

@@ -20,7 +20,7 @@ export function wasLogged(error: unknown): boolean {
  * Writes one `error` entry for `thrown`, with component = its code's owning component
  * (`CORE.INTERNAL` for anything that is not a `FrameworkError`), and message
  * `<METHOD> <path> failed with <code>` (method and path only for a request's writer; a scheduled
- * run's writer gives `schedule <name> failed with <code>`, CORE-REQ-010), then the
+ * run's writer gives `schedule <name> failed with <code>`, CORE-REQ-008), then the
  * error's name, message and stack. Never throws.
  */
 export function logFailure(log: LogService, thrown: unknown): void {

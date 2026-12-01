@@ -58,7 +58,7 @@ export function createCloudflareWorker<C extends ConfigDeclaration, S extends st
     // stages with the mock only (plan §4.3).
     ...(resolved.deployment.isTestStage ? {} : { provider: workerAuthAppProvider(resolved.deployment) }),
     ...(options.mock === undefined ? {} : { mock: options.mock() }),
-    // A scheduled run's entries go to the same log bucket, each write handed to the event's `waitUntil` (CORE-REQ-010).
+    // A scheduled run's entries go to the same log bucket, each write handed to the event's `waitUntil` (CORE-REQ-008).
     scheduleSink: (env, waitUntil) => r2LogSink({ bucket: workerLogBucket(env), waitUntil }),
   };
   const hono = assembleStage(app, stageOptions);

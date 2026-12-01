@@ -104,7 +104,7 @@ export interface TestApp {
   setUnavailable(capabilities: readonly TestCapability[]): void;
   /**
    * Runs the app's scheduled job `name` once, now, in this process, with the services a cron run
-   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-010). Runs
+   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-008). Runs
    * whatever the job's cron. A job that throws resolves with outcome `"failed"` and its `error`
    * entry in `logs()`; an undeclared name rejects, listing the declared ones. `scheduledTime`
    * defaults to `clock.now()`.
@@ -255,7 +255,7 @@ interface Shared {
   readonly changeRole: RoleChanger | undefined;
   /** The capabilities that fail now (`unavailable`, then `setUnavailable`); read on every request. */
   readonly unavailable: Set<TestCapability>;
-  /** `runSchedule`: one run of a declared job over the test app's storage (CORE-REQ-010). */
+  /** `runSchedule`: one run of a declared job over the test app's storage (CORE-REQ-008). */
   readonly runSchedule: (name: string, scheduledTime: Date) => Promise<TestScheduleRun>;
   session: string | undefined;
   disposed: boolean;

@@ -37,6 +37,12 @@
               "pattern": "^[^<>\"\\\\@\\r\\n]+$"
             }
           }
+        },
+        "schedules": {
+          "description": "Per-stage cron of the app's scheduled jobs (docs/components/core.md, CORE-REQ-008, DEC-0887). Optional. Each key names a job the app declares in `defineApp({ schedules })` (an undeclared name is rejected at build); its value replaces that job's declared cron on this stage, or is \"off\" to not run the job on this stage. A cron is five fields separated by single spaces, in UTC, as Cloudflare Cron Triggers read them (minute 0-59, hour 0-23, day of month 1-31, month 1-12 or JAN-DEC, day of week 1-7 or SUN-SAT with 1 = Sunday); the build checks it. A job not listed keeps its declared cron.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]{0,39}$" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
         }
       }
     }

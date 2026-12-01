@@ -205,3 +205,66 @@ describe("Cloudflare runtime: Worker secrets", { timeout: 60_000 }, () => {
     for (const key of keys) expect(await (await proxy.env.LOGS.get(key))?.text()).not.toContain("api-value");
   });
 });
+
+describe("Cloudflare runtime: the scheduled export (CORE-REQ-008, DEC-0888)", { timeout: 60_000 }, () => {
+  const ran: { name: string; secret: string; scheduledTime: string; deployment: unknown; hasUser: boolean }[] = [];
+  const scheduledApp = defineApp({
+    name: "cfunit",
+    config: {},
+    secrets: ["apiKey"],
+    tables: {},
+    routes: () => {},
+    schedules: {
+      refresh: {
+        cron: "0 6 * * *",
+        run: async (job) => {
+          ran.push({ name: job.name, secret: await job.secrets.get("apiKey"), scheduledTime: job.scheduledTime.toISOString(), deployment: job.deployment, hasUser: "user" in job });
+          job.log.write("APP", "info", "refreshed");
+        },
+      },
+      digest: { cron: "0 6 * * *", run: () => Promise.reject(new Error("digest down")) },
+      weekly: { cron: "0 7 * * MON", run: (job) => void ran.push({ name: job.name, secret: "", scheduledTime: "", deployment: null, hasUser: false }) },
+    },
+  });
+
+  async function entries(stage: string, runId?: string): Promise<Record<string, unknown>[]> {
+    const keys = (await proxy.env.LOGS.list({ prefix: `cfunit/${stage}/` })).objects.map((o) => o.key);
+    const all = await Promise.all(keys.map(async (k) => JSON.parse((await (await proxy.env.LOGS.get(k))?.text()) ?? "null") as Record<string, unknown>));
+    return runId === undefined ? all : all.filter((e) => e.requestId === runId);
+  }
+
+  it(tag("CORE-AC-010", "local R2: the fired cron's jobs run with the stage's services and no user; every entry of a run carries its run ID; a failure is an error entry naming the job"), async () => {
+    ran.length = 0;
+    const { ctx, pending } = context();
+    const scheduledTime = Date.parse("2026-12-01T06:00:00Z");
+    await createCloudflareWorker(scheduledApp, resolved("test-sched")).scheduled({ cron: "0 6 * * *", scheduledTime }, bindings, ctx);
+    expect(ran).toStrictEqual([{ name: "refresh", secret: "api-value", scheduledTime: "2026-12-01T06:00:00.000Z", deployment: { app: "cfunit", stage: "test-sched" }, hasUser: false }]);
+    await Promise.all(pending);
+    const all = await entries("test-sched");
+    for (const e of all) expect(isLogEntry(e)).toBe(true);
+    const refreshed = all.find((e) => e.message === "refreshed");
+    expect(refreshed?.requestId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    // The framework writes no entry for a run that succeeds (DEC-0888): only the job's own.
+    expect((await entries("test-sched", String(refreshed?.requestId))).map((e) => e.message)).toEqual(["refreshed"]);
+    const failure = all.find((e) => e.severity === "error");
+    expect(failure).toMatchObject({ component: "CORE", severity: "error" });
+    expect(String(failure?.message)).toMatch(/^schedule digest failed with CORE\.INTERNAL\nError: digest down/);
+    expect(failure?.requestId).not.toBe(refreshed?.requestId);
+  });
+
+  it("the stage's override decides which jobs a cron runs; a cron matching no job is an error entry without a run", async () => {
+    ran.length = 0;
+    const overridden: ResolvedConfig = { ...resolved("test-over"), schedules: { refresh: "off", weekly: "0 6 * * *" } };
+    const { ctx, pending } = context();
+    const w = createCloudflareWorker(scheduledApp, overridden);
+    await w.scheduled({ cron: "0 6 * * *", scheduledTime: Date.now() }, bindings, ctx);
+    expect(ran.map((r) => r.name)).toEqual(["weekly"]);
+    await w.scheduled({ cron: "0 7 * * MON", scheduledTime: Date.now() }, bindings, ctx);
+    expect(ran.map((r) => r.name), "weekly's declared cron is replaced on this stage").toEqual(["weekly"]);
+    await Promise.all(pending);
+    const unmatched = (await entries("test-over")).filter((e) => String(e.message).startsWith("a scheduled event for cron"));
+    expect(unmatched).toHaveLength(1);
+    expect(unmatched[0]).toMatchObject({ severity: "error", component: "CORE", message: 'a scheduled event for cron "0 7 * * MON" matched no job on stage test-over' });
+    expect(unmatched[0]?.requestId).toBeUndefined();
+  });
+});

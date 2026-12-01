@@ -175,7 +175,7 @@ export interface TestApp {
   setUnavailable(capabilities: readonly TestCapability[]): void;
   /**
    * In-process only: runs the app's scheduled job `name` once, now, with the services a cron run
-   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-010).
+   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-008).
    * Runs whatever the job's cron. A job that throws resolves with outcome `"failed"` and its
    * `error` entry in `logs()`; an undeclared name rejects, listing the declared ones.
    * `scheduledTime` defaults to `clock.now()`. Rejects after `dispose` and on a connected stage.

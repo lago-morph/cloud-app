@@ -52,7 +52,7 @@ export interface StageOptions {
    */
   readonly requestSink?: (c: RuntimeContext) => LogSink;
   /**
-   * The sink of one scheduled run, given the platform's bindings and `waitUntil` (CORE-REQ-010);
+   * The sink of one scheduled run, given the platform's bindings and `waitUntil` (CORE-REQ-008);
    * when absent, `sink` is used.
    */
   readonly scheduleSink?: (env: Env, waitUntil: (pending: Promise<unknown>) => void) => LogSink;
@@ -199,7 +199,7 @@ export interface ScheduleRunOptions {
   readonly waitUntil?: (pending: Promise<unknown>) => void;
 }
 
-/** A stage's scheduled jobs (CORE-REQ-010): what the Worker's `scheduled` export, the dev trigger and `TestApp.runSchedule` run. */
+/** A stage's scheduled jobs (CORE-REQ-008): what the Worker's `scheduled` export, the dev trigger and `TestApp.runSchedule` run. */
 export interface StageScheduler {
   /** Every job the app declares, in declared order. */
   readonly names: readonly string[];
@@ -243,8 +243,6 @@ export function createStageScheduler<C extends ConfigDeclaration, S extends stri
     if (job === undefined) throw new UnknownScheduleError(name, names);
     const runId = crypto.randomUUID();
     const log = createLogWriter({ deployment, requestId: runId, schedule: name }, sinkFor(env, runOptions.waitUntil ?? ignore));
-    const started = Date.now();
-    log.write("CORE", "info", `schedule ${name} started`);
     try {
       if (deployment.app !== defined.definition.name) {
         throw new Error(`the deployment was built for app ${JSON.stringify(deployment.app)}, but the app definition is named ${JSON.stringify(defined.definition.name)}`);
@@ -262,7 +260,6 @@ export function createStageScheduler<C extends ConfigDeclaration, S extends stri
       logFailure(log, thrown);
       return { name, runId, outcome: "failed", code: errorCode(thrown) };
     }
-    log.write("CORE", "info", `schedule ${name} succeeded in ${String(Date.now() - started)} ms`);
     return { name, runId, outcome: "succeeded" };
   };
 

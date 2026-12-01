@@ -130,7 +130,8 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
       compatibilityDate: COMPATIBILITY_DATE,
       variables: { ...(accountId === "" ? {} : { [BINDINGS.r2AccountId]: accountId }), [BINDINGS.filesBucket]: filesBucketName({ app, stage }) },
       logBucketBinding: BINDINGS.logs,
-      crons: built.crons ?? [],
+      // The stage's Cron Triggers (CORE-REQ-008); left out when it has none.
+      ...(built.crons === undefined || built.crons.length === 0 ? {} : { crons: built.crons }),
     };
     return {
       app,

@@ -62,7 +62,7 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
   readonly routes: (api: Hono<AppEnv<C, S>>) => void;
   /**
    * Scheduled jobs by name (lowerCamelCase, at most PAR-520 characters), each with its cron and its
-   * handler (CORE-REQ-010). Every deployed stage runs each job on its cron unless the stage's values
+   * handler (CORE-REQ-008). Every deployed stage runs each job on its cron unless the stage's values
    * file replaces the cron or turns the job off (`framework.schedules`). Locally, jobs run only when
    * triggered (`run-schedule <name>`, `TestApp.runSchedule`). Optional; default none.
    */

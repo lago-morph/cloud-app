@@ -70,7 +70,7 @@ export interface BuildResult {
   readonly wranglerConfig?: string;
   /**
    * The distinct cron expressions of the app's scheduled jobs on this stage, after the values file's
-   * `framework.schedules` (CORE-REQ-010); deploy creates one Cron Trigger each. Empty locally (local
+   * `framework.schedules` (CORE-REQ-008); deploy creates one Cron Trigger each. Empty locally (local
    * jobs run only when triggered) and for an app without jobs.
    */
   readonly crons: readonly string[];

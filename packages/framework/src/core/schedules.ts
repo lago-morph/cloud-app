@@ -1,5 +1,5 @@
 /**
- * Scheduled jobs (core.md §2 "Scheduled jobs", CORE-REQ-010, DEC-0886..DEC-0889). An app declares
+ * Scheduled jobs (core.md §2 "Scheduled jobs", CORE-REQ-008, DEC-0886..DEC-0889). An app declares
  * named jobs in `defineApp({ schedules })`, each with a cron expression in the platform's syntax
  * (Cloudflare Cron Triggers: five fields, UTC, day of week 1 = Sunday … 7 = Saturday). A stage's
  * values file may replace a job's cron or turn the job off on that stage (`framework.schedules`).
@@ -11,7 +11,7 @@ import { FrameworkError } from "./errors.js";
 /** PAR-520: maximum length of a scheduled job's name. */
 export const SCHEDULE_NAME_MAX_LENGTH = 40;
 
-const SCHEDULE_NAME = new RegExp(`^[a-z][a-zA-Z0-9]{0,${SCHEDULE_NAME_MAX_LENGTH - 1}}$`);
+export const SCHEDULE_NAME_PATTERN = new RegExp(`^[a-z][a-zA-Z0-9]{0,${SCHEDULE_NAME_MAX_LENGTH - 1}}$`);
 
 export const SCHEDULE_NAME_RULE = `job names are lowerCamelCase: a lowercase letter, then letters and digits, at most ${SCHEDULE_NAME_MAX_LENGTH} characters (PAR-520)`;
 
@@ -110,7 +110,7 @@ export function checkSchedules(schedules: unknown): void {
   }
   const problems: string[] = [];
   for (const [name, job] of Object.entries(schedules as Record<string, unknown>)) {
-    if (!SCHEDULE_NAME.test(name)) problems.push(`job ${JSON.stringify(name)}: ${SCHEDULE_NAME_RULE}`);
+    if (!SCHEDULE_NAME_PATTERN.test(name)) problems.push(`job ${JSON.stringify(name)}: ${SCHEDULE_NAME_RULE}`);
     if (job === null || typeof job !== "object") {
       problems.push(`job ${JSON.stringify(name)} must be { cron, run }`);
       continue;
