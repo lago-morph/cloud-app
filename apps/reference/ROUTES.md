@@ -24,6 +24,7 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 | `GET /ref/echo?text=` | | Query `text` (required, non-empty) | `{ text }` | HTTP-AC-003 (query form) |
 | `GET /ref/config` | | Every declared config value | `{ greeting, pageSize, featureOn, tags }` | CFG-AC-001, CFG-AC-003, E2E-014 |
 | `GET /ref/secret` | | Reads secret `apiKey`; never returns it | `{ sha256 }` (lowercase hex SHA-256 of the UTF-8 value) | SEC-AC-001, SEC-AC-005, MIG-AC-006 |
+| `GET /ref/generated-secret` | | Reads the generated secret `signingKey`; never returns it | `{ bytes, sha256 }` (its length in bytes, decoded from base64url, and the lowercase hex SHA-256 of the UTF-8 value) | SEC-AC-006 |
 | `GET /ref/schema-version` | | Version of the migration fixture compiled in | `{ version: "v1" }` (`"v2"`, `"unique-fail"` with an overlay applied) | E2E-010, MIG-AC-003 |
 | `GET /ref/me` | | Returns `c.var.user` unchanged (anonymous: `{ level }`; user/admin: `{ level, id, displayName }`) | `{ user }` | AUTH-AC-001, HTTP-AC-005, E2E-005 |
 
@@ -121,7 +122,7 @@ A case is `(services: CaseServices, input: unknown) => Promise<unknown>` with `C
 ## Configuration and secrets
 
 - Config keys: `greeting` (string, default `"Hello"`), `pageSize` (integer, default `20`), `featureOn` (boolean, default `false`), `tags` (string list, default `[]`). `config/local.json` sets `greeting` to `"Hello from local"`; `config/cloudflare/test.json` sets it to `"Hello from a test stage"`. `config/cloudflare/prodcheck.json` (the production-check stage, COMPL §2) sets it to `"Hello from prodcheck"`. All three have an empty `framework` section (no login-provider settings; admins are a role, DEC-0521).
-- Secret: `apiKey` (the test secret). Set locally with `npm run secrets -- set apiKey --target local --stage local` (value on stdin).
+- Secrets: `apiKey` (the test secret). Set locally with `npm run secrets -- set apiKey --target local --stage local` (value on stdin). `signingKey` is generated (32 bytes): `deploy` and `dev` write it when absent and never replace it (SEC-REQ-006).
 
 ## Tables
 

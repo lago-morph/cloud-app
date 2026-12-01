@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The skill states what the framework does not do, before a build starts: a "What the framework does not do" list in `SKILL.md`, one line per limit with an ID (`LIM-01` …), and `reference/limits.md` with what each limit rules out, what to do instead and whether it will change. Each later change that removes a limit removes its entry (DEC-0821, DEC-0822).
 - The skill's `templates/ROOT-CAUSE.md`: the root-cause record of a test failure, in the full form and the light lane's short form (DEC-0824).
 - The skill's `reference/pages-and-headers.md`, describing today's pages and headers; later 0.2.0 changes fill it in (DEC-0822).
+- Generated app secrets: an app can declare `{ name: "signingKey", generate: { bytes: 32 } }` in `secrets` (16 to 256 bytes). `deploy` writes a random value on a stage that has none, `dev` does the same in `.dev.vars` on every start, and `createTestApp` gives each test app one; a value that is set is never replaced (rotate it with `secrets set`), and no command prints it. `SecretNames<typeof secrets>` gives the names for `AppEnv` (DEC-0854).
+- `npm run secrets -- list --target <t> --stage <s>` shows whether each declared secret and each framework-generated secret is set or missing on the stage, and what writes a missing one; it never shows a value (DEC-0855).
 
 ### Changed
 
@@ -34,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- `deploy`, `dev` and the project's local setup no longer generate `frameworkAuthSecret`, which the password provider's removal retired in 0.2.0; an existing one is left in place (DEC-0856).
 - `npm create @lago-morph/prototype-app <dir> --force` no longer adds a template dependency that your `package.json` already lists in another section: a framework you list under `devDependencies`, `peerDependencies` or `optionalDependencies` is no longer added to `dependencies` too. Your entry and version are kept, and the names it left alone are listed at the end. `skill/scripts/scaffold --force` does the same (DEC-0820).
 - `npm create @lago-morph/prototype-app <dir> --force` warns when your existing `package.json` has no `"type": "module"`. The app is ES modules and the build may fail without it. The warning gives the exact line to add, and says that adding it changes how your existing `.js` files load (CommonJS). The starter does not add the line itself (DEC-0820).
 - `npm run cloudflare-setup` finds the OAuth clients it made by their stored IDs, so on an account with many OAuth clients it no longer risks making a second copy of a client it already has (DEC-0812).

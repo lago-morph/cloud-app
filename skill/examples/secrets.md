@@ -8,6 +8,7 @@ What it shows:
 - `routes/admin.ts`: `await c.var.secrets.get("apiKey")`; the route reports only whether it is set, never the value.
 - `signing.ts`: signed tokens (for example share links) as `<subject>.<expiresAt>.<signature>`: HMAC-SHA-256 with `crypto.subtle.sign` and `crypto.subtle.verify` (constant-time), base64url encoding with `btoa`/`atob` and no `Buffer`, malformed input treated as invalid, and expiry checked with `now()`. The key comes from a declared secret.
 - `signing.test.ts`: a valid, a tampered, a wrongly keyed, a malformed and an expired token; expiry uses the test runner's fake timers.
+- From the reference app, `env.ts`: a generated secret, `{ name: "signingKey", generate: { bytes: 32 } }`, beside a plain name, and `SecretNames<typeof secrets>` for the names. `deploy` and `dev` write its value when the stage has none and never replace it; its route `GET /api/ref/generated-secret` reports only its length and digest.
 - From the reference app, `encoding.ts`: Web-API-only byte helpers (`crypto.subtle.digest`, `btoa`/`atob`, `TextEncoder`), with no `Buffer`.
 
 ## `apps/template/src/server/env.ts`
@@ -45,6 +46,36 @@ export function adminRoutes(api: Hono<Env>): void {
     return c.json(body);
   });
 }
+```
+
+## `apps/reference/src/server/env.ts`
+
+<!-- example-source: apps/reference/src/server/env.ts -->
+```ts
+import { configBoolean, configInteger, configString, configStringList, type AppDefinition, type AppEnv, type SecretNames } from "@lago-morph/prototype-framework";
+
+/** Non-secret configuration keys; values per stage are in `config/`. */
+export const config = {
+  greeting: configString({ default: "Hello" }),
+  pageSize: configInteger({ default: 20 }),
+  featureOn: configBoolean({ default: false }),
+  tags: configStringList({ default: [] }),
+};
+
+/**
+ * Secrets; values are set with `secrets set <name>`, never committed. `apiKey` is the compliance
+ * test secret. `signingKey` is generated: `deploy` and `dev` write 32 random bytes when the stage
+ * has no value, and never replace one.
+ */
+export const secrets = ["apiKey", { name: "signingKey", generate: { bytes: 32 } }] as const;
+
+export type Secret = SecretNames<typeof secrets>;
+
+/** The Hono environment every route module's handlers see. */
+export type Env = AppEnv<typeof config, Secret>;
+
+/** The `/api` router each route module registers on (the `Hono<Env>` that `routes` receives). */
+export type Api = Parameters<AppDefinition<typeof config, Secret>["routes"]>[0];
 ```
 
 ## `apps/reference/src/server/encoding.ts`
