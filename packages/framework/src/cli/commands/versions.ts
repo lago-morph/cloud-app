@@ -62,6 +62,26 @@ function parseVersion(v: string): Parsed | undefined {
   return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] === undefined ? [] : m[4].split(".") };
 }
 
+/**
+ * PAR-111: the supported Node range, as `engines.node` states it in the framework, the workspace
+ * root, the starter and the template (PL-36, Q3-09 (a), DEC-0897). CI runs on both ends.
+ */
+export const NODE_RANGE = ">=22.22.0 <23";
+const NODE_LOWEST = "22.22.0";
+const NODE_MAJOR = 22;
+
+/** True when the Node version `v` (`22.22.0` or `v22.22.0`) is in NODE_RANGE. */
+export function nodeInRange(v: string): boolean {
+  const parsed = parseVersion(v);
+  return parsed !== undefined && parsed.core[0] === NODE_MAJOR && compareVersions(v, NODE_LOWEST) >= 0;
+}
+
+/** The suggestion for a Node outside NODE_RANGE; undefined when `v` is in it. */
+export function nodeRangeFinding(v: string): string | undefined {
+  if (nodeInRange(v)) return undefined;
+  return `Node ${v.replace(/^v/, "")} is outside the framework's supported range ${NODE_RANGE} (PAR-111): use Node 22, ${NODE_LOWEST} or a newer 22.x, then run the command again.`;
+}
+
 /** True when `v` is an exact semantic version (`1.2.3`, `1.2.3-rc.1`). */
 export function isExactVersion(v: string): boolean {
   return parseVersion(v) !== undefined && !v.startsWith("v");

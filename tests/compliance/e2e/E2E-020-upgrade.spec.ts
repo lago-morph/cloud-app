@@ -44,6 +44,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+// @ts-expect-error the starter's library is plain JavaScript with no declarations
+import { pinCreateLines } from "../../../packages/create-prototype-app/lib/create.mjs";
 import { tag } from "../harness/index.js";
 import { expect, test } from "../harness/playwright.js";
 import { noCredentials } from "./support/offline-env.js";
@@ -243,7 +245,8 @@ test(tag("E2E-020", `an app made with the published ${BASELINE} starter upgrades
     // The committed skill copy is the build's, byte for byte, with its version marker.
     expect(tree(join(appDir, SKILL_DIR))).toEqual(tree(join(build, "skill")));
     expect(skillVersion()).toBe(target);
-    expect(readFileSync(join(appDir, SKILL_DIR, "SKILL.md"), "utf8")).toBe(readFileSync(join(REPO_ROOT, "skill", "SKILL.md"), "utf8"));
+    // The repository's SKILL.md, its create line naming the build's version (PL-37, DEC-0896).
+    expect(readFileSync(join(appDir, SKILL_DIR, "SKILL.md"), "utf8")).toBe(pinCreateLines(readFileSync(join(REPO_ROOT, "skill", "SKILL.md"), "utf8"), target));
   });
 
   // 5. The app adds a migration of its own (the baseline already applied every one the build ships,

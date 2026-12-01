@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { captureIo } from "../io.test-support.js";
 import { changelogHeadline, versionCheckBinding, versionCheckCommand, type VersionCheckDeps } from "./version-check.js";
-import { compareVersions, isPrerelease, readSkillCopy, setupScript } from "./versions.js";
+import { compareVersions, isPrerelease, NODE_RANGE, nodeInRange, readSkillCopy, setupScript } from "./versions.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -50,6 +50,8 @@ function deps(home: string, latest: string | undefined | Error, over: Partial<Ve
       return v instanceof Error ? Promise.reject(v) : Promise.resolve(v);
     },
     headline: (v) => (headlines.push(v), Promise.resolve("Faster deploys.")),
+    // A Node in the supported range, so the other rows' tests do not depend on the Node running them.
+    node: () => "22.22.0",
     ...over,
   };
 }
@@ -280,6 +282,65 @@ describe("version-check (plan-setup-wizard §4.8a)", () => {
 
   it("takes no options", async () => {
     await expect(versionCheckCommand(deps(temp(), undefined))(["--fix"], captureIo(temp()))).rejects.toThrow(/unknown option/);
+  });
+});
+
+// PL-36, Q3-09 (a), DEC-0897: the supported Node range is >=22.22.0 <23 (PAR-111); version-check
+// reports a Node outside it and says which Node to use. It still changes nothing and exits 0.
+describe("version-check: the Node in use against the supported range (PAR-111)", () => {
+  const outside = /Node (\S+) is outside the framework's supported range >=22\.22\.0 <23 \(PAR-111\): use Node 22, 22\.22\.0 or a newer 22\.x/;
+
+  it.each(["22.22.0", "v22.22.0", "22.22.1", "22.30.4"])("in range (%s): no Node suggestion, nothing to do", async (node) => {
+    const r = await check(app("0.2.0", "0.2.0"), deps(temp(), "0.2.0", { node: () => node }));
+    expect(r.code).toBe(0);
+    expect(r.out).not.toMatch(/Node \S+ is outside/);
+    expect(r.out).toContain("Nothing to do");
+  });
+
+  it.each([
+    ["below the lowest", "22.21.9"],
+    ["an older major", "20.19.0"],
+    ["an older major, v-prefixed", "v18.20.8"],
+    ["a pre-release of the lowest", "22.22.0-rc.1"],
+  ])("below the range (%s): reports it with the range and the Node to use, exit 0", async (_label, node) => {
+    const r = await check(app("0.2.0", "0.2.0"), deps(temp(), "0.2.0", { node: () => node }));
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(outside);
+    expect(r.out).toContain(`Node ${node.replace(/^v/, "")} is outside`);
+    expect(r.out).not.toContain("Nothing to do");
+  });
+
+  it.each([
+    ["the next major", "23.0.0"],
+    ["a newer major", "24.11.1"],
+  ])("above the range (%s): reports it, exit 0", async (_label, node) => {
+    const r = await check(app("0.2.0", "0.2.0"), deps(temp(), "0.2.0", { node: () => node }));
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(outside);
+  });
+
+  it("reports the Node even when the framework is not installed, next to the npm install suggestion", async () => {
+    const r = await check(app(undefined), deps(temp(), undefined, { node: () => "24.0.0" }));
+    expect(r.out).toMatch(outside);
+    expect(r.out).toContain("run `npm install` first");
+  });
+
+  it("nodeInRange: the range's two ends", () => {
+    expect(nodeInRange("22.22.0")).toBe(true);
+    expect(nodeInRange("22.999.999")).toBe(true);
+    expect(nodeInRange("22.21.99")).toBe(false);
+    expect(nodeInRange("23.0.0-pre")).toBe(false);
+    expect(nodeInRange("23.0.0")).toBe(false);
+    expect(nodeInRange("not a version")).toBe(false);
+  });
+
+  it("the range is the one every package.json states in engines.node: framework, workspace root, starter and template", () => {
+    const repo = join(import.meta.dirname, "..", "..", "..", "..", "..");
+    for (const pkg of ["packages/framework", ".", "packages/create-prototype-app", "apps/template"]) {
+      const engines = (JSON.parse(readFileSync(join(repo, pkg, "package.json"), "utf8")) as { engines?: { node?: string } }).engines;
+      expect(engines?.node, pkg).toBe(NODE_RANGE);
+    }
+    expect(NODE_RANGE).toBe(">=22.22.0 <23");
   });
 });
 
