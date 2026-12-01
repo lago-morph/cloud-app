@@ -19,7 +19,7 @@ Server and shared code are type-checked against ES plus Web APIs only: no Node g
 1. Declare the response type once in `src/shared/types.ts` (for example `export interface NoteList { readonly notes: readonly Note[] }`). Shared code cannot name framework types such as ticket types (`allowed-imports`, CHECK-REQ-001), so give the shared type a type parameter (`interface Photo<T> { readonly ticket: T }`) and use `Photo<DownloadTicket>`, importing `type DownloadTicket` from `@lago-morph/prototype-framework` on the server and from `@lago-morph/prototype-framework/client` in the browser.
 2. Write a route module in `src/server/routes/<name>.ts` exporting `function <name>Routes(api: Hono<Env>): void`, with `import type { Hono } from "hono"` and `import type { Env } from "../env"`. `Env` comes from `src/server/env.ts`: `type Env = AppEnv<typeof config, (typeof secrets)[number]>`.
 3. Register it in `src/app.ts` inside `routes: (api) => { … }`.
-4. Paths are written without `/api`; the framework mounts every route under `/api`. `api.get("/notes", …)` answers `GET /api/notes`.
+4. Paths are written without `/api`; the framework mounts every route under `/api`. `api.get("/notes", …)` answers `GET /api/notes`. For paths outside `/api`, see [pages-and-headers.md](pages-and-headers.md).
 5. Build the body as the shared type (`const body: NoteList = { … }; return c.json(body);`). Use `c.json(body, 201)` for a created resource and `c.body(null, 204)` for an empty answer.
 6. Add a test (see [testing.md](testing.md)).
 
@@ -70,7 +70,7 @@ API responses are never cached (`Cache-Control: no-store`); you need not set cac
 - A failed call throws `ApiError` with `code`, `status` and `requestId`. `HTTP.NETWORK_ERROR` means no framework response arrived (`requestId` is null). Show the request ID to the user: it is what the owner looks up in the log.
 - Session helpers: `getCurrentUser()`, `login(returnTo?)`, `logout()` ([current-user.md](current-user.md)). File helpers: `uploadFile`, `downloadUrl` ([files.md](files.md)).
 - **Never insert user text as HTML.** Create elements with `document.createElement` and set `textContent`. Never write `innerHTML` or `outerHTML`, and never call `insertAdjacentHTML`, `document.write`, `createContextualFragment`, `setHTMLUnsafe` or use `dangerouslySetInnerHTML` (`no-raw-html`).
-- `index.html` loads the client with an absolute URL: `<script type="module" src="/src/client/main.ts"></script>`. Any path outside `/api` returns this page, so the client can route deep links itself.
+- `index.html` loads the client with an absolute URL: `<script type="module" src="/src/client/main.ts"></script>`. Navigations to paths no route claims return this page, so the client can route deep links itself; unknown files get 404 ([pages-and-headers.md](pages-and-headers.md)).
 
 ## Check rules that send you here
 
