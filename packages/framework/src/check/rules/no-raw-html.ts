@@ -94,12 +94,12 @@ function serverListener(context: RuleContext, shared: boolean): ReturnType<Param
 
   const describe = (node: TSESTree.Node): Built | undefined => {
     if (node.type === "TemplateLiteral") {
-      return { how: "an untagged template literal", text: node.quasis.map((q) => q.value.cooked ?? q.value.raw).join(""), dynamic: node.expressions.length > 0 };
+      return { how: "an untagged template literal", text: node.quasis.map((q) => q.value.cooked ?? q.value.raw).join(" "), dynamic: node.expressions.length > 0 };
     }
     if (node.type === "TaggedTemplateExpression") {
       const how = tagKind(node);
       if (how === undefined) return undefined;
-      return { how, text: node.quasi.quasis.map((q) => q.value.cooked ?? q.value.raw).join(""), dynamic: node.quasi.expressions.length > 0 };
+      return { how, text: node.quasi.quasis.map((q) => q.value.cooked ?? q.value.raw).join(" "), dynamic: node.quasi.expressions.length > 0 };
     }
     if (isConcat(node)) {
       const parts: TSESTree.Node[] = [];
@@ -109,9 +109,13 @@ function serverListener(context: RuleContext, shared: boolean): ReturnType<Param
       for (const part of parts) {
         if (part.type === "Literal") text += String(part.value);
         else if (part.type === "TemplateLiteral") {
-          text += part.quasis.map((q) => q.value.cooked ?? q.value.raw).join("");
+          text += part.quasis.map((q) => q.value.cooked ?? q.value.raw).join(" ");
           if (part.expressions.length > 0) dynamic = true;
-        } else dynamic = true;
+        } else {
+          // A value stands between its neighbours: `"<" + n + "ms"` is not the tag `<ms`.
+          text += " ";
+          dynamic = true;
+        }
       }
       return { how: "string concatenation", text, dynamic };
     }
