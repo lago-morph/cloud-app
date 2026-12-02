@@ -9,6 +9,7 @@ import { EXIT, type CliIo, type Command } from "./io.js";
 import { jsonMode } from "./outcome.js";
 import { redactSecrets } from "./redact.js";
 import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, runScheduleBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
+import { doctorBinding, setupBinding } from "./wiring.js";
 
 export { EXIT, type CliIo, type Command } from "./io.js";
 
@@ -63,6 +64,8 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   "run-schedule": { summary: "run-schedule <name>: run one of the app's scheduled jobs now in the running dev server", run: runScheduleBinding },
   "reset-local": { summary: "clear local state (local D1, R2, .logs/ and .mail/)", run: resetLocalBinding },
   "version-check": { summary: "compare the app's framework, its skill copies and npm's latest release; changes nothing", run: versionCheckBinding },
+  doctor: { summary: "is this checkout ready for work (Node, dependencies, local secrets, e2e-ui browser, cloud credentials, proxy, the app's own checks)? changes nothing; names the fix for each miss", run: doctorBinding },
+  setup: { summary: "setup [--install-browser]: install the dependencies, fill missing local secrets, run the app's setup:app; the browser only with --install-browser", run: setupBinding },
   upgrade: { summary: "upgrade [<version> | --next]: move the app to a framework release (default: latest; an app on a release candidate: the newer of latest and next), refresh its skill copy and verify", run: upgradeBinding },
 };
 

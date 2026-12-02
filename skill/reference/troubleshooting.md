@@ -43,9 +43,9 @@ The date and time are UTC. `smoke` prints today's prefix.
 - Check the day: keys use **UTC** dates. Near midnight, also list the previous or next day.
 - Some failures happen before the app writes anything: a Worker that does not start, a misconfigured binding, a platform error page. For these, watch the Worker's own output while you reproduce the request:
   ```sh
-  npx wrangler tail "$APP-$STAGE" --format pretty
+  npm exec --no -- wrangler tail "$APP-$STAGE" --format pretty
   ```
-  It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell's environment, as the log commands do; with the token only in `~/.secrets/cloudflare`, use the dashboard instead (Workers & Pages → `<app>-<stage>` → Logs, menu names not yet verified). Not yet verified on Cloudflare in this phase.
+  Wrangler comes with the framework (the app does not declare it): `npm exec --no --` runs that installed copy and never fetches one from the registry, as plain `npx` might. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell's environment, as the log commands do; with the token only in `~/.secrets/cloudflare`, use the dashboard instead (Workers & Pages → `<app>-<stage>` → Logs, menu names not yet verified). Not yet verified on Cloudflare in this phase.
 - If entries are printed as lines starting `[prototype-framework:log]` in `wrangler tail`, the Worker has no `LOGS` binding. Run `deploy` again.
 - Locally, entries reach `.logs/` only while `npm run dev` runs. In-process tests write no files.
 

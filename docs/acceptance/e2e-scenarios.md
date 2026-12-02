@@ -529,6 +529,25 @@ Locally, with `dev` running for a copy of the reference app, run `run-schedule h
 
 Pass: locally, each `run-schedule heartbeat` exits 0 with a distinct run ID, the API shows the last run, and its log entry in `.logs/` carries that run ID; `refFail` exits 1 with its code and run ID and its error entry names the job; the undeclared name and the missing name exit 2 and run nothing; the headerless trigger is refused; with `dev` stopped the command exits 1 and says to start `dev`. On the cloud, `GET /api/ref/schedule` shows a run on that stage scheduled after the deploy.
 
+#### E2E-089 — A fresh checkout: readiness, one explicit setup, readiness again
+Verifies: SYS-REQ-022, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+A fresh checkout of an app is checked without being changed, then set up on one explicit request (PL-38, PL-39; pair P-22; DEC-0958…DEC-0960). An app is made with the packed `npm create` starter and the packed framework, with `--no-install`; it declares its own read-only check (`doctor:app`: a local service's marker file exists) and setup step (`setup:app`: makes it), committed. A `git clone` of it is the fresh checkout (no `node_modules`, no `.dev.vars`, no marker). The pinned browsers' directory (`PLAYWRIGHT_BROWSERS_PATH`) is empty, the home folder is empty, and there are no Cloudflare settings.
+1. Run `npm install` (on a checkout without `node_modules`, the setup request starts with it).
+2. Run `npm run doctor` twice.
+3. Run `npm run setup` (no flag), then `npm run doctor`.
+4. Run `npm run setup` again; then `npm run doctor` with `APP_E2E_BROWSER` naming an executable.
+
+Expected errors: `npm run setup -- --yes` and `npm run doctor -- --fix` each exit 2 and change nothing; the app's own check fails before setup.
+
+Pass:
+- step 2 exits 0, lists the missing local secret (`apiKey`), the missing pinned browser and the failing app check, each with the request that fixes it (`npm run setup`; `npm run setup -- --install-browser` only with the user's yes), and the checkout, the home folder (apart from npm's own `~/.npm`) and the browsers' directory are exactly as before; both reports are equal;
+- step 3 fills the local secrets, runs `setup:app`, says the browser was not installed and how to ask for it, and installs nothing (the browsers' directory stays empty, and the home folder holds only npm's own `~/.npm`; npm's cache is not inherited from the runner); the next report shows only the browser missing;
+- step 4's setup says every step is already done and leaves `.dev.vars` as it was; the report with the override says ready;
+- no output holds a `.dev.vars` value.
+
 #### E2E-093 — Describe a stage's contract with `describe`
 Verifies: SYS-REQ-020, SYS-REQ-028
 Where: Local, cloud

@@ -17,7 +17,7 @@ People sign in with Cloudflare. **Only members of the owner's Cloudflare account
      npm run build -w packages/framework
      cd apps/template
      ```
-   - In an app made with the scaffolder, run `npm install` in the app's folder.
+   - In an app made with the scaffolder, run `npm install` in the app's folder. On a fresh checkout of such an app (a clone on another machine), run `npm install`, then `npm run setup`: it fills the local secrets and runs the app's own setup steps, and installs the e2e-ui browser only with `npm run setup -- --install-browser`. `npm run doctor` says what this checkout still lacks and changes nothing.
 
    Later, `npm run upgrade` moves the app to a newer framework release (`npm run version-check` says when one is out). If you are evaluating a development release (release candidate), use `npm run upgrade -- --next` instead; an app already on a candidate follows `next` with plain `npm run upgrade`.
 2. Print the app's name and keep it in `APP`. Run this again in each new terminal:
