@@ -146,7 +146,8 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-081 (custom domains, DEC-0947): 30.
     // Then plus E2E-077 and E2E-078 (sign-in modes, DEC-0939): 32.
     // Then plus E2E-053 (scheduled jobs, DEC-0890): 33.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(33);
+    // Then plus E2E-085 (scripting the cloud commands from --json, DEC-0956): 34.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(34);
     expect(ids).toContain("E2E-045");
     expect(ids).toContain("E2E-081");
     expect(ids).toContain("E2E-033");
@@ -155,6 +156,7 @@ describe("[COMPL-AC-002] the real documents", () => {
     expect(ids).toContain("E2E-025");
     expect(ids).toContain("E2E-049");
     expect(ids).toContain("E2E-041");
+    expect(ids).toContain("E2E-085");
     expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);
     // then less the retired DEMO-AC-011, plus AUTH-AC-015, PWD-AC-010, CLI-AC-006 and CLI-AC-007 (DEC-0522, DEC-0526).
@@ -175,7 +177,8 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus CF-AC-004 (custom domains, DEC-0947): 152.
     // Then plus AUTH-AC-016…AUTH-AC-020 (sign-in modes, DEC-0934…DEC-0938): 157.
     // Then plus CORE-AC-011…014 (scheduled jobs, DEC-0886): 161.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(161);
+    // Then plus CLI-AC-013 (--json outcomes, DEC-0950) and CLI-AC-014 (foreign output, DEC-0954): 163.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(163);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");

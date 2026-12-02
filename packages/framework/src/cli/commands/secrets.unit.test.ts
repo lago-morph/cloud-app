@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
+import { jsonMode } from "../outcome.js";
+import { parseOutcome } from "../outcome.test-support.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,5 +143,68 @@ describe("WP-05 evaluator: secrets list --target local over a real .dev.vars (SE
     expect(await secretsCommand(deps(stored))(["set", "signingKey", "--target", "local", "--stage", "local"], io)).toBe(0);
     expect(stored).toEqual([["/apps/one", "signingKey", secret]]);
     expect(io.out + io.err).not.toContain(secret);
+  });
+});
+
+/** `secrets … --json` as the dispatch runs it (the dispatch strips `--json`). */
+async function secretsJson(d: SecretsDeps, args: readonly string[], stdin: readonly string[] = [], cwd = "/apps/one"): Promise<{ code: number; out: string; err: string; outcome: Record<string, unknown> }> {
+  const io = captureIo(cwd, stdin);
+  const json = jsonMode(io);
+  const code = await secretsCommand(d)(args, json.io);
+  json.emit("secrets", code);
+  return { code, out: io.out, err: io.err, outcome: parseOutcome(io.out) };
+}
+
+describe("secrets --json (CLI-REQ-009, PL-13; SEC-REQ-007; DEC-0950, DEC-0951)", () => {
+  it("secrets set: the name and where it went, never the value, in the object or the human text (CLI-REQ-004)", async () => {
+    const secret = value();
+    const r = await secretsJson(deps(), SET, [`${secret}\n`]);
+    expect(r.code).toBe(0);
+    expect(r.outcome).toEqual({
+      schema: "prototype-framework/command-outcome/1",
+      command: "secrets",
+      status: "ok",
+      exitCode: 0,
+      target: "local",
+      stage: "local",
+      secret: { name: "apiKey", location: "SECRET_API_KEY in .dev.vars" },
+    });
+    expect(r.out + r.err).not.toContain(secret);
+  });
+
+  it("secrets list: each secret's state and kind, and the missing ones by name, never a value", async () => {
+    const r = await secretsJson(deps([], ["SECRET_FRAMEWORK_SESSION_KEY"]), LIST);
+    expect(r.code).toBe(0);
+    expect(r.outcome).toMatchObject({
+      status: "ok",
+      target: "local",
+      stage: "local",
+      secrets: [
+        { name: "apiKey", state: "missing", kind: "app" },
+        { name: "signingKey", state: "missing", kind: "generated" },
+        { name: "frameworkSessionKey", state: "set", kind: "framework" },
+        { name: "frameworkLocalTicketKey", state: "missing", kind: "framework" },
+      ],
+      missingSecrets: ["apiKey"],
+    });
+    expect(r.err).toContain("secrets of target local");
+  });
+
+  it("over a real .dev.vars, no value reaches the object or the human text", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wp17-list-"));
+    try {
+      const values = [value(), value(), value()];
+      writeFileSync(join(dir, ".dev.vars"), `SECRET_API_KEY=${values[0]}\nSECRET_SIGNING_KEY=${values[1]}\nSECRET_FRAMEWORK_SESSION_KEY=${values[2]}\n`);
+      const r = await secretsJson({ ...deps(), listLocalSecrets }, LIST, [], dir);
+      expect(r.outcome.missingSecrets).toEqual([]);
+      for (const v of values) expect(r.out + r.err).not.toContain(v);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a cloud target without its store: reason unavailable; a usage error is reported by the dispatch", async () => {
+    const r = await secretsJson(deps(), ["list", "--target", "cloudflare", "--stage", "test-abc"]);
+    expect(r.outcome).toMatchObject({ status: "failed", reason: "unavailable" });
   });
 });

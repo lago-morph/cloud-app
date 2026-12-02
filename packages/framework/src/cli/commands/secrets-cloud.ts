@@ -10,6 +10,7 @@ import { secretLocation } from "../../config/secret-locations.js";
 import type { Target } from "../../core/identity.js";
 import type { TargetOperations } from "../../provision/core/operations.js";
 import { checkedStage, refuseUnreachableCloud, type ProcessEnvironment } from "./smoke-cloud.js";
+import type { CliIo } from "../io.js";
 
 export interface CloudSecretsDeps {
   readonly env: ProcessEnvironment;
@@ -23,14 +24,14 @@ export interface CloudSecrets {
    * Before standard input is read: throws a usage error for an invalid stage name; prints the
    * process problems and returns 1 when the cloud cannot be reached; otherwise undefined.
    */
-  refuse(target: Target, stage: string, io: { stderr(text: string): void }, command?: string): number | undefined;
+  refuse(target: Target, stage: string, io: Pick<CliIo, "stderr" | "report">, command?: string): number | undefined;
   /** Writes the value; resolves to where it went, for the owner (never the value). */
   set(appDir: string, target: Target, stage: string, name: string, value: string): Promise<string>;
   /** `secrets list`: the logical names of the stage's secrets, or null when the stage has no runtime yet (never a value). */
   list(appDir: string, target: Target, stage: string): Promise<ReadonlySet<string> | null>;
 }
 
-function refuse(env: ProcessEnvironment, stage: string, io: { stderr(text: string): void }, command = "secrets set"): number | undefined {
+function refuse(env: ProcessEnvironment, stage: string, io: Pick<CliIo, "stderr" | "report">, command = "secrets set"): number | undefined {
   checkedStage(stage);
   return refuseUnreachableCloud(command, env, io);
 }

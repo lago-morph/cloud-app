@@ -4,8 +4,8 @@
   "testInputs": [
     {
       "paths": ["docs/contracts/**"],
-      "reads": "schemas and .d.ts contracts: unit schema/error tests, the criteria's type imports, the core harness, the SQL suite's error list, FILES app-facing types, COMPL evidence",
-      "unit": ["packages/framework/src/core/errors.unit.test.ts", "packages/framework/src/config/schema.unit.test.ts", "packages/framework/src/evidence/schema.unit.test.ts", "packages/framework/src/log/entry.unit.test.ts"],
+      "reads": "schemas and .d.ts contracts: unit schema/error tests, the criteria's type imports, the core harness, the SQL suite's error list, FILES app-facing types, COMPL evidence, the CLI's command outcome (DEC-0950)",
+      "unit": ["packages/framework/src/core/errors.unit.test.ts", "packages/framework/src/config/schema.unit.test.ts", "packages/framework/src/evidence/schema.unit.test.ts", "packages/framework/src/log/entry.unit.test.ts", "packages/framework/src/cli/outcome.unit.test.ts"],
       "typecheck": true,
       "integration": ["CORE", "CFG", "LOG", "SQL", "FILES", "COMPL"]
     },

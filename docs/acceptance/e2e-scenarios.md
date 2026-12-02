@@ -390,6 +390,30 @@ Pass:
 - in steps 1–3 the proxy tunnelled `api.cloudflare.com:443` and the stand-in received the command's requests with the token as a bearer token; the command reports the API's answer and exits 1; its output never names `NODE_USE_ENV_PROXY` and never holds the token;
 - with the refusing proxy the command exits 1, names no proxy variable to set, the proxy logged the refused host, and the stand-in received nothing.
 
+#### E2E-085 — Script the cloud commands from their `--json` outcomes
+Verifies: SYS-REQ-015, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+A script reads what `secrets`, `smoke`, `deploy` and `remove` did from the one object each prints on standard output with `--json`, never from their human text, which goes to standard error (CLI-REQ-009; PL-13, PL-32; DEC-0950…DEC-0953).
+
+Locally, on a copy of the template (a git repository of its own):
+1. Run `secrets set apiKey --target local --stage local --json` with the value on standard input, then `secrets list --target local --stage local --json`.
+2. Start `dev` and run `smoke --target local --json`.
+
+On a new Cloudflare test stage, with a copy of the reference app:
+3. Run `deploy --target cloudflare --stage <stage> --json` before `apiKey` is set.
+4. Set `apiKey` and run the same deploy again; then, with the copy committed as a git repository of its own, run `smoke --target cloudflare --stage <stage> --json`.
+5. Run `remove --target cloudflare --stage <stage> --json`.
+
+Expected errors: `deploy --target local --json` (a usage mistake) exits 2, and `smoke --json` with a tracked file changed exits 1; each still prints one object, with `status` `usage-error` and reason `usage`, and `status` `failed` and reason `uncommitted-changes`.
+
+Pass:
+- every run's standard output is exactly one line, a JSON object valid against `docs/contracts/schemas/command-outcome.schema.json`;
+- step 1 reports the secret's name and location, and lists `apiKey` as set with no missing owner secret; step 2 reports `ok`, the passed count and the evidence record's absolute path, which exists under the copy's `validation/local/`, and the human text prints the same path;
+- step 3 reports `failed` at step `code` with reason `missing-secrets` and `missingSecrets` `["apiKey"]`; step 4's deploy reports `ok` with the resources `Worker reference-<stage>`, `R2 bucket reference-<stage>-files` and `D1 database reference-<stage>-db-1`, and a public origin on that Worker, and its smoke reports `ok` with the evidence record's absolute path, under the copy's `validation/cloudflare/`; step 5 reports `ok`;
+- no command's output, on either stream, contains the value given on standard input.
+
 #### E2E-057 — Name a new app, and get the release's own create line
 Verifies: SYS-REQ-029
 Where: Local

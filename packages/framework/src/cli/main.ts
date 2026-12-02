@@ -6,6 +6,8 @@
 import { UsageError } from "./args.js";
 import { describeFailure } from "./failure.js";
 import { EXIT, type CliIo, type Command } from "./io.js";
+import { jsonMode } from "./outcome.js";
+import { redactSecrets } from "./redact.js";
 import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, runScheduleBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
 
 export { EXIT, type CliIo, type Command } from "./io.js";
@@ -13,6 +15,8 @@ export { EXIT, type CliIo, type Command } from "./io.js";
 export interface Entry {
   readonly summary: string;
   readonly run: Command;
+  /** Accepts `--json` (CLI-REQ-009): one outcome object on stdout, human text on stderr. */
+  readonly json?: boolean;
 }
 
 /** `smoke` (C-04; never loads Vitest's Node API for other commands), with the cloud process check (D-05) in front. */
@@ -38,17 +42,17 @@ const checkLoginBinding: Command = cloud("check-login", async (env) => (await im
 
 const COMMANDS: Readonly<Record<string, Entry>> = {
   dev: { summary: "run the app locally on http://localhost:<port>", run: devBinding },
-  verify: { summary: "the pre-completion verification (offline)", run: verifyBinding },
+  verify: { summary: "verify [--json]: the pre-completion verification (offline)", run: verifyBinding, json: true },
   test: { summary: "test [files…] [-t <name>] [--dialect sqlite|postgres|both]: run some of the app's tests as verify runs them (default: SQLite only); never replaces verify", run: testBinding },
   "generate-migration": { summary: "generate-migration [--name <slug>]: the next migration pair from the table definitions", run: generateMigrationBinding },
   build: { summary: "build --target <t> --stage <s>: build a deployment without deploying it", run: buildBinding },
-  deploy: { summary: "deploy --target <t> --stage <s> [--start]: deploy a stage (a stopped stage stays stopped unless --start)", run: deployBinding },
-  smoke: { summary: "smoke --target <t> --stage <s>: run the app's smoke tests against a stage", run: smokeBinding },
-  probe: { summary: "probe --target <t> --stage <s>: run the app's probe tests against any stage, production included (GET and HEAD only, signed out)", run: probeBinding },
-  remove: { summary: "remove --target <t> --stage <s> [--confirm-production <s>]: remove a stage (a production stage is backed up first)", run: removeBinding },
+  deploy: { summary: "deploy --target <t> --stage <s> [--start] [--json]: deploy a stage (a stopped stage stays stopped unless --start)", run: deployBinding, json: true },
+  smoke: { summary: "smoke --target <t> --stage <s> [--json]: run the app's smoke tests against a stage", run: smokeBinding, json: true },
+  probe: { summary: "probe --target <t> --stage <s> [--json]: run the app's probe tests against any stage, production included (GET and HEAD only, signed out)", run: probeBinding, json: true },
+  remove: { summary: "remove --target <t> --stage <s> [--confirm-production <s>] [--json]: remove a stage (a production stage is backed up first)", run: removeBinding, json: true },
   stop: { summary: "stop --target <t> --stage <s>: stop a stage; deploy leaves it stopped", run: stopBinding },
   start: { summary: "start --target <t> --stage <s>: start a stopped stage", run: startBinding },
-  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input; secrets list --target <t> --stage <s>: which secrets are set, never values", run: secretsBinding },
+  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input; secrets list --target <t> --stage <s>: which secrets are set, never values; both take --json", run: secretsBinding, json: true },
   "setup-account": { summary: "setup-account --target <t>: one-time account setup", run: setupAccountBinding },
   "cloudflare-setup": { summary: "cloudflare-setup: the re-runnable Cloudflare setup (your one token, the account, everything the framework needs on it)", run: cloudflareSetupBinding },
   "check-login": { summary: "check-login --target <t> --stage <s>: automated real-login check on a production stage", run: checkLoginBinding },
@@ -60,6 +64,9 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
 
 export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);
 
+/** The commands that accept `--json` (CLI-REQ-009). */
+export const JSON_COMMAND_NAMES: readonly string[] = COMMAND_NAMES.filter((n) => COMMANDS[n]?.json === true);
+
 function usage(): string {
   const width = Math.max(...COMMAND_NAMES.map((n) => n.length));
   return ["usage: prototype-framework <command> [options]", "", "commands:", ...COMMAND_NAMES.map((n) => `  ${n.padEnd(width)}  ${COMMANDS[n]?.summary ?? ""}`)].join("\n") + "\n";
@@ -69,7 +76,27 @@ export type CommandTable = Readonly<Record<string, Entry>>;
 
 export { describeFailure };
 
-export async function runCommand(argv: readonly string[], io: CliIo, table: CommandTable = COMMANDS): Promise<number> {
+/** How the package binary runs a command beyond the table (DEC-0974). */
+export interface RunOptions {
+  /**
+   * Called in `--json` mode only, with the handler that prints the interrupted outcome; the binary
+   * calls it on SIGINT or SIGTERM and then exits 130, so an interrupted command still prints one object.
+   */
+  onInterrupt?(handler: (signal: string) => void): void;
+  /** A failure before any command can run (an invalid declared proxy): the command is not run, exit 1. Never holds a secret. */
+  readonly startupFailure?: string;
+}
+
+/** `io` with every printed line redacted (CLI-REQ-004, DEC-0974). */
+function redacting(io: CliIo): CliIo {
+  return { ...io, stdout: (text) => io.stdout(redactSecrets(text)), stderr: (text) => io.stderr(redactSecrets(text)) };
+}
+
+/** The exit status of a command interrupted by a signal (128 + SIGINT's 2), as shells report it. */
+export const EXIT_INTERRUPTED = 130;
+
+export async function runCommand(argv: readonly string[], rawIo: CliIo, table: CommandTable = COMMANDS, options: RunOptions = {}): Promise<number> {
+  const io = redacting(rawIo);
   const [name, ...args] = argv;
   if (name === undefined) {
     io.stderr(usage());
@@ -80,14 +107,29 @@ export async function runCommand(argv: readonly string[], io: CliIo, table: Comm
     io.stderr(`unknown command ${JSON.stringify(name)}\n${usage()}`);
     return EXIT.usage;
   }
+  // `--json` (CLI-REQ-009, DEC-0950): human text to stderr, then one outcome object on stdout.
+  const json = entry.json === true && args.includes("--json") ? jsonMode(io) : undefined;
+  const run = json === undefined ? args : args.filter((a) => a !== "--json");
+  const out = json?.io ?? io;
+  if (options.startupFailure !== undefined) {
+    out.stderr(`${name}: ${options.startupFailure}\n`);
+    json?.emit(name, EXIT.failed, { reason: "proxy-invalid", message: options.startupFailure });
+    return EXIT.failed;
+  }
+  if (json !== undefined) options.onInterrupt?.((signal) => json.emit(name, EXIT_INTERRUPTED, { reason: "interrupted", message: `interrupted by ${signal}` }));
   try {
-    return await entry.run(args, io);
+    const code = await entry.run(run, out);
+    json?.emit(name, code);
+    return code;
   } catch (error) {
     if (error instanceof UsageError) {
-      io.stderr(`${name}: ${error.message}\n`);
+      out.stderr(`${name}: ${error.message}\n`);
+      json?.emit(name, EXIT.usage, { reason: "usage", message: error.message });
       return EXIT.usage;
     }
-    io.stderr(`${name} failed: ${describeFailure(error)}\n`);
+    const message = describeFailure(error);
+    out.stderr(`${name} failed: ${message}\n`);
+    json?.emit(name, EXIT.failed, { reason: "failed", message });
     return EXIT.failed;
   }
 }

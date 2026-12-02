@@ -92,6 +92,15 @@ Signed in, but not admin (or still admin): the level comes from the person's rol
 - An error about the number of D1 databases: an account holds at most 10, and a schema-changing deploy briefly holds two per stage. Remove unused test stages ([deploying.md](deploying.md)).
 - A failure at the migration step: the previous version is restarted on the unchanged database. Fix the migration and deploy again.
 - `remove` lists leftovers and exits non-zero: run the same `remove` again. If a leftover stays, delete it in the dashboard by the exact name printed.
+- Lines starting `[sst]` (in a deploy failure) or `[wrangler]` (under `dev`) are those tools' own output, not an error in the app's code; read the framework's line around them for the step and the next action.
+
+**Scripting with `--json`.** Add `--json` to `deploy`, `smoke`, `remove` or `secrets` (`npm run <command> --silent -- … --json`; for `verify` run `npm exec --no -- prototype-framework verify --json`, since the `verify` script also runs Playwright): standard output is then exactly one JSON object (`status` `ok`, `failed` or `usage-error`, `exitCode`, and on failure `reason` and `step`), and the human text goes to standard error. Act on `reason`, never on the text: `missing-secrets` comes with `missingSecrets` (the names to set), a successful deploy with `resources` and `publicOrigin`, `smoke` with `evidence` (absolute path) and `tests`.
+
+```sh
+npm run deploy --silent -- --target cloudflare --stage "$STAGE" --json > deploy.json
+```
+
+**Reason codes**: `usage` (fix the command line), `failed`, `proxy-bypass` (the proxy line above), `proxy-invalid` (`HTTPS_PROXY` is not a URL), `interrupted`; `deploy`: `build-failed`, `missing-secrets` (set the names in `missingSecrets`), `missing-prerequisites`, `migration-failed`, `health-check-failed`, `step-failed`; `remove`: `backup-failed`, `leftovers`, `step-failed`; `smoke`: `not-test-stage`, `no-repository`, `uncommitted-changes` (commit first), `no-dev-server`, `not-deployed`, `tests-failed`, `no-tests`, `evidence-failed`; `secrets`: `unavailable`; `verify`: `checks-failed` (`failedSteps` names them).
 
 ## Check rules that send you here
 

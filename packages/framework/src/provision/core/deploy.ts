@@ -30,10 +30,11 @@
  */
 import { applyMigrations, MigrationFailedError, type Histories } from "../../mig/apply.js";
 import { databaseName, matchStageDatabases, nextDatabaseName } from "./databases.js";
-import type { DeployedCode, HealthOutcome, Stage, StageDatabase, TargetOperations } from "./operations.js";
+import type { DeployedCode, HealthOutcome, NamedResource, Stage, StageDatabase, TargetOperations } from "./operations.js";
 import { EXIT, errorLine, line, messageOf, type ProvisionIo, type ProvisionStatus } from "./output.js";
 import { foreignResourcesMessage } from "./setup-account.js";
 import { randomSecret } from "../../secrets/dev-vars.js";
+import { registerSecretValue } from "../../cli/redact.js";
 import type { GeneratedSecretSpec } from "../../secrets/names.js";
 
 export type DeployStep = "preflight" | "databases" | "infrastructure" | "migrate" | "code" | "start" | "health";
@@ -68,8 +69,19 @@ export interface DeployRequest {
   readonly clock?: () => number;
 }
 
+/**
+ * A failure's stable reason code for scripts (`--json`, PL-13; DEC-0951): `missing-secrets` when the
+ * only missing prerequisites are owner secrets (step 1, or the first deploy's deferred check after
+ * step 5), `missing-prerequisites` for any other missing prerequisite, `migration-failed` (step 4),
+ * `health-check-failed` (step 7), `step-failed` otherwise.
+ */
+export type DeployReason = "missing-secrets" | "missing-prerequisites" | "migration-failed" | "health-check-failed" | "step-failed";
+
 export interface DeployFailure {
   readonly step: DeployStep;
+  readonly reason: DeployReason;
+  /** The owner secrets the stage does not have, by name (declaration order), when the failure is about them. */
+  readonly missingSecrets?: readonly string[];
   readonly message: string;
   readonly migrationFile?: string;
   readonly databaseError?: string;
@@ -87,16 +99,31 @@ export interface DeployResult {
   readonly copyMethod?: string;
   /** The stage is stopped after the deploy (recorded by `stop`, no `--start`; DEC-0544). */
   readonly stopped?: boolean;
+  /** The stage's resources after a successful deploy, as the target named them (PL-32, DEC-0952). */
+  readonly resources?: readonly NamedResource[];
+  /** The generated secrets this deploy wrote, by name (never a value). */
+  readonly generatedSecrets?: readonly string[];
   /** The stage's custom domains (PL-15, DEC-0943), when it has some. */
   readonly domains?: readonly string[];
   /** Page-altering zone features found on those domains (PL-16, DEC-0945). */
   readonly warnings?: readonly string[];
 }
 
+type StepFailureInput = Omit<DeployFailure, "cleanupErrors" | "reason"> & { readonly cleanupErrors?: readonly string[]; readonly reason?: DeployReason };
+
+const STEP_REASON: Partial<Record<DeployStep, DeployReason>> = { migrate: "migration-failed", health: "health-check-failed" };
+
 class StepFailure extends Error {
-  constructor(readonly failure: Omit<DeployFailure, "cleanupErrors"> & { readonly cleanupErrors?: readonly string[] }) {
+  readonly failure: Omit<DeployFailure, "cleanupErrors"> & { readonly cleanupErrors?: readonly string[] };
+  constructor(failure: StepFailureInput) {
     super(failure.message);
+    this.failure = { ...failure, reason: failure.reason ?? STEP_REASON[failure.step] ?? "step-failed" };
   }
+}
+
+/** The resources line: `resources: Worker a-b, R2 bucket a-b-files, D1 database a-b-db-1` (PL-32). */
+function printResources(io: ProvisionIo, resources: readonly NamedResource[] | undefined): void {
+  if (resources !== undefined && resources.length > 0) line(io, `resources: ${resources.map((r) => `${r.kind} ${r.name}`).join(", ")}`);
 }
 
 export async function runDeploy(ops: TargetOperations, request: DeployRequest, io: ProvisionIo): Promise<DeployResult> {
@@ -116,6 +143,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
     const copied = migrated.copyMethod === undefined ? {} : { copyMethod: migrated.copyMethod };
 
     let deployed: DeployedCode;
+    let generatedSecrets: readonly string[] = [];
     try {
       deployed = await step(
         "code",
@@ -125,7 +153,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       );
       if (request.abortAt === "after-code") throw abort("after the code deploy", `code deployed against database ${database.name}; the app is not started`);
 
-      await ensureGeneratedSecrets(ops, request, database, io);
+      generatedSecrets = await ensureGeneratedSecrets(ops, request, database, io);
       if (firstSecretsCheckDeferred) await checkSecretsAfterFirstCode(ops, request);
     } catch (error) {
       // The code deploy may have turned the route on (DEC-0091) before it failed: a stage recorded
@@ -139,7 +167,8 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       await step("start", `new version deployed against database ${database.name}; the app may be answering although the stage is recorded as stopped`, "run stop again", () => ops.stopApp(stage));
       line(io, `deployed ${stage.app} stage ${stage.stage} to ${ops.target}; database ${database.name}; the stage is stopped, so the health check was skipped`);
       line(io, `public origin: ${deployed.publicOrigin} (stopped; start it with start --target ${ops.target} --stage ${stage.stage})`);
-      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied, ...reportDomains(io, deployed) };
+      printResources(io, deployed.resources);
+      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied, ...outputs(deployed, generatedSecrets), ...reportDomains(io, deployed) };
     }
     if (stopped) {
       await step("start", `new version deployed against database ${database.name}; the app is not started and is still recorded as stopped`, "run deploy --start again", () =>
@@ -151,17 +180,22 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
 
     line(io, `deployed ${stage.app} stage ${stage.stage} to ${ops.target}; database ${database.name}`);
     line(io, `public origin: ${deployed.publicOrigin}`);
-    // provisioning.md §2 "Publishing the result": the public origin only; since v0.2.0 there is no
-    // sign-in page and no sender address to print (DEC-0698, DEC-0732).
-    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied, ...reportDomains(io, deployed) };
+    // provisioning.md §2 "Publishing the result": the public origin and the stage's resources (PL-32,
+    // DEC-0952); since v0.2.0 there is no sign-in page and no sender address to print (DEC-0698, DEC-0732).
+    printResources(io, deployed.resources);
+    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied, ...outputs(deployed, generatedSecrets), ...reportDomains(io, deployed) };
   } catch (error) {
     const failure: DeployFailure =
       error instanceof StepFailure
         ? { cleanupErrors: [], ...error.failure }
-        : { step: "preflight", message: messageOf(error), stageState: "unknown", nextAction: "fix the problem and run deploy again", cleanupErrors: [] };
+        : { step: "preflight", reason: "step-failed", message: messageOf(error), stageState: "unknown", nextAction: "fix the problem and run deploy again", cleanupErrors: [] };
     printFailure(io, failure);
     return { status: EXIT.failed, failure };
   }
+}
+
+function outputs(deployed: DeployedCode, generatedSecrets: readonly string[]): Pick<DeployResult, "resources" | "generatedSecrets"> {
+  return { ...(deployed.resources === undefined ? {} : { resources: deployed.resources }), ...(generatedSecrets.length === 0 ? {} : { generatedSecrets }) };
 }
 
 /** The custom domains line and each zone warning (DEC-0944, DEC-0945), and the result's fields for them. */
@@ -201,6 +235,7 @@ async function stopAgain(ops: TargetOperations, stage: Stage, failure: StepFailu
 function abort(point: string, stageState: string): StepFailure {
   return new StepFailure({
     step: point.includes("copy") ? "migrate" : "code",
+    reason: "step-failed",
     message: `stopped at the runner abort point ${point}`,
     stageState,
     nextAction: "run deploy again",
@@ -216,6 +251,7 @@ function abort(point: string, stageState: string): StepFailure {
 async function preflight(ops: TargetOperations, request: DeployRequest): Promise<{ deferred: boolean; stopped: boolean }> {
   const { stage } = request;
   const missing: string[] = [];
+  const missingSecrets: string[] = [];
   const attempt = async (what: string, run: () => Promise<void>) => {
     try {
       await run();
@@ -251,12 +287,18 @@ async function preflight(ops: TargetOperations, request: DeployRequest): Promise
       deferred = true;
       return;
     }
-    for (const name of request.requiredSecrets) if (!set.has(name)) missing.push(`secret ${name} is not set (set it with secrets set)`);
+    for (const name of request.requiredSecrets) {
+      if (set.has(name)) continue;
+      missingSecrets.push(name);
+      missing.push(`secret ${name} is not set (set it with secrets set)`);
+    }
   });
 
   if (missing.length > 0) {
     throw new StepFailure({
       step: "preflight",
+      reason: missing.length === missingSecrets.length ? "missing-secrets" : "missing-prerequisites",
+      ...(missingSecrets.length === 0 ? {} : { missingSecrets }),
       message: `missing prerequisites:\n  - ${missing.join("\n  - ")}`,
       stageState: "nothing was created or changed",
       nextAction: "provide the missing prerequisites and run deploy again",
@@ -417,10 +459,11 @@ function healthSummary(outcome: Extract<HealthOutcome, { ok: false }>): string {
   return details.length > 0 ? details.join(", ") : outcome.message;
 }
 
-/** SEC-REQ-006: after step 5, writes each declared generated secret the stage has no value for; never rewrites one. */
-async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequest, database: StageDatabase, io: ProvisionIo): Promise<void> {
+/** SEC-REQ-006: after step 5, writes each declared generated secret the stage has no value for; never rewrites one. Resolves to the names written. */
+async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequest, database: StageDatabase, io: ProvisionIo): Promise<readonly string[]> {
   const generated = request.generatedSecrets ?? [];
-  if (generated.length === 0) return;
+  const written: string[] = [];
+  if (generated.length === 0) return written;
   const { stage } = request;
   const state = `code deployed against database ${database.name}`;
   const set = await step("code", `${state}; the generated secrets could not be checked`, "run deploy again", async () => (await ops.listSetSecrets(stage)) ?? new Set<string>());
@@ -428,13 +471,18 @@ async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequ
     if (set.has(name)) continue;
     await step("code", `${state}; generated secret ${name} is not set`, "run deploy again", async () => {
       try {
-        await ops.setSecret(stage, name, randomSecret(bytes));
+        const value = randomSecret(bytes);
+        // Never printed; registered so that an echo of it in a failure is redacted too (DEC-0974).
+        registerSecretValue(value);
+        await ops.setSecret(stage, name, value);
       } catch (error) {
         throw new Error(`generating secret ${name} failed: ${messageOf(error)}`);
       }
     });
     line(io, `generated secret ${name} (${bytes} random bytes)`);
+    written.push(name);
   }
+  return written;
 }
 
 /** provisioning.md §2 "First Cloudflare deploy": the secrets are checked once step 5 created the runtime. */
@@ -448,6 +496,8 @@ async function checkSecretsAfterFirstCode(ops: TargetOperations, request: Deploy
   await ops.stopApp(stage).catch((e: unknown) => cleanupErrors.push(`stopping the app: ${messageOf(e)}`));
   throw new StepFailure({
     step: "code",
+    reason: "missing-secrets",
+    missingSecrets: missing,
     message: `required secrets are not set: ${missing.join(", ")}`,
     stageState: cleanupErrors.length === 0 ? "code deployed; the app is stopped" : "code deployed; the app could not be stopped",
     nextAction: `set them with secrets set --target ${ops.target} --stage ${stage.stage} <name> (value on standard input), then run deploy again`,

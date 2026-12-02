@@ -22,7 +22,7 @@ npm run deploy -- --target cloudflare --stage "$STAGE"
 
 On a stage's first deploy, `deploy` stops after creating the Worker if a declared secret is not set yet. It names the missing secrets. Set each one with `npm run secrets -- set <name> --target cloudflare --stage "$STAGE"`, then run the same `deploy` again.
 
-A successful deploy prints the stage's address and checks `/api/__framework/health`. Then commit (`smoke` refuses to run with uncommitted changes; if git says there is nothing to commit, carry on) and run the app's smoke tests against the stage:
+A successful deploy prints the stage's address and its resources by name (`resources: Worker <app>-<stage>, R2 bucket …, D1 database …`; the Worker's name is what the dashboard shows), and checks `/api/__framework/health`. Then commit (`smoke` refuses to run with uncommitted changes; if git says there is nothing to commit, carry on) and run the app's smoke tests against the stage:
 
 ```sh
 git add -A
@@ -30,7 +30,9 @@ git commit -m "Changes before the smoke test"
 npm run smoke -- --target cloudflare --stage "$STAGE"
 ```
 
-`smoke` writes an evidence record under `validation/cloudflare/` at the top of the git repository that holds the app (the app directory when the app is its own repository; commit it with the run's commit) and prints the day's log location. Only claim that the app works on Cloudflare after `smoke` has passed there.
+`smoke` writes an evidence record under `validation/cloudflare/` at the top of the git repository that holds the app (the app directory when the app is its own repository; commit it with the run's commit), prints its absolute path (`smoke: evidence: /…/validation/cloudflare/<id>.json`) and prints the day's log location. Only claim that the app works on Cloudflare after `smoke` has passed there.
+
+To script a deploy, add `--json` and read the one object on standard output ([troubleshooting.md](troubleshooting.md) §4).
 
 ## 3. Deploy a production stage
 

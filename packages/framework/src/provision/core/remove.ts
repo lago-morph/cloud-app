@@ -28,6 +28,10 @@ export interface RemoveResult {
   readonly status: ProvisionStatus;
   /** Leftover resources by name (`database <name>`, `<kind> <id>`). */
   readonly leftovers: readonly string[];
+  /** Why it failed, for scripts (`--json`, DEC-0951): `backup-failed`, `leftovers`, or `step-failed`. */
+  readonly reason?: "backup-failed" | "leftovers" | "step-failed";
+  /** The failure's first message (never a secret value). */
+  readonly message?: string;
   /** A production stage's backup, written before anything was deleted. */
   readonly backup?: StageBackup;
 }
@@ -46,7 +50,7 @@ export async function runRemove(ops: TargetOperations, stage: Stage, io: Provisi
   if (!isTestStage(stage)) {
     // Nothing may write while the backup copies the stage: it is stopped first, as `stop` does (DEC-0557).
     const stopped = await stopForBackup(ops, stage, io);
-    if (stopped === "failed") return { status: EXIT.failed, leftovers: [] };
+    if (stopped === "failed") return { status: EXIT.failed, leftovers: [], reason: "step-failed" };
     const stoppedState =
       stopped === "stopped"
         ? `nothing was deleted; remove stopped the stage for the backup, and it stays stopped (to serve it again: start --target ${ops.target} --stage ${stage.stage})`
@@ -62,7 +66,7 @@ export async function runRemove(ops: TargetOperations, stage: Stage, io: Provisi
       errorLine(io, `remove of production stage ${stage.stage} failed: the backup failed: ${messageOf(error)}`);
       errorLine(io, `  stage state: ${stoppedState}`);
       errorLine(io, `  next action: fix the problem (run ${ops.setupCommand ?? `setup-account --target ${ops.target}`} if the backup bucket is missing) and run remove again`);
-      return { status: EXIT.failed, leftovers: [] };
+      return { status: EXIT.failed, leftovers: [], reason: "backup-failed", message: messageOf(error) };
     }
     line(io, `backed up stage ${stage.stage} to ${backup.location}: ${backup.items.join(", ")}`);
     restoreFrom = printBackups(io, stage, [...earlier.filter((b) => b.stamp !== backup?.listing.stamp), backup.listing]);
@@ -107,13 +111,13 @@ export async function runRemove(ops: TargetOperations, stage: Stage, io: Provisi
     ];
   } catch (error) {
     errorLine(io, `remove: leftovers could not be listed: ${messageOf(error)}`);
-    return { status: EXIT.failed, leftovers: [], ...withBackup };
+    return { status: EXIT.failed, leftovers: [], reason: "step-failed", message: `leftovers could not be listed: ${messageOf(error)}`, ...withBackup };
   }
 
   for (const l of leftovers) errorLine(io, `leftover: ${l}`);
   if (failures.length > 0 || leftovers.length > 0) {
     errorLine(io, `remove of stage ${stage.stage} failed: ${leftovers.length} leftover resource(s); fix the problem and run remove again`);
-    return { status: EXIT.failed, leftovers, ...withBackup };
+    return { status: EXIT.failed, leftovers, reason: leftovers.length > 0 ? "leftovers" : "step-failed", ...(failures[0] === undefined ? {} : { message: failures[0] }), ...withBackup };
   }
   line(io, `removed stage ${stage.stage} of ${stage.app} from ${ops.target}; its log entries stay in the shared log bucket`);
   if (restoreFrom !== undefined) {

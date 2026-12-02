@@ -10,6 +10,8 @@
  * `.env.cloudflare` (`cloudflareEnvironment` in token-sources.ts, the environment winning;
  * DEC-0570), so the functions here see both sources.
  */
+import { quietNodeOptions } from "../../cli/child-output.js";
+
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 export const CREDENTIAL_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] as const;
@@ -26,6 +28,8 @@ export function sstEnvironment(env: Environment): Record<string, string> {
     ...kept,
     CLOUDFLARE_DEFAULT_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID ?? "",
     NODE_USE_ENV_PROXY: "1",
+    // PL-33: without Node's experimental proxy-agent warning (DEC-0954).
+    NODE_OPTIONS: quietNodeOptions(env.NODE_OPTIONS),
     SST_TELEMETRY_DISABLED: "1",
     CI: "1",
   };

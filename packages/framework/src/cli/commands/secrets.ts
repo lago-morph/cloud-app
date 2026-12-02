@@ -10,12 +10,14 @@
  * `.dev.vars`; on a cloud the stage's secret names. Exit status 0 whatever is missing.
  */
 import { secretLocation } from "../../config/secret-locations.js";
-import { localSetNames, parseSecretsListArgs, secretsListReport } from "../../secrets/list-command.js";
+import { localSetNames, parseSecretsListArgs, secretsListReport, secretsListRows } from "../../secrets/list-command.js";
 import { declaredSecretNames } from "../../secrets/names.js";
 import type { SecretDeclaration } from "../../secrets/public.js";
 import { checkSettableName, parseSecretsSetArgs, readSecretValue, SecretsSetUsageError } from "../../secrets/set-command.js";
 import { UsageError } from "../args.js";
 import { EXIT, type CliIo, type Command } from "../io.js";
+import { report } from "../outcome.js";
+import { registerSecretValue } from "../redact.js";
 import type { CloudSecrets } from "./secrets-cloud.js";
 
 export interface SecretsDeps {
@@ -41,12 +43,15 @@ async function usage<T>(fn: () => Promise<T> | T): Promise<T> {
 const SUBCOMMANDS = "the secrets subcommands are: secrets set <name> --target <t> --stage <s> (value on standard input), and secrets list --target <t> --stage <s>";
 
 function unavailable(command: string, target: string, io: CliIo): number {
-  io.stderr(`${command} --target ${target} is not available yet: it requires the Cloudflare provisioning operations (work item D-05)\n`);
+  const message = `${command} --target ${target} is not available yet: it requires the Cloudflare provisioning operations (work item D-05)`;
+  io.stderr(`${message}\n`);
+  report(io, { reason: "unavailable", message });
   return EXIT.failed;
 }
 
 async function list(deps: SecretsDeps, args: readonly string[], io: CliIo): Promise<number> {
   const { target, stage } = await usage(() => parseSecretsListArgs(args));
+  report(io, { target, stage });
   if (target !== "local") {
     if (deps.cloud === undefined) return unavailable("secrets list", target, io);
     const refused = deps.cloud.refuse(target, stage, io, "secrets list");
@@ -55,6 +60,9 @@ async function list(deps: SecretsDeps, args: readonly string[], io: CliIo): Prom
   const declared = await deps.loadDeclaredSecrets(io.cwd);
   const set = target !== "local" && deps.cloud !== undefined ? await deps.cloud.list(io.cwd, target, stage) : localSetNames(declared, await deps.listLocalSecrets(io.cwd));
   io.stdout(`${secretsListReport({ target, stage, declared, set }).join("\n")}\n`);
+  // `--json` (CLI-REQ-009): states and names only; `missingSecrets` are the owner's to set (generated ones are written for them).
+  const rows = secretsListRows({ target, stage, declared, set });
+  report(io, { secrets: rows, missingSecrets: rows.filter((r) => r.kind === "app" && r.state === "missing").map((r) => r.name) });
   return EXIT.ok;
 }
 
@@ -64,6 +72,7 @@ export function secretsCommand(deps: SecretsDeps): Command {
     if (sub === "list") return list(deps, rest, io);
     if (sub !== "set") throw new UsageError(SUBCOMMANDS);
     const { name, target, stage } = await usage(() => parseSecretsSetArgs(rest));
+    report(io, { target, stage });
     if (target !== "local") {
       if (deps.cloud === undefined) return unavailable("secrets set", target, io);
       const refused = deps.cloud.refuse(target, stage, io);
@@ -72,13 +81,17 @@ export function secretsCommand(deps: SecretsDeps): Command {
     const declared = declaredSecretNames(await deps.loadDeclaredSecrets(io.cwd));
     await usage(() => checkSettableName(name, declared));
     const value = await usage(() => readSecretValue(io.stdin));
+    registerSecretValue(value);
     if (target !== "local" && deps.cloud !== undefined) {
       const where = await deps.cloud.set(io.cwd, target, stage, name, value);
       io.stdout(`set secret ${name} for target ${target} as ${where}\n`);
+      report(io, { secret: { name, location: where } });
       return EXIT.ok;
     }
     await deps.setLocalSecret(io.cwd, name, value);
-    io.stdout(`set secret ${name} for target local as ${secretLocation("local", name)} in .dev.vars\n`);
+    const location = `${secretLocation("local", name)} in .dev.vars`;
+    io.stdout(`set secret ${name} for target local as ${location}\n`);
+    report(io, { secret: { name, location } });
     return EXIT.ok;
   };
 }

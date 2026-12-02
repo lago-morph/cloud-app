@@ -15,7 +15,9 @@
  *    `connectTestStage()` reads (`src/testing/connect.ts`).
  * 5. One result per test (`smoke: <file> > <name>`) and per file-level failure; the record goes to
  *    `validation/<target>/<runId>.json` in the repository holding the app, with the account's
- *    `workers.dev` subdomain redacted (DEC-0086).
+ *    `workers.dev` subdomain redacted (DEC-0086); its absolute path is printed (Q3-18 (a), DEC-0953).
+ * With `--json` (CLI-REQ-009) the outcome reports the evidence path, the log location, the counts
+ * and a reason code for every way the run can fail (DEC-0951).
  * Exit 0 only when at least one test ran, every test passed, nothing failed outside a test, and
  * the record was written.
  *
@@ -26,7 +28,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Target } from "../../core/identity.js";
 import type { EvidencePaths, EvidenceResult, GitState, Redaction, WriteEvidenceInput } from "../../evidence/writer.js";
@@ -36,6 +38,7 @@ import { parseOptions, TARGETS, UsageError } from "../args.js";
 import type { TestRun } from "./verify.js";
 import { describeFailure } from "../failure.js";
 import { EXIT, type Command } from "../io.js";
+import { report, type Reason } from "../outcome.js";
 import { childProxyEnvironment } from "../proxy.js";
 
 /** The smoke tests (cli.md §2 "App layout"), within the PAR-116 glob. */
@@ -196,15 +199,17 @@ export function stageTestCommand(deps: SmokeDeps, spec: StageTestSpec): Command 
   const name = spec.name;
   return async (args, io) => {
     const { target, stage } = parseStageOptions(args);
+    report(io, { target, stage });
     const appDir = io.cwd;
     const command = `${name} --target ${target} --stage ${stage}`;
-    const fail = (text: string): number => {
+    const fail = (text: string, reason: Reason): number => {
+      report(io, { reason, message: text });
       io.stderr(`${name}: ${text}\n`);
       return EXIT.failed;
     };
 
     if (spec.testStagesOnly && target !== "local" && !stage.startsWith(TEST_STAGE_PREFIX)) {
-      return fail(`runs only against test stages (names starting with "${TEST_STAGE_PREFIX}"); ${JSON.stringify(stage)} is a production stage`);
+      return fail(`runs only against test stages (names starting with "${TEST_STAGE_PREFIX}"); ${JSON.stringify(stage)} is a production stage`, "not-test-stage");
     }
 
     let repo: ReturnType<SmokeDeps["repo"]>;
@@ -214,19 +219,19 @@ export function stageTestCommand(deps: SmokeDeps, spec: StageTestSpec): Command 
       commit = repo.git.commit();
       const changed = repo.git.changedTrackedFiles();
       if (changed.length > 0) {
-        return fail(`the evidence record names a commit, but tracked files differ from it: ${changed.join(", ")}. Commit (or undo) these changes, then run ${name} again`);
+        return fail(`the evidence record names a commit, but tracked files differ from it: ${changed.join(", ")}. Commit (or undo) these changes, then run ${name} again`, "uncommitted-changes");
       }
     } catch (error) {
-      return fail(`the evidence record names a commit, so the app must be in a git repository with at least one commit (${describeFailure(error)})`);
+      return fail(`the evidence record names a commit, so the app must be in a git repository with at least one commit (${describeFailure(error)})`, "no-repository");
     }
 
     let baseUrl: string | undefined;
     if (target === "local") {
       baseUrl = deps.devServer(appDir)?.origin;
-      if (baseUrl === undefined) return fail(`no running \`dev\` server found for this app: start it with \`npm run dev\` in another terminal, then run ${name} again`);
+      if (baseUrl === undefined) return fail(`no running \`dev\` server found for this app: start it with \`npm run dev\` in another terminal, then run ${name} again`, "no-dev-server");
     } else {
       baseUrl = deps.deployedOrigin(appDir, target, stage);
-      if (baseUrl === undefined) return fail(`no recorded deploy output for stage ${stage} on ${target}: deploy it first with \`npm run deploy -- --target ${target} --stage ${stage}\``);
+      if (baseUrl === undefined) return fail(`no recorded deploy output for stage ${stage} on ${target}: deploy it first with \`npm run deploy -- --target ${target} --stage ${stage}\``, "not-deployed");
     }
 
     const location = logLocation(target, target === "local" ? "" : await deps.appName(appDir), stage, deps.now());
@@ -266,6 +271,8 @@ export function stageTestCommand(deps: SmokeDeps, spec: StageTestSpec): Command 
 
     const ok = passed > 0 && failed === 0 && skipped === 0 && run.fileErrors.length === 0 && run.error === undefined;
     const exitStatus = ok ? EXIT.ok : EXIT.failed;
+    const noTests = run.tests.length === 0 && run.fileErrors.length === 0 && run.error === undefined;
+    report(io, { logLocation: location, tests: { passed, failed, skipped }, ...(ok ? {} : { reason: noTests ? "no-tests" : "tests-failed" }) });
     try {
       const paths = deps.writeEvidence({
         root: repo.root,
@@ -285,9 +292,12 @@ export function stageTestCommand(deps: SmokeDeps, spec: StageTestSpec): Command 
         raw: { [`${name}.log`]: log, "tests.json": `${JSON.stringify(run, null, 2)}\n` },
         redactions: subdomainRedactions(baseUrl),
       });
-      io.stdout(`${name}: evidence: ${relative(repo.root, paths.recordPath).split("\\").join("/")}\n`);
+      // The record stays under the repository's `validation/`; its absolute path is printed (Q3-18 (a), DEC-0953).
+      const evidence = resolve(paths.recordPath);
+      io.stdout(`${name}: evidence: ${evidence}\n`);
+      report(io, { evidence });
     } catch (error) {
-      return fail(`writing the evidence record failed: ${describeFailure(error)}`);
+      return fail(`writing the evidence record failed: ${describeFailure(error)}`, "evidence-failed");
     }
     return exitStatus;
   };
@@ -343,7 +353,8 @@ const runStageTests = (spec: StageTestSpec) => async (appDir: string, connection
     reporters: [{}],
     provide: { [spec.provide]: true },
     env: smokeWorkerEnvironment(connection, process.env, spec.connectionEnv),
-  } as never);
+    // The tests' own output (a worker's process.stdout) goes to stderr: stdout is the command's, which under --json holds only the outcome (DEC-0974).
+  } as never, undefined, { stdout: process.stderr });
   try {
     const summary = summarizeFiles(appDir, vitest.state.getFiles() as never);
     const unhandled = vitest.state.getUnhandledErrors().map((e) => ({ file: "(test run)", message: describeFailure(e) }));

@@ -17,6 +17,7 @@ import { checkStageName, type Target } from "../../core/identity.js";
 import { parseTargetStage, TARGETS, UsageError } from "../args.js";
 import { describeFailure } from "../failure.js";
 import { EXIT, type CliIo, type Command } from "../io.js";
+import { report } from "../outcome.js";
 import { declaredProxyOptions, routesThroughProxy } from "../proxy.js";
 
 export type ProcessEnvironment = Readonly<Record<string, string | undefined>>;
@@ -50,6 +51,7 @@ export function withCloudProcessCheck(command: Command, env: ProcessEnvironment 
       const problems = cloudProcessProblems(env);
       if (problems.length > 0) {
         io.stderr(`${name}: ${problems.join("; ")}\n`);
+        report(io, { reason: "proxy-bypass", message: problems.join("; ") });
         return EXIT.failed;
       }
     }
@@ -65,10 +67,11 @@ export function parseCloudTargetStage(command: string, args: readonly string[]):
 }
 
 /** Prints the process problems of a cloud command and returns 1, or returns undefined when there are none. */
-export function refuseUnreachableCloud(command: string, env: ProcessEnvironment, io: Pick<CliIo, "stderr">): number | undefined {
+export function refuseUnreachableCloud(command: string, env: ProcessEnvironment, io: Pick<CliIo, "stderr" | "report">): number | undefined {
   const problems = cloudProcessProblems(env);
   if (problems.length === 0) return undefined;
   io.stderr(`${command} failed: ${problems.join("; ")}\n`);
+  report(io, { reason: "proxy-bypass", message: problems.join("; ") });
   return EXIT.failed;
 }
 

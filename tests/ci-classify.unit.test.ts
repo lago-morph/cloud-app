@@ -222,7 +222,8 @@ describe("the CI plan (what the staged ci.yml runs)", () => {
   it("an integration ID also tagged in an e2e spec names that spec, which the harness runs too", () => {
     const p = plan("packages/framework/test/integration/cli/verify.test.ts");
     expect(p.ids).toContain("CHECK-AC-005");
-    expect(p.alsoE2e).toEqual(["tests/compliance/e2e/demo-local.spec.ts"]);
+    // CLI-AC-013 is also tagged in E2E-085's cloud test (DEC-0956), so a change in the CLI integration directory runs that spec too.
+    expect(p.alsoE2e).toEqual(["tests/compliance/e2e/E2E-085-json-outcomes.spec.ts", "tests/compliance/e2e/demo-local.spec.ts"]);
     expect(p.chromium).toBe(true);
   });
 
