@@ -353,7 +353,8 @@ const runStageTests = (spec: StageTestSpec) => async (appDir: string, connection
     reporters: [{}],
     provide: { [spec.provide]: true },
     env: smokeWorkerEnvironment(connection, process.env, spec.connectionEnv),
-  } as never);
+    // The tests' own output (a worker's process.stdout) goes to stderr: stdout is the command's, which under --json holds only the outcome (DEC-0957).
+  } as never, undefined, { stdout: process.stderr });
   try {
     const summary = summarizeFiles(appDir, vitest.state.getFiles() as never);
     const unhandled = vitest.state.getUnhandledErrors().map((e) => ({ file: "(test run)", message: describeFailure(e) }));

@@ -36,8 +36,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
 - **Status:** planned for 0.2.0.
 
-- **Status:** planned for 0.2.0.
-
 ## LIM-11 No fakes for outside services
 
 <!-- limit: LIM-11 · later: ca-cbp.11 -->

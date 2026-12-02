@@ -94,7 +94,7 @@ Signed in, but not admin (or still admin): the level comes from the person's rol
 - `remove` lists leftovers and exits non-zero: run the same `remove` again. If a leftover stays, delete it in the dashboard by the exact name printed.
 - Lines starting `[sst]` (in a deploy failure) or `[wrangler]` (under `dev`) are those tools' own output, not an error in the app's code; read the framework's line around them for the step and the next action.
 
-**Reason codes** (`--json`, [deploying.md](deploying.md) §2): `usage` (fix the command line), `failed`, `proxy-bypass` (the proxy line above); `deploy`: `build-failed`, `missing-secrets` (set the names in `missingSecrets`), `missing-prerequisites`, `migration-failed`, `health-check-failed`, `step-failed`; `remove`: `backup-failed`, `leftovers`, `step-failed`; `smoke`: `not-test-stage`, `no-repository`, `uncommitted-changes` (commit first), `no-dev-server`, `not-deployed`, `tests-failed`, `no-tests`, `evidence-failed`; `secrets`: `unavailable`; `verify`: `checks-failed` (`failedSteps` names them).
+**Reason codes** (`--json`, [deploying.md](deploying.md) §2): `usage` (fix the command line), `failed`, `proxy-bypass` (the proxy line above), `proxy-invalid` (`HTTPS_PROXY` is not a URL), `interrupted`; `deploy`: `build-failed`, `missing-secrets` (set the names in `missingSecrets`), `missing-prerequisites`, `migration-failed`, `health-check-failed`, `step-failed`; `remove`: `backup-failed`, `leftovers`, `step-failed`; `smoke`: `not-test-stage`, `no-repository`, `uncommitted-changes` (commit first), `no-dev-server`, `not-deployed`, `tests-failed`, `no-tests`, `evidence-failed`; `secrets`: `unavailable`; `verify`: `checks-failed` (`failedSteps` names them).
 
 ## Check rules that send you here
 

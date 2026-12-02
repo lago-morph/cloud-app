@@ -16,7 +16,7 @@
  * after a partial run (first deploy after step 5), a dirty tree; the secret value given on standard
  * input never appears on either stream. Not applicable: sizes, paging, time, other users' data.
  */
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { OUTCOME_SCHEMA } from "../../../packages/framework/src/cli/outcome-schema.js";
 import { validateAgainstSchema } from "../../../packages/framework/src/evidence/schema.js";
@@ -26,7 +26,7 @@ import { cli, scratchCopy, startDev, type DevSession, type ScratchApp } from "..
 import { TEMPLATE_DIR, uniqueValue } from "../criteria/core/support/repo.js";
 import { requireCloudD1 } from "../criteria/_cloud/d1.js";
 import { copyApp, randomSuffix, removeDir, setSecret, withE2EStages } from "./support/apps.js";
-import { frameworkCli, REFERENCE_DIR, tail } from "./support/process.js";
+import { frameworkCli, REFERENCE_DIR, run, tail } from "./support/process.js";
 
 /** The one outcome object on stdout, checked against the contract. */
 function outcome(r: { readonly stdout?: string; readonly output: string }): Record<string, unknown> {
@@ -119,6 +119,21 @@ if (target().target !== "local") {
             ],
           });
           expect(new URL(String(ok.publicOrigin)).hostname.startsWith(`${worker}.`)).toBe(true);
+
+          // smoke --json on the stage (the copy is a git repository of its own, so the record goes under it).
+          writeFileSync(join(copy, ".gitignore"), ".framework\n.wrangler\n.dev.vars\n");
+          for (const args of [["init", "-q"], ["add", "-A"], ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "E2E-085"]]) {
+            const g = await run("git", args, { cwd: copy, timeoutMs: 60_000 });
+            expect(g.status, tail(g.output)).toBe(0);
+          }
+          const smoke = await frameworkCli(copy, ["smoke", "--target", t.target, "--stage", stage, "--json"], { timeoutMs: 900_000 });
+          expect(smoke.status, tail(smoke.output)).toBe(0);
+          const ran = outcome(smoke);
+          expect(ran).toMatchObject({ command: "smoke", status: "ok", stage });
+          const evidence = String(ran.evidence);
+          expect(isAbsolute(evidence) && existsSync(evidence), "the evidence path is absolute and exists").toBe(true);
+          expect(relative(join(copy, "validation", "cloudflare"), evidence).startsWith(".."), "the record is under the copy's validation/cloudflare").toBe(false);
+          expect(smoke.output).toContain(`smoke: evidence: ${evidence}`);
           for (const r of [first, second]) expect(r.output.includes(value), "the secret value in deploy's output").toBe(false);
         } finally {
           const removed = await frameworkCli(copy, ["remove", "--target", t.target, "--stage", stage, "--json"], { timeoutMs: 900_000 });

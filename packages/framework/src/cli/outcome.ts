@@ -13,6 +13,7 @@
  * a secret store or a credential.
  */
 import type { CliIo } from "./io.js";
+import { redactSecrets } from "./redact.js";
 
 /** The value of every outcome's `schema` field; a new major shape gets a new value. */
 export const OUTCOME_SCHEMA_ID = "prototype-framework/command-outcome/1";
@@ -29,6 +30,8 @@ export const REASONS = [
   "usage",
   "failed",
   "proxy-bypass",
+  "proxy-invalid",
+  "interrupted",
   // deploy
   "build-failed",
   "missing-secrets",
@@ -126,7 +129,9 @@ const STATUS: Readonly<Record<number, OutcomeStatus>> = { 0: "ok", 1: "failed", 
 export function outcomeOf(command: string, exitCode: number, details: OutcomeDetails): CommandOutcome {
   const status = STATUS[exitCode] ?? "failed";
   const reason = details.reason ?? (status === "failed" ? "failed" : status === "usage-error" ? "usage" : undefined);
-  return { schema: OUTCOME_SCHEMA_ID, command, status, exitCode, ...details, ...(reason === undefined ? {} : { reason }) };
+  // `message`: the first line only, the framework's own words; a tool's quoted lines never enter the object (DEC-0957).
+  const message = details.message === undefined ? {} : { message: details.message.split("\n")[0] ?? "" };
+  return { schema: OUTCOME_SCHEMA_ID, command, status, exitCode, ...details, ...message, ...(reason === undefined ? {} : { reason }) };
 }
 
 /**
@@ -145,10 +150,14 @@ export function jsonMode(io: CliIo): { readonly io: CliIo; emit(command: string,
       details = { ...details, ...d };
     },
   };
+  let emitted = false;
   return {
     io: quiet,
+    // Once only: an interrupt (DEC-0957) may race the command's own end. Redacted like every printed line.
     emit(command, exitCode, extra = {}) {
-      io.stdout(`${JSON.stringify(outcomeOf(command, exitCode, { ...details, ...extra }))}\n`);
+      if (emitted) return;
+      emitted = true;
+      io.stdout(`${redactSecrets(JSON.stringify(outcomeOf(command, exitCode, { ...details, ...extra })))}\n`);
     },
   };
 }

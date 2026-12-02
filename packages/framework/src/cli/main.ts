@@ -7,6 +7,7 @@ import { UsageError } from "./args.js";
 import { describeFailure } from "./failure.js";
 import { EXIT, type CliIo, type Command } from "./io.js";
 import { jsonMode } from "./outcome.js";
+import { redactSecrets } from "./redact.js";
 import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
 
 export { EXIT, type CliIo, type Command } from "./io.js";
@@ -74,7 +75,27 @@ export type CommandTable = Readonly<Record<string, Entry>>;
 
 export { describeFailure };
 
-export async function runCommand(argv: readonly string[], io: CliIo, table: CommandTable = COMMANDS): Promise<number> {
+/** How the package binary runs a command beyond the table (DEC-0957). */
+export interface RunOptions {
+  /**
+   * Called in `--json` mode only, with the handler that prints the interrupted outcome; the binary
+   * calls it on SIGINT or SIGTERM and then exits 130, so an interrupted command still prints one object.
+   */
+  onInterrupt?(handler: (signal: string) => void): void;
+  /** A failure before any command can run (an invalid declared proxy): the command is not run, exit 1. Never holds a secret. */
+  readonly startupFailure?: string;
+}
+
+/** `io` with every printed line redacted (CLI-REQ-004, DEC-0957). */
+function redacting(io: CliIo): CliIo {
+  return { ...io, stdout: (text) => io.stdout(redactSecrets(text)), stderr: (text) => io.stderr(redactSecrets(text)) };
+}
+
+/** The exit status of a command interrupted by a signal (128 + SIGINT's 2), as shells report it. */
+export const EXIT_INTERRUPTED = 130;
+
+export async function runCommand(argv: readonly string[], rawIo: CliIo, table: CommandTable = COMMANDS, options: RunOptions = {}): Promise<number> {
+  const io = redacting(rawIo);
   const [name, ...args] = argv;
   if (name === undefined) {
     io.stderr(usage());
@@ -89,6 +110,12 @@ export async function runCommand(argv: readonly string[], io: CliIo, table: Comm
   const json = entry.json === true && args.includes("--json") ? jsonMode(io) : undefined;
   const run = json === undefined ? args : args.filter((a) => a !== "--json");
   const out = json?.io ?? io;
+  if (options.startupFailure !== undefined) {
+    out.stderr(`${name}: ${options.startupFailure}\n`);
+    json?.emit(name, EXIT.failed, { reason: "proxy-invalid", message: options.startupFailure });
+    return EXIT.failed;
+  }
+  if (json !== undefined) options.onInterrupt?.((signal) => json.emit(name, EXIT_INTERRUPTED, { reason: "interrupted", message: `interrupted by ${signal}` }));
   try {
     const code = await entry.run(run, out);
     json?.emit(name, code);

@@ -403,7 +403,7 @@ Locally, on a copy of the template (a git repository of its own):
 
 On a new Cloudflare test stage, with a copy of the reference app:
 3. Run `deploy --target cloudflare --stage <stage> --json` before `apiKey` is set.
-4. Set `apiKey` and run the same deploy again.
+4. Set `apiKey` and run the same deploy again; then, with the copy committed as a git repository of its own, run `smoke --target cloudflare --stage <stage> --json`.
 5. Run `remove --target cloudflare --stage <stage> --json`.
 
 Expected errors: `deploy --target local --json` (a usage mistake) exits 2, and `smoke --json` with a tracked file changed exits 1; each still prints one object, with `status` `usage-error` and reason `usage`, and `status` `failed` and reason `uncommitted-changes`.
@@ -411,7 +411,7 @@ Expected errors: `deploy --target local --json` (a usage mistake) exits 2, and `
 Pass:
 - every run's standard output is exactly one line, a JSON object valid against `docs/contracts/schemas/command-outcome.schema.json`;
 - step 1 reports the secret's name and location, and lists `apiKey` as set with no missing owner secret; step 2 reports `ok`, the passed count and the evidence record's absolute path, which exists under the copy's `validation/local/`, and the human text prints the same path;
-- step 3 reports `failed` at step `code` with reason `missing-secrets` and `missingSecrets` `["apiKey"]`; step 4 reports `ok` with the resources `Worker reference-<stage>`, `R2 bucket reference-<stage>-files` and `D1 database reference-<stage>-db-1`, and a public origin on that Worker; step 5 reports `ok`;
+- step 3 reports `failed` at step `code` with reason `missing-secrets` and `missingSecrets` `["apiKey"]`; step 4's deploy reports `ok` with the resources `Worker reference-<stage>`, `R2 bucket reference-<stage>-files` and `D1 database reference-<stage>-db-1`, and a public origin on that Worker, and its smoke reports `ok` with the evidence record's absolute path, under the copy's `validation/cloudflare/`; step 5 reports `ok`;
 - no command's output, on either stream, contains the value given on standard input.
 
 #### E2E-057 — Name a new app, and get the release's own create line

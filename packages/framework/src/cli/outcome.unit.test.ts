@@ -13,6 +13,7 @@ import { JSON_COMMAND_NAMES, runCommand, type CommandTable } from "./main.js";
 import { OUTCOME_SCHEMA } from "./outcome-schema.js";
 import { parseOutcome } from "./outcome.test-support.js";
 import { JSON_COMMANDS, OUTCOME_SCHEMA_ID, REASONS, report } from "./outcome.js";
+import { registerSecretValue } from "./redact.js";
 
 const contract: unknown = JSON.parse(readFileSync(new URL("../../../../docs/contracts/schemas/command-outcome.schema.json", import.meta.url), "utf8"));
 
@@ -115,5 +116,67 @@ describe("--json outcomes (CLI-REQ-009, DEC-0950)", () => {
     expect(validateAgainstSchema(OUTCOME_SCHEMA, { ...base, status: "failed", reason: "secret-missing" })).not.toEqual([]);
     expect(validateAgainstSchema(OUTCOME_SCHEMA, { ...base, status: "failed", reason: "failed", value: "x" })).not.toEqual([]);
     expect(validateAgainstSchema(OUTCOME_SCHEMA, { ...base, status: "failed", reason: "missing-secrets", missingSecrets: ["apiKey"] })).toEqual([]);
+  });
+});
+
+describe("--json on the exit paths outside the command (WP-17 evaluation B-1, B-2; DEC-0957)", () => {
+  it("an interrupt while the command runs prints one object: failed, reason interrupted, exit 130, with what was reported so far; nothing after it", async () => {
+    let interrupt: ((signal: string) => void) | undefined;
+    const io = captureIo();
+    const hanging: CommandTable = {
+      secrets: {
+        summary: "",
+        json: true,
+        run: async (_args, cio) => {
+          report(cio, { target: "local", stage: "local" });
+          return new Promise<number>(() => undefined);
+        },
+      },
+    };
+    void runCommand(["secrets", "set", "apiKey", "--json"], io, hanging, { onInterrupt: (handler) => (interrupt = handler) });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(interrupt, "the dispatch registers an interrupt handler in --json mode").toBeDefined();
+    interrupt?.("SIGINT");
+    interrupt?.("SIGINT");
+    expect(parseOutcome(io.out)).toMatchObject({ command: "secrets", status: "failed", exitCode: 130, reason: "interrupted", target: "local", stage: "local" });
+  });
+
+  it("without --json no interrupt handler is registered (the process keeps Node's default)", async () => {
+    let registered = false;
+    await runCommand(["deploy"], captureIo(), table, { onInterrupt: () => (registered = true) });
+    expect(registered).toBe(false);
+  });
+
+  it("a startup failure (an invalid declared proxy) stops the command before it runs: one object, reason proxy-invalid, exit 1; the message is printed without --json too", async () => {
+    let ran = false;
+    const t: CommandTable = { deploy: { summary: "", json: true, run: async () => ((ran = true), 0) } };
+    const io = captureIo();
+    expect(await runCommand(["deploy", "--json"], io, t, { startupFailure: "the declared HTTPS proxy is not a valid URL" })).toBe(1);
+    expect(ran).toBe(false);
+    expect(parseOutcome(io.out)).toMatchObject({ command: "deploy", status: "failed", exitCode: 1, reason: "proxy-invalid" });
+    expect(io.err).toContain("deploy: the declared HTTPS proxy is not a valid URL");
+    const plain = captureIo();
+    expect(await runCommand(["deploy"], plain, t, { startupFailure: "the declared HTTPS proxy is not a valid URL" })).toBe(1);
+    expect(plain.out).toBe("");
+  });
+
+  it("known secret values and secret-shaped text are redacted from both streams and the object", async () => {
+    registerSecretValue("generated-value-0123456789");
+    const leaky: CommandTable = {
+      deploy: {
+        summary: "",
+        json: true,
+        run: async (_args, cio) => {
+          cio.stderr("Authorization: Bearer zyxwvutsrqponmlkjih\n");
+          cio.stdout("value generated-value-0123456789\n");
+          report(cio, { reason: "step-failed", message: "failed with generated-value-0123456789" });
+          return 1;
+        },
+      },
+    };
+    const io = captureIo();
+    await runCommand(["deploy", "--json"], io, leaky);
+    expect(`${io.out}${io.err}`).not.toMatch(/generated-value-0123456789|zyxwvutsrqponmlkjih/);
+    expect(parseOutcome(io.out).message).toBe("failed with [redacted]");
   });
 });

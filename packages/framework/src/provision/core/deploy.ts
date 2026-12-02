@@ -34,6 +34,7 @@ import type { DeployedCode, HealthOutcome, NamedResource, Stage, StageDatabase, 
 import { EXIT, errorLine, line, messageOf, type ProvisionIo, type ProvisionStatus } from "./output.js";
 import { foreignResourcesMessage } from "./setup-account.js";
 import { randomSecret } from "../../secrets/dev-vars.js";
+import { registerSecretValue } from "../../cli/redact.js";
 import type { GeneratedSecretSpec } from "../../secrets/names.js";
 
 export type DeployStep = "preflight" | "databases" | "infrastructure" | "migrate" | "code" | "start" | "health";
@@ -457,7 +458,10 @@ async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequ
     if (set.has(name)) continue;
     await step("code", `${state}; generated secret ${name} is not set`, "run deploy again", async () => {
       try {
-        await ops.setSecret(stage, name, randomSecret(bytes));
+        const value = randomSecret(bytes);
+        // Never printed; registered so that an echo of it in a failure is redacted too (DEC-0957).
+        registerSecretValue(value);
+        await ops.setSecret(stage, name, value);
       } catch (error) {
         throw new Error(`generating secret ${name} failed: ${messageOf(error)}`);
       }

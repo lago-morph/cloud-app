@@ -225,6 +225,14 @@ describe("deploy --json (CLI-REQ-009, PL-13; DEC-0950, DEC-0951)", () => {
     expect(r.outcome).toMatchObject({ status: "failed", step: "migrate", reason: "migration-failed", message: "migration app/0000_init failed" });
   });
 
+  it("WP-17 evaluation B-3 (DEC-0957): a failure quoting a tool's lines puts only the framework's first line in the object, never the quoted lines", async () => {
+    const fake = new FakeTarget().fail("deployCode", new Error("sst deploy --stage test-abc failed (exit 1):\n[sst] something the tool printed"));
+    const r = await deployJson(harness({ fake }));
+    expect(r.outcome).toMatchObject({ step: "code", reason: "step-failed", message: "sst deploy --stage test-abc failed (exit 1):" });
+    expect(r.out).not.toContain("something the tool printed");
+    expect(r.err).toContain("[sst] something the tool printed");
+  });
+
   it("never prints a secret value: generated secrets by name only, in the object and the human text (CLI-REQ-004)", async () => {
     const h = harness({ prepared: { generatedSecrets: [{ name: "signingKey", bytes: 32 }] } });
     const r = await deployJson(h);

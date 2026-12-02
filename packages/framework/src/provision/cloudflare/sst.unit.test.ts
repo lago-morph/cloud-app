@@ -223,6 +223,17 @@ describe("running SST (DEC-0107)", () => {
     expect(error.message).toBe("sst deploy --stage test-abc failed (exit 1):\n[sst] Deploying\n[sst] ✕ Failed: boom");
   });
 
+  it("WP-17 evaluation B-3 (DEC-0957): a token SST was given is redacted from the quoted lines, as is a bearer token", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sst-"));
+    mkdirSync(join(dir, ".sst", "platform"), { recursive: true });
+    const token = "api-token-0123456789abcdef";
+    const env = { CLOUDFLARE_API_TOKEN: token };
+    const error = await runSst(exec(1, `env CLOUDFLARE_API_TOKEN=${token}\nAuthorization: Bearer other-0123456789abcdef\n✕ Failed`), { dir, env, stage }, "deploy").then(() => new Error("no rejection"), (e: unknown) => e as Error);
+    expect(error.message).not.toContain(token);
+    expect(error.message).not.toContain("other-0123456789abcdef");
+    expect(error.message).toContain("[sst] env CLOUDFLARE_API_TOKEN=[redacted]");
+  });
+
   it("the real runner spawns the command in the app directory with the given environment and collects stdout and stderr", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sst-"));
     const script = join(dir, "fake-sst");

@@ -61,6 +61,8 @@ export const OUTCOME_SCHEMA = {
         "usage",
         "failed",
         "proxy-bypass",
+        "proxy-invalid",
+        "interrupted",
         "build-failed",
         "missing-secrets",
         "missing-prerequisites",

@@ -17,6 +17,7 @@ import { checkSettableName, parseSecretsSetArgs, readSecretValue, SecretsSetUsag
 import { UsageError } from "../args.js";
 import { EXIT, type CliIo, type Command } from "../io.js";
 import { report } from "../outcome.js";
+import { registerSecretValue } from "../redact.js";
 import type { CloudSecrets } from "./secrets-cloud.js";
 
 export interface SecretsDeps {
@@ -80,6 +81,7 @@ export function secretsCommand(deps: SecretsDeps): Command {
     const declared = declaredSecretNames(await deps.loadDeclaredSecrets(io.cwd));
     await usage(() => checkSettableName(name, declared));
     const value = await usage(() => readSecretValue(io.stdin));
+    registerSecretValue(value);
     if (target !== "local" && deps.cloud !== undefined) {
       const where = await deps.cloud.set(io.cwd, target, stage, name, value);
       io.stdout(`set secret ${name} for target ${target} as ${where}\n`);
