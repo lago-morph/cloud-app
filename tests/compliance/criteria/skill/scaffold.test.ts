@@ -2,9 +2,13 @@
  * SKILL-AC-005: "Scaffolding into a directory with existing files stops without changing them."
  * (docs/components/skill.md §4, SKILL-REQ-005; Where: Local.)
  *
- * Runs the real `skill/scripts/scaffold` (argv parsing, `npm pack` of the framework, the version
+ * Runs the scaffold command as a process (argv parsing, `npm pack` of the framework, the version
  * check against the real template pin, the refusal, the exit status) into a non-empty directory,
- * without `--force`. Two targets (root-cause record 2026-10-20-E2E-004, "Review (revised C)"):
+ * without `--force`. The process is `support/scaffold-prebuilt.mjs`: `skill/scripts/scaffold`'s own
+ * `main`, but packing with `--ignore-scripts` from the framework's built `dist/`, because the real
+ * pack's `prepack` rebuilds that `dist/` in place while other test files start the CLI from it
+ * (root cause ai/review/rc02-feedback/04-rc03/diagnoses/cli-ac-001-bundleworker.md); each run also
+ * checks that `packages/framework` is left unchanged. Two targets (root-cause record 2026-10-20-E2E-004, "Review (revised C)"):
  * - one holding a file the template also has (`src/app.ts`) beside one it does not;
  * - one holding only files the template does not have, so a scaffolder that refused only on
  *   clashes, and copied the template beside the user's files, would fail here.
@@ -21,7 +25,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { tag } from "../../harness/index.js";
 import { isLocal, REPO_ROOT } from "../core/support/repo.js";
 
-const SCAFFOLD = join(REPO_ROOT, "skill", "scripts", "scaffold");
+const SCAFFOLD = join(REPO_ROOT, "tests", "compliance", "criteria", "skill", "support", "scaffold-prebuilt.mjs");
 const FRAMEWORK = join(REPO_ROOT, "packages", "framework");
 const TIMEOUT = 10 * 60_000;
 
