@@ -108,7 +108,7 @@
   "e2e": {
     "specs": ["tests/compliance/e2e/*.spec.ts"],
     "ui": [
-      "tests/compliance/e2e/E2E-001-E2E-003.spec.ts", "tests/compliance/e2e/E2E-005.spec.ts", "tests/compliance/e2e/E2E-009-large-photos.spec.ts", "tests/compliance/e2e/E2E-025-ui.spec.ts",
+      "tests/compliance/e2e/E2E-001-E2E-003.spec.ts", "tests/compliance/e2e/E2E-005.spec.ts", "tests/compliance/e2e/E2E-009-large-photos.spec.ts", "tests/compliance/e2e/E2E-025-ui.spec.ts", "tests/compliance/e2e/E2E-073-ui.spec.ts",
       "tests/compliance/e2e/demo-criteria.spec.ts", "tests/compliance/e2e/demo-local.spec.ts", "tests/compliance/e2e/demo-pages.spec.ts",
       "tests/compliance/e2e/E2E-045-e2e-config.spec.ts"
     ],

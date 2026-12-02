@@ -51,6 +51,16 @@ export interface ClockService {
   now(): number;
 }
 
+/**
+ * Headers on the app's responses by path (HTTP-REQ-009, DEC-0927): each key is a path pattern (an
+ * exact path such as `/help`, or a prefix ending in `/*`; `/*` is every path), each value sets
+ * headers on matching responses (route responses, errors, the client page and static files), `null`
+ * removing a framework default. Matching patterns apply in the order written; a later one wins. A
+ * header a route sets itself always wins. Only security headers may be set; others are refused at
+ * build with `CORE.MISCONFIGURED`.
+ */
+export type HeadersOption = Readonly<Record<string, Readonly<Record<string, string | null>>>>;
+
 /** Named context shape: the capabilities available to server-side app code. */
 export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> {
   readonly sql: PortableDb;
@@ -99,6 +109,11 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
    * path is 404. `false`: none get it (DEC-0831).
    */
   readonly fallback?: FallbackOptions | false;
+  /**
+   * Adjusts the framework's default security headers, or adds others, by path (HTTP-REQ-009,
+   * DEC-0927). Validated at build: unknown or forbidden headers (such as `Set-Cookie`) are refused.
+   */
+  readonly headers?: HeadersOption;
 }
 
 /** The value an app's entry module exports. Target entry points are generated from it. */

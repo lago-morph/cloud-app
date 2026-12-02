@@ -16,6 +16,7 @@
  * 6. on Ctrl-C (SIGINT/SIGTERM) remove the record, stop both and exit 0; if Wrangler stops on
  *    its own, remove the record and exit 1.
  */
+import type { HeadersOption } from "../../core/public.js";
 import { MigrationFailedError } from "../../mig/apply.js";
 import type { GeneratedSecretSpec } from "../../secrets/names.js";
 import { describeFailure } from "../failure.js";
@@ -58,7 +59,8 @@ export class ClientPortInUseError extends Error {
 export const CLIENT_START_ATTEMPTS = 3;
 
 export interface DevDeps {
-  build(appDir: string): Promise<{ readonly app: string; readonly generatedSecrets?: readonly GeneratedSecretSpec[] }>;
+  /** Builds for the local target; `headers` is the app's validated `headers` option (HTTP-REQ-009). */
+  build(appDir: string): Promise<{ readonly app: string; readonly generatedSecrets?: readonly GeneratedSecretSpec[]; readonly headers?: HeadersOption }>;
   /** Generates each missing framework development secret and each missing `generated` app secret; resolves to the names generated. */
   ensureDevSecrets(appDir: string, generated: readonly GeneratedSecretSpec[]): Promise<readonly string[]>;
   /** Applies pending migrations to the persisted local D1; resolves to the IDs applied. */
@@ -66,16 +68,16 @@ export interface DevDeps {
   /** Starts Wrangler on port 0 and resolves once it accepts requests on the port it reports. */
   startWorker(options: { readonly appDir: string; readonly args: readonly string[]; readonly io: CliIo }): Promise<WorkerProcess>;
   /** Starts Vite on a free loopback port; rejects with `ClientPortInUseError` when that port was taken. */
-  startClient(options: { readonly appDir: string; readonly root: string; readonly cacheDir: string }): Promise<ClientServer>;
+  startClient(options: { readonly appDir: string; readonly root: string; readonly cacheDir: string; readonly headers?: HeadersOption }): Promise<ClientServer>;
   /** Resolves when the owner asks `dev` to stop (Ctrl-C). */
   stopRequested(): Promise<void>;
 }
 
 /** Starts the client server, retrying only on its own structured port-in-use failure, at most `CLIENT_START_ATTEMPTS` times. */
-async function startClientServer(deps: DevDeps, appDir: string, io: CliIo): Promise<ClientServer> {
+async function startClientServer(deps: DevDeps, appDir: string, io: CliIo, headers: HeadersOption | undefined): Promise<ClientServer> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await deps.startClient({ appDir, root: clientRoot(appDir), cacheDir: devPaths(appDir).viteCache });
+      return await deps.startClient({ appDir, root: clientRoot(appDir), cacheDir: devPaths(appDir).viteCache, ...(headers === undefined ? {} : { headers }) });
     } catch (error) {
       if (!(error instanceof ClientPortInUseError)) throw error;
       if (attempt >= CLIENT_START_ATTEMPTS) throw error.original;
@@ -91,7 +93,7 @@ export function devCommand(deps: DevDeps): Command {
   return async (args, io) => {
     parseOptions(args, []);
     const appDir = io.cwd;
-    const { app, generatedSecrets = [] } = await deps.build(appDir);
+    const { app, headers, generatedSecrets = [] } = await deps.build(appDir);
     io.stdout(`dev: built ${app} for the local target\n`);
     const generated = await deps.ensureDevSecrets(appDir, generatedSecrets);
     if (generated.length > 0) io.stdout(`dev: generated secrets in .dev.vars: ${generated.join(", ")}\n`);
@@ -107,7 +109,7 @@ export function devCommand(deps: DevDeps): Command {
     // No port is picked and released before its bind (2026-10-20-mig-ac-002-workerd-crash.md): Vite
     // binds first, so its port is known for FRAMEWORK_PUBLIC_ORIGIN; Wrangler then binds port 0 for
     // the Worker and the inspector and reports the Worker's port.
-    const client = await startClientServer(deps, appDir, io);
+    const client = await startClientServer(deps, appDir, io, headers);
     const origin = `http://localhost:${String(client.port)}`;
     let worker: WorkerProcess;
     try {
