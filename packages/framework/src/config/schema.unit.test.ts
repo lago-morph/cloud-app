@@ -176,8 +176,9 @@ describe("the Zod mirror matches the contract schema's fields", () => {
     expect(contract.required.sort()).toEqual(["framework", "values"]);
     expect(Object.keys(contract.properties).sort()).toEqual(["framework", "values"]);
     // DEC-0513/DEC-0514: no `google`; `email` holds only `senderName`. DEC-0521/DEC-0522: no `admins` or `users`.
+    // DEC-0887: `schedules` holds per-stage crons of declared jobs.
     // DEC-0942: `domains` (PL-15) holds `hostnames` and `canonical`, both required.
-    expect(Object.keys(contract.properties.framework.properties).sort()).toEqual(["domains", "email"]);
+    expect(Object.keys(contract.properties.framework.properties).sort()).toEqual(["domains", "email", "schedules"]);
     expect(contract.properties.framework.properties["domains"]?.required?.sort()).toEqual(["canonical", "hostnames"]);
     expect(Object.keys(contract.properties.framework.properties["domains"]?.properties ?? {}).sort()).toEqual(["canonical", "hostnames"]);
     expect(contract.properties.framework.properties["email"]?.required).toBeUndefined();

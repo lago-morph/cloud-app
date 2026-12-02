@@ -64,6 +64,15 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     });
   });
 
+  it("the build's crons for the stage become the Worker code's crons, which the SST program turns into Cron Triggers (CORE-REQ-010)", async () => {
+    const base = prepareDeps();
+    const deps = prepareDeps({ build: async (o) => ({ ...(await base.build(o)), crons: ["0 6 * * *", "*/15 * * * *"] }) });
+    const prepared = await prepareDeploy(deps)(appDir(), "cloudflare", "prod");
+    expect((prepared.code as WorkerCode).crons).toEqual(["0 6 * * *", "*/15 * * * *"]);
+    const none = prepareDeps({ build: async (o) => ({ ...(await base.build(o)), crons: [] }) });
+    expect("crons" in ((await prepareDeploy(none)(appDir(), "cloudflare", "prod")).code as WorkerCode)).toBe(false);
+  });
+
   it("hands the app's sign-in mode from the build to the target (AUTH-REQ-011, DEC-0937); the default is cloudflare", async () => {
     expect((await prepareDeploy(prepareDeps())(appDir(), "cloudflare", "prod")).authMode).toBe("cloudflare");
     for (const authMode of ["app", "none"] as const) {

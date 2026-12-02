@@ -496,6 +496,15 @@ Pass:
 - step 7: signed in just before, anonymous (guards 401) just past;
 - step 8: the failed form shows the app's message and sets no cookie; after the sign-in the browser holds an HttpOnly, SameSite=Lax session cookie that `document.cookie` does not show, and stays signed in after the reload.
 
+#### E2E-053 — Scheduled jobs run on their own
+Verifies: SYS-REQ-031
+Where: Local; cloud (milestone)
+Origin: ai-proposed
+
+Locally, with `dev` running for a copy of the reference app, run `run-schedule heartbeat` twice, then read `GET /api/ref/schedule`; run `run-schedule refFail` (a job that throws), `run-schedule heart` (an undeclared name that is a prefix of a declared one), `run-schedule` with no name, a trigger request without its header, and `run-schedule heartbeat` after `dev` has stopped. On the reference app's Cloudflare test stage, whose values file runs `heartbeat` every minute, wait for the job to fire with no request.
+
+Pass: locally, each `run-schedule heartbeat` exits 0 with a distinct run ID, the API shows the last run, and its log entry in `.logs/` carries that run ID; `refFail` exits 1 with its code and run ID and its error entry names the job; the undeclared name and the missing name exit 2 and run nothing; the headerless trigger is refused; with `dev` stopped the command exits 1 and says to start `dev`. On the cloud, `GET /api/ref/schedule` shows a run on that stage scheduled after the deploy.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

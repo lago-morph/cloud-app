@@ -3,9 +3,9 @@
  * config.md §2 "Delivery"; CORE-REQ-002, CORE-REQ-003, CORE-REQ-006, PROV-REQ-005). The CLI
  * (B-17) calls `buildApp`. Steps:
  * 1. load the app definition from `src/app.ts`;
- * 2. check the declared secret names (SEC), where the app's routes live (no route inside a
- *    reserved prefix, no page route under `/api`, DEC-0831), the `headers` option (HTTP-REQ-009),
- *    and fix the deployment identity
+ * 2. check the declared secret names (SEC), the scheduled jobs (CORE-REQ-010), where the app's routes
+ *    live (no route inside a reserved prefix, no page route under `/api`, DEC-0831), the `headers`
+ *    option (HTTP-REQ-009), and fix the deployment identity
  *    (CORE name rules, test-stage flag from the stage name);
  * 3. resolve the stage's committed values file (CFG) and write it as the generated
  *    configuration module (DEC-0063);
@@ -16,7 +16,8 @@
  * 5. bundle the entry for Workers (esbuild) and inspect it: no Node.js module other than
  *    `node:crypto` and `node:async_hooks`, and no provider SDK by module path or marker string
  *    (CF-REQ-003, DEC-0554, `inspect.ts`);
- * 6. locally, write the `wrangler.jsonc` `dev` runs (local D1 `DB`, local R2 `FILES`).
+ * 6. locally, write the `wrangler.jsonc` `dev` runs (local D1 `DB`, local R2 `FILES`); on a cloud, return the
+ *    stage's distinct crons (`crons`, after `framework.schedules`) for its Cron Triggers (DEC-0887).
  * Everything goes under `<app>/.framework/<target>/`, which is replaced on every build except `stages/`, the deploy records (DEC-0529).
  * Node only.
  */
@@ -34,6 +35,7 @@ import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
 import { bundleWorker } from "./bundle.js";
 import { ALLOWED_NODE_MODULES, disallowedNodeModules, providerSdksIn } from "./inspect.js";
 import { FrameworkError } from "../core/errors.js";
+import { checkSchedules, distinctCrons, stageCrons } from "../core/schedules.js";
 import type { HeadersOption } from "../core/public.js";
 import { checkHeadersOption, headersFile } from "../http/headers.js";
 
@@ -73,6 +75,12 @@ export interface BuildResult {
   readonly bundle: string;
   /** Local target only: the Wrangler configuration for `dev`. */
   readonly wranglerConfig?: string;
+  /**
+   * The distinct cron expressions of the app's scheduled jobs on this stage, after the values file's
+   * `framework.schedules` (CORE-REQ-010); deploy creates one Cron Trigger each. Empty locally (local
+   * jobs run only when triggered) and for an app without jobs.
+   */
+  readonly crons: readonly string[];
   /** Every module bundled. */
   readonly modules: readonly string[];
   /** The app's sign-in mode (AUTH-REQ-011): deploy registers a sign-in return URL only for `"cloudflare"` (DEC-0937). */
@@ -175,11 +183,12 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const { defined, exportName } = await loadAppModule(appDir);
   const definition = defined.definition;
   checkSecretDeclarations(definition.secrets);
+  checkSchedules(definition.schedules);
   checkAppRoutes(definition);
   const authMode = authModeOf(definition);
   checkHeadersOption(definition.headers);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
-  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets) }, nodeFileReader(appDir));
+  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets), schedules: Object.keys(definition.schedules ?? {}) }, nodeFileReader(appDir));
 
   const outDir = join(appDir, BUILD_DIR, options.target);
   clearBuildOutput(outDir);
@@ -219,6 +228,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     wranglerConfig = join(outDir, "wrangler.jsonc");
     writeFileSync(wranglerConfig, localWranglerConfig(deployment));
   }
+  const crons = options.target === "local" ? [] : distinctCrons(stageCrons(definition.schedules, resolved.schedules));
   return {
     deployment,
     resolved,
@@ -226,6 +236,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     entry,
     configModule,
     bundle,
+    crons,
     modules,
     authMode,
     generatedSecrets: generatedSecrets(definition.secrets),

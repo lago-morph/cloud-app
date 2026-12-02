@@ -8504,3 +8504,60 @@ Origin: ai-proposed (skill plan SK-08, SK-05 sign-in row, SK-19 sign-in example,
 - **Tests changed** (rule 8): none expected; the docs tests (router budget, reference shape, example copies, limits list) run on the change.
 - **To reverse:** restore LIM-03 and the earlier `current-user.md`.
 Item: v0.2.0-rc03 WP-15, bead ca-cvw.34.
+
+### DEC-0886 — Scheduled jobs are declared in the app definition: named jobs with a Cloudflare-syntax UTC cron
+Origin: owner-approved (G3: plan PL-14 accepted, Q3-20 (a); the shape left to the WP) · Status: accepted · Adds: SYS-REQ-031, CORE-REQ-010, CORE-AC-011…014, PAR-520 · Affects: `packages/framework/src/core/{public,schedules}.ts`, `docs/contracts/ts/core.d.ts`, `index.d.ts`, `docs/components/core.md`, `docs/spec/system-spec.md`, `docs/parameters/parameters.md`
+
+- **Choice:** `defineApp({ schedules: { <name>: { cron, run } } })`, optional. The handler is `run(job)`; `job` is `ScheduleContext` (the `Services`, `deployment`, `name`, `runId`, `scheduledTime`). Names are lowerCamelCase, at most 40 characters (PAR-520), like config keys, so they read well in log messages and on the command line.
+- **Cron:** exactly what Cloudflare Cron Triggers accept and nothing else, checked by the build and `createTestApp`: five fields separated by single spaces, UTC, minute 0-59, hour 0-23, day of month 1-31 (`L`, `W`), month 1-12 or `JAN`-`DEC`, day of week 1-7 or `SUN`-`SAT` (1 = Sunday, so 0 is refused with that hint), `*`, ranges, steps, lists. Single spaces keep the declared text equal to the `controller.cron` the platform reports, which is how a fired event finds its jobs. Checked by hand, not with Zod, because the module runs in the Worker.
+- **Why in the definition (and not only in stage config):** a job and its cron belong to the app's code, so every stage has them with no configuration; DEC-0887 adds the per-stage part.
+- **Not chosen:** a separate jobs module (the definition already is the one place, CORE-REQ-002); seconds or `@daily` forms (the platform has neither).
+- **Tests changed** (rule 8): none for this decision.
+- **To reverse:** remove the field, the module and the requirement; apps declaring jobs would fail to type-check.
+- **Amended at merge (evaluation N-1):** month and day names are accepted in any case, and a stage's crons are normalised to upper case (`normalizeCron`) both for its Cron Triggers and for matching a fired event, so a declared `mon-fri` matches whichever case the platform reports. **IDs renumbered (N-2):** WP-08 took CORE-REQ-008 and CORE-AC-009/010 first, so this work's are CORE-REQ-010 and CORE-AC-011…014.
+Item: v0.2.0-rc03 WP-09, bead ca-cvw.28 (pair P-06, `ca-qsy.2.2.17`).
+
+### DEC-0887 — A stage's values file can replace a job's cron or turn it off (`framework.schedules`)
+Origin: ai-proposed (plan PL-14 "a cron per stage (in stage config or the definition)") · Status: accepted · Amends: CFG-AC-005 ("exactly `email`" now "exactly `email` and `schedules`") · Affects: `docs/contracts/schemas/stage-config.schema.json`, `packages/framework/src/config/{schema,resolve,files}.ts`, `docs/components/config.md`, `apps/reference/config/cloudflare/*.json`
+
+- **Choice:** `framework.schedules: { <name>: "<cron>" | "off" }` in `config/<target>/<stage>.json` (test stages: `test.json`). A listed job uses that cron on the stage, `"off"` leaves it out; an unlisted job keeps its declared cron. A name the app does not declare, a bad name or a bad cron fails the build (`CORE.MISCONFIGURED` naming the file and the field). The resolved overrides are embedded with the configuration, so the Worker knows its stage's crons.
+- **Why:** test stages often want a job more often (to see it fire) or not at all, and a production stage may want a different time, without code changes; the values file is already the per-stage place (CFG).
+- **Tests changed** (rule 8): `behaviour-changed` (this decision): `tests/compliance/criteria/config/lists.test.ts` "[CFG-AC-005] the stage configuration schema's framework properties are exactly email" now expects `email` and `schedules`; `packages/framework/src/config/schema.unit.test.ts` "required top-level fields and framework fields are the ones validated here" likewise.
+- **To reverse:** drop the schema property and its resolution; restore CFG-AC-005's text.
+Item: v0.2.0-rc03 WP-09, bead ca-cvw.28 (pair P-06, `ca-qsy.2.2.17`).
+
+### DEC-0888 — The Worker exports `scheduled`; jobs run with the request services and a run ID; deploy declares the stage's Cron Triggers
+Origin: ai-proposed (plan PL-14) · Status: accepted · Follows up: DEC-0036, DEC-0084 (the SST program now also declares a `WorkersCronTrigger`; the Worker no longer exports only `fetch`) · Amends: CF-REQ-001 (amendment) · Affects: `packages/framework/src/targets/{stage,cloudflare/public,cloudflare/bindings,local/public}.ts`, `log/{writer,failures}.ts`, `build/build.ts`, `cli/commands/deploy.ts`, `provision/cloudflare/sst.ts`, `docs/components/{core,cloudflare}.md`
+
+- **Runtime:** `createStageScheduler` (stage runtime, target-neutral) builds a run's services with the same factory as a request's, over the platform's bindings, with a log writer whose `requestId` is a fresh run ID; no user and no request exist. `scheduledHandler` is the Worker's `scheduled` export on both runtimes: it runs, in declared order and one at a time, the jobs whose stage cron equals the fired cron, at the platform's scheduled time. A cron matching no job is one `error` entry.
+- **Run ID in `requestId`:** the log entry schema and key layout are unchanged, so every existing way to find a request's entries finds a run's.
+- **Failures:** a throw is logged once through `logFailure` as `schedule <name> failed with <code>` and the stack, under the code's component; the event resolves anyway, so Cloudflare has nothing to retry, and the other jobs of the cron still run. A run that succeeds writes **no** framework entry: the Cloudflare log key is `<time>-<severity>-<id>`, so a framework `info` entry written in the same millisecond as the job's own `info` entry would overwrite it.
+- **Cron Triggers:** the build returns the stage's distinct crons (`BuildResult.crons`, empty locally); `deploy` passes them to the SST program, which declares one `cloudflare.WorkersCronTrigger` (`Schedules`) with `scriptName` from the Worker component's script and the account from `process.env.CLOUDFLARE_DEFAULT_ACCOUNT_ID` (set by DEC-0107's environment), as SST 4.17.2's own `sst.cloudflare.Cron` does. None is declared when the stage has no crons, so Pulumi deletes an earlier one; `remove` deletes it with the stage. *Unverified live*: CORE-AC-014 (Cloud, milestone) and E2E-053's cloud part check it on the release's live pass.
+- **Not changed:** `stop` turns off the `workers.dev` route only, so a stopped stage's jobs keep running (owner question in the PR; the reference says to set jobs `"off"` and deploy).
+- **Tests changed** (rule 8): none (`deploy`'s Worker code gains `crons` only when the stage has some, so the existing `toEqual` checks hold).
+- **To reverse:** drop the export, the scheduler and the trigger resource.
+- **Amended at merge:** a run gets `job.clock`, the stage's clock that WP-08 added (CORE-REQ-008): real time on a deployed stage, the movable clock locally and in `createTestApp`, where `TestApp.runSchedule` also defaults `scheduledTime` to it. The owner has not decided on pausing triggers: `stop` now prints a warning naming each scheduled job that keeps running on the stage, with its cron, and how to turn it off.
+Item: v0.2.0-rc03 WP-09, bead ca-cvw.28 (pair P-06, `ca-qsy.2.2.17`).
+
+### DEC-0889 — Locally and in tests a job runs only when triggered: `run-schedule <name>`, the dev trigger, `TestApp.runSchedule`
+Origin: ai-proposed (plan PL-14 "a CLI `run-schedule <name>` or a dev-only reserved path") · Status: accepted · Amends: CLI-REQ-001 (command table) · Affects: `packages/framework/src/targets/local/schedule-trigger.ts`, `cli/commands/run-schedule.ts`, `cli/{main,wiring}.ts`, `testing/{test-app,connect,public,index}.ts`, `docs/contracts/ts/testing.d.ts`, `docs/components/cli.md`, `apps/{template,reference}/package.json`
+
+- **Both, one path:** the local runtime registers `POST /api/__framework/schedules/<name>`, and `run-schedule <name>` posts to it at the origin `dev` records. The job therefore runs in workerd with the local bundle, data and `.dev.vars`, exactly as `dev` serves requests, and `dev` keeps sole use of the local database. The route needs `X-Framework-Run-Schedule: 1`; no CORS answer is ever given, so a web page of another origin cannot send it (the forgery check alone would let a session-less cross-site POST through). It answers `{ schedule, runId, outcome, code? }`, 200 or 500; an undeclared name is 404 `HTTP.NOT_FOUND` listing the declared jobs. Only the local runtime imports the route, so no Cloudflare bundle has it.
+- **Exit statuses:** 0 succeeded; 1 no `dev`, unreachable, a `dev` without the trigger, or the job failed; 2 a usage error, an undeclared name included (a command-line mistake).
+- **Tests:** `TestApp.runSchedule(name, { scheduledTime? })` runs the job in-process (default time `clock.now()`), resolving to `{ name, runId, outcome, code? }`; `setUnavailable` applies; it rejects for an undeclared name, after `dispose` and on a connected stage.
+- **No deployed trigger:** production stays closed to test-only access (P-15, P-16); a deployed stage runs jobs on their cron only.
+- **Tests changed** (rule 8): `behaviour-changed` (this decision): `packages/framework/src/cli/main.unit.test.ts` "registers every CLI-REQ-001 command" gains `run-schedule`; `tests/compliance/criteria/cli/commands.test.ts` (CLI-AC-001) dispatches `run-schedule` in both forms.
+- **To reverse:** remove the route, the command, the test-app member and the table row.
+Item: v0.2.0-rc03 WP-09, bead ca-cvw.28 (pair P-06, `ca-qsy.2.2.17`).
+
+### DEC-0890 — Skill: new reference `schedules.md`, LIM-06 removed, a task-map row and an example; E2E-053 added
+Origin: owner-approved (G3 Q3-20 (a) new reference files; plan SK-12, SK-05, SK-17, SK-19) · Status: accepted · Affects: `skill/reference/{schedules,limits,log,local-development}.md`, `skill/examples/schedules.md`, `skill/SKILL.md`, `docs/components/skill.md`, `tests/skill/{support,budgets-and-links}.test.ts`, `docs/acceptance/e2e-scenarios.md`
+
+- **Reference:** `schedules.md` (declaring, the handler's context, failures and run IDs, per-stage crons, running a job locally and in tests, limits: UTC, no catch-up, possible duplicate runs, 15 minutes per run, the account's Cron Trigger quota, `stop` leaves jobs running). `log.md` gains one paragraph on run IDs; `local-development.md`'s command table gains `run-schedule`. Like `limits.md`, no CHECK diagnostic names it, so `docs/components/skill.md` lists it with the task-only references.
+- **Limits:** LIM-06 ("No scheduled jobs") is removed from `limits.md` and the router; the remaining limits of jobs live in `schedules.md`.
+- **Router** (PAR-070): one task-map row and one example link, minus the LIM-06 line (about 80 bytes net).
+- **Example:** `skill/examples/schedules.md`, byte copies of the reference app's jobs, its two Cloudflare values files and its test (SKILL-REQ-004).
+- **E2E-053** (new scenario, Where: Local; cloud (milestone)): the local operator flow with its errors and edge cases, and the cloud part (the job fires on its own on the test stage). Tests: `tests/compliance/e2e/E2E-053-schedules.spec.ts`.
+- **Rule 10:** the router's hard rules and "Done means" are unchanged; no testing reference changed.
+- **To reverse:** delete the reference and example, restore LIM-06.
+Item: v0.2.0-rc03 WP-09, bead ca-cvw.28 (pair P-06, `ca-qsy.2.2.17`).

@@ -11,7 +11,7 @@
  * (DEC-0473; `targets/cloudflare/stage.ts` re-exports it).
  */
 import type { Hono } from "hono";
-import { assembleApp, type RuntimeContext, type RuntimeEnv } from "../core/assemble.js";
+import { assembleApp, SYSTEM_CLOCK, type RuntimeContext, type RuntimeEnv } from "../core/assemble.js";
 import type { DefinedApp } from "../core/public.js";
 import type { ConfigDeclaration } from "../config/public.js";
 import type { ResolvedConfig } from "../config/resolve.js";
@@ -31,6 +31,12 @@ import type { LogService } from "../log/public.js";
 import { adapterOf } from "../sql/handle.js";
 import type { PortableDb } from "../sql/types.js";
 import { frameworkTables } from "../mig/framework.js";
+import { appIdentity, type Deployment } from "../core/identity.js";
+import { normalizeCron, stageCrons, type DeclaredSchedules } from "../core/schedules.js";
+import type { ClockService, ScheduleContext, Services } from "../core/public.js";
+import { createLogWriter } from "../log/writer.js";
+import { logFailure } from "../log/failures.js";
+import { errorCode } from "../core/error-handler.js";
 import type { AuthMode } from "../core/public.js";
 
 type Env = RuntimeEnv["Bindings"];
@@ -46,6 +52,11 @@ export interface StageOptions {
    * Cloudflare R2 log writer does); when given, it is used instead of `sink`.
    */
   readonly requestSink?: (c: RuntimeContext) => LogSink;
+  /**
+   * The sink of one scheduled run, given the platform's bindings and `waitUntil` (CORE-REQ-010);
+   * when absent, `sink` is used.
+   */
+  readonly scheduleSink?: (env: Env, waitUntil: (pending: Promise<unknown>) => void) => LogSink;
   /** The deployment's public origin, from deployment-time settings (never request headers). */
   readonly publicOrigin: (c: RuntimeContext) => string;
   /**
@@ -95,6 +106,29 @@ export interface StageOptions {
   readonly storageOrigin?: (c: RuntimeContext) => string | undefined;
 }
 
+function frameworkSecretsOf(options: StageOptions) {
+  return (env: Env, log?: LogService) =>
+    createFrameworkSecrets({ read: options.readFrameworkSecret(env), extra: options.requiredFrameworkSecrets, ...(log === undefined ? {} : { log }) });
+}
+
+/** The services of one request or one scheduled run over the target's bindings (core.md §2 "Services per request"). */
+function stageServices<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): (env: Env, log: LogService) => Omit<Services, "log" | "clock"> {
+  const declared = declaredSecretNames(defined.definition.secrets);
+  const config = createConfigService(options.resolved);
+  const frameworkSecrets = frameworkSecretsOf(options);
+  return (env, log) => {
+    const handles = options.sql(env, log);
+    const framework = frameworkSecrets(env, log);
+    return {
+      sql: handles.sql,
+      kv: createKv(handles.kv, { log }),
+      files: createFilesService({ store: options.store(env), tickets: options.tickets(env, (name) => framework.get(name)), log }),
+      config,
+      secrets: createSecretsService({ declared, read: options.readSecret(env), log }),
+    };
+  };
+}
+
 function requestLog(deployment: ResolvedConfig["deployment"], options: StageOptions): (c: RuntimeContext) => LogService {
   const { requestSink } = options;
   if (requestSink === undefined) return requestLogFactory(deployment, options.sink);
@@ -106,10 +140,8 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
   const { resolved } = options;
   const deployment = resolved.deployment;
   const declared = declaredSecretNames(defined.definition.secrets);
-  const config = createConfigService(resolved);
-
-  const frameworkSecrets = (env: Env, log?: LogService) =>
-    createFrameworkSecrets({ read: options.readFrameworkSecret(env), extra: options.requiredFrameworkSecrets, ...(log === undefined ? {} : { log }) });
+  const frameworkSecrets = frameworkSecretsOf(options);
+  const services = stageServices(defined, options);
 
   const healthChecks: HealthCheck[] = [
     // One trivial SQL read (the migration record exists once the framework history is applied).
@@ -160,17 +192,7 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     deployment,
     ...(options.clock === undefined ? {} : { clock: { now: options.clock.now } }),
     createLog: requestLog(deployment, options),
-    createServices: (env, _deployment, log) => {
-      const handles = options.sql(env, log);
-      const framework = frameworkSecrets(env, log);
-      return {
-        sql: handles.sql,
-        kv: createKv(handles.kv, { log }),
-        files: createFilesService({ store: options.store(env), tickets: options.tickets(env, (name) => framework.get(name)), log }),
-        config,
-        secrets: createSecretsService({ declared, read: options.readSecret(env), log }),
-      };
-    },
+    createServices: (env, _deployment, log) => services(env, log),
     publicOrigin: options.publicOrigin,
     currentUser: auth.currentUser,
     forgeryCheck: auth.forgeryCheck,
@@ -183,4 +205,120 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
   });
   http.attach(app);
   return app;
+}
+
+/** The outcome of one scheduled run (the job's own result is not kept). */
+export interface ScheduleRun {
+  readonly name: string;
+  readonly runId: string;
+  readonly outcome: "succeeded" | "failed";
+  /** For a failed run: the error code logged (`CORE.INTERNAL` for anything not a `FrameworkError`). */
+  readonly code?: string;
+}
+
+/** Thrown by `StageScheduler.run` for a name the app does not declare; `declared` lists the names it does. */
+export class UnknownScheduleError extends Error {
+  constructor(
+    readonly schedule: string,
+    readonly declared: readonly string[],
+  ) {
+    super(`the app declares no scheduled job ${JSON.stringify(schedule)}; declared: ${declared.length === 0 ? "none" : declared.join(", ")}`);
+    this.name = "UnknownScheduleError";
+  }
+}
+
+export interface ScheduleRunOptions {
+  /** When the run was scheduled for; default now. */
+  readonly scheduledTime?: Date;
+  /** The platform's `waitUntil` (log writes are handed to it on Cloudflare); default: pending log writes are not awaited. */
+  readonly waitUntil?: (pending: Promise<unknown>) => void;
+}
+
+/** A stage's scheduled jobs (CORE-REQ-010): what the Worker's `scheduled` export, the dev trigger and `TestApp.runSchedule` run. */
+export interface StageScheduler {
+  /** Every job the app declares, in declared order. */
+  readonly names: readonly string[];
+  /** The jobs that run on this stage's crons (after `framework.schedules`), in declared order. */
+  readonly jobs: readonly { readonly name: string; readonly cron: string }[];
+  /**
+   * Runs job `name` now, whatever its cron and even when it is off on this stage. Never rejects for
+   * a failing job (the failure is logged); rejects with `UnknownScheduleError` for an undeclared name.
+   */
+  run(name: string, env: Env, options?: ScheduleRunOptions): Promise<ScheduleRun>;
+  /** Runs, one after the other, every job whose cron on this stage is `cron` (the platform's scheduled event). Never rejects. */
+  runCron(cron: string, env: Env, options?: ScheduleRunOptions): Promise<readonly ScheduleRun[]>;
+}
+
+/**
+ * The Worker's `scheduled` export (DEC-0888): runs the jobs of the cron that fired, at the time the
+ * platform scheduled. Resolves once they finished; a failing job is logged and never rejects the
+ * event, so the platform has nothing to retry.
+ */
+export function scheduledHandler(scheduler: StageScheduler) {
+  return async (event: { readonly cron: string; readonly scheduledTime: number }, env: Env, ctx: { waitUntil(pending: Promise<unknown>): void }): Promise<void> => {
+    await scheduler.runCron(event.cron, env, { scheduledTime: new Date(event.scheduledTime), waitUntil: (pending) => ctx.waitUntil(pending) });
+  };
+}
+
+type RunnableSchedules =DeclaredSchedules & Readonly<Record<string, { readonly run: (job: ScheduleContext) => Promise<void> | void }>>;
+
+/** Builds the stage's scheduler over the same options as `assembleStage` (the same services, sinks and secrets). */
+export function createStageScheduler<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): StageScheduler {
+  const deployment: Deployment = options.resolved.deployment;
+  const schedules = (defined.definition.schedules ?? {}) as unknown as RunnableSchedules;
+  const names = Object.keys(schedules);
+  const jobs = stageCrons(schedules, options.resolved.schedules);
+  const services = stageServices(defined, options);
+  // The stage's clock, as `c.var.clock` in a request (WP-08): real time on deployed stages, the movable clock locally and in tests.
+  const clock: ClockService = options.clock === undefined ? SYSTEM_CLOCK : { now: options.clock.now };
+  const ignore = (pending: Promise<unknown>): void => void pending.catch(() => undefined);
+  const sinkFor = (env: Env, waitUntil: (pending: Promise<unknown>) => void): LogSink =>
+    options.scheduleSink === undefined ? options.sink : options.scheduleSink(env, waitUntil);
+
+  const run = async (name: string, env: Env, runOptions: ScheduleRunOptions = {}): Promise<ScheduleRun> => {
+    const job = Object.hasOwn(schedules, name) ? schedules[name] : undefined;
+    if (job === undefined) throw new UnknownScheduleError(name, names);
+    const runId = crypto.randomUUID();
+    const log = createLogWriter({ deployment, requestId: runId, schedule: name }, sinkFor(env, runOptions.waitUntil ?? ignore));
+    try {
+      if (deployment.app !== defined.definition.name) {
+        throw new Error(`the deployment was built for app ${JSON.stringify(deployment.app)}, but the app definition is named ${JSON.stringify(defined.definition.name)}`);
+      }
+      const context: ScheduleContext = {
+        ...services(env, log),
+        clock,
+        log,
+        // The public origin comes from deployment-time settings in the bindings, never from a request (every target reads only `c.env`).
+        deployment: appIdentity(deployment, () => options.publicOrigin({ env } as unknown as RuntimeContext)),
+        name,
+        runId,
+        scheduledTime: runOptions.scheduledTime ?? new Date(clock.now()),
+      };
+      await job.run(context);
+    } catch (thrown) {
+      logFailure(log, thrown);
+      return { name, runId, outcome: "failed", code: errorCode(thrown) };
+    }
+    return { name, runId, outcome: "succeeded" };
+  };
+
+  return {
+    names,
+    jobs,
+    run,
+    async runCron(cron, env, runOptions = {}) {
+      const due = jobs.filter((j) => j.cron === normalizeCron(cron));
+      if (due.length === 0) {
+        createLogWriter({ deployment }, sinkFor(env, runOptions.waitUntil ?? ignore)).write(
+          "CORE",
+          "error",
+          `a scheduled event for cron ${JSON.stringify(cron)} matched no job on stage ${deployment.stage}`,
+        );
+        return [];
+      }
+      const runs: ScheduleRun[] = [];
+      for (const j of due) runs.push(await run(j.name, env, runOptions));
+      return runs;
+    },
+  };
 }

@@ -26,6 +26,8 @@ So do not log an error you are about to rethrow; the framework already does. Log
 
 Every request has an ID (`c.var.requestId`), returned in every error response (`error.requestId`) and written with every entry of that request. In the browser, `ApiError.requestId` holds it; show it in error messages (the template's `describeError` does), so the owner can look the entry up.
 
+A scheduled job's run has a run ID instead, written as the `requestId` of every entry of that run ([schedules.md](schedules.md)); `run-schedule` and `TestApp.runSchedule` return it.
+
 ## Where entries go
 
 | Where | Location |

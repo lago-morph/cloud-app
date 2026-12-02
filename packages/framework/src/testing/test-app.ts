@@ -47,7 +47,8 @@ import { generateAppMigrations } from "../mig/generate.js";
 import type { FilesStore } from "../files/service.js";
 import { createLocalTicketIssuer } from "../files/local/tickets.js";
 import { registerLocalTransferRoute } from "../files/local/route.js";
-import { assembleStage } from "../targets/stage.js";
+import { assembleStage, createStageScheduler, UnknownScheduleError, type StageOptions } from "../targets/stage.js";
+import { checkSchedules } from "../core/schedules.js";
 import { startPlatformProxy } from "../targets/local/platform-proxy.js";
 import { createMovableClock, type MovableClock } from "../targets/local/clock.js";
 import { TEST_CONTROLS_PREFIX } from "../targets/local/test-controls.js";
@@ -106,7 +107,25 @@ export interface TestApp {
    * a connected stage.
    */
   setUnavailable(capabilities: readonly TestCapability[]): void;
+  /**
+   * Runs the app's scheduled job `name` once, now, in this process, with the services a cron run
+   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-010). Runs
+   * whatever the job's cron. A job that throws resolves with outcome `"failed"` and its `error`
+   * entry in `logs()`; an undeclared name rejects, listing the declared ones. `scheduledTime`
+   * defaults to `clock.now()`.
+   */
+  runSchedule(name: string, options?: { readonly scheduledTime?: Date }): Promise<TestScheduleRun>;
   dispose(): Promise<void>;
+}
+
+/** The outcome of `TestApp.runSchedule`. */
+export interface TestScheduleRun {
+  readonly name: string;
+  /** The run ID: the `requestId` of every log entry of this run. */
+  readonly runId: string;
+  readonly outcome: "succeeded" | "failed";
+  /** For a failed run: the error code logged (`CORE.INTERNAL` for anything not a `FrameworkError`). */
+  readonly code?: string;
 }
 
 /** The roles a test can grant (testing.d.ts): `admin` only; "user" is a level, not a role. */
@@ -204,7 +223,7 @@ function resolveTestConfig(defined: DefinedApp<ConfigDeclaration, string>, deplo
   const { framework, ...values } = config;
   const file = "createTestApp options.config";
   const stage = parseStageConfig(JSON.stringify({ values, framework: framework ?? {} }), file);
-  return resolveConfig({ deployment, declaration: defined.definition.config, secrets: declaredSecretNames(defined.definition.secrets), file, config: stage });
+  return resolveConfig({ deployment, declaration: defined.definition.config, secrets: declaredSecretNames(defined.definition.secrets), schedules: Object.keys(defined.definition.schedules ?? {}), file, config: stage });
 }
 
 /** A store whose every operation fails, for `unavailable: ["files"]`. */
@@ -248,6 +267,8 @@ interface Shared {
   readonly changeRole: RoleChanger | undefined;
   /** The capabilities that fail now (`unavailable`, then `setUnavailable`); read on every request. */
   readonly unavailable: Set<TestCapability>;
+  /** `runSchedule`: one run of a declared job over the test app's storage (CORE-REQ-010). */
+  readonly runSchedule: (name: string, scheduledTime: Date) => Promise<TestScheduleRun>;
   session: string | undefined;
   disposed: boolean;
   readonly dispose: () => Promise<void>;
@@ -348,6 +369,10 @@ function testApp(shared: Shared, user: CurrentUser | undefined): TestApp {
       shared.unavailable.clear();
       for (const name of capabilities) shared.unavailable.add(name);
     },
+    async runSchedule(name, options = {}) {
+      if (shared.disposed) throw new Error("this test app was disposed");
+      return shared.runSchedule(name, options.scheduledTime ?? new Date(shared.clock.now()));
+    },
     dispose: () => shared.dispose(),
   };
   return self;
@@ -376,6 +401,7 @@ export async function createTestAppWithInternals<C extends ConfigDeclaration, S 
   const defined = app as unknown as DefinedApp<ConfigDeclaration, string>;
   const deployment = createDeployment({ app: defined.definition.name, stage: "local", target: "local" });
   checkSecretDeclarations(defined.definition.secrets);
+  checkSchedules(defined.definition.schedules);
   const resolved = resolveTestConfig(defined, deployment, options.config ?? {});
   const unavailable = new Set<TestCapability>(options.unavailable ?? []);
   const stub = options.stubLoginProvider === true;
@@ -450,7 +476,7 @@ export async function createTestAppWithInternals<C extends ConfigDeclaration, S 
           }
         : undefined;
 
-  const hono = assembleStage(defined, {
+  const stageOptions: StageOptions = {
     resolved,
     sink,
     publicOrigin: () => TEST_APP_ORIGIN,
@@ -483,10 +509,20 @@ export async function createTestAppWithInternals<C extends ConfigDeclaration, S 
       registerLocalTransferRoute(api, { key: ticketKey });
       internals.frameworkRoutes?.(api);
     },
-  });
+  };
+  const hono = assembleStage(defined, stageOptions);
+  const scheduler = createStageScheduler(defined, stageOptions);
 
   const shared: Shared = {
     fetch: async (request) => hono.fetch(request, env, executionCtx),
+    runSchedule: async (name, scheduledTime) => {
+      try {
+        return await scheduler.run(name, env, { scheduledTime, waitUntil: executionCtx.waitUntil });
+      } catch (error) {
+        if (error instanceof UnknownScheduleError) throw new Error(`runSchedule: ${error.message}`);
+        throw error;
+      }
+    },
     fixed,
     logs: () => memory.entries(),
     noMock: stub ? "stub" : authApp !== undefined ? "auth-app" : authMode === "none" ? "none" : undefined,

@@ -175,6 +175,11 @@ Origin: owner · Decision: DEC-0018
 
 The framework MUST provide a write-only log taking a component, a severity, and a message. The framework adds timestamps. Locally, entries go to files; on each cloud, entries go to a single log bucket per cloud account shared by all apps, which the owner reads directly with the cloud's CLI or web console. A failed log write MUST NOT fail the operation that attempted it. Logging MUST stay minimal.
 
+#### SYS-REQ-031 — Scheduled work
+Origin: owner-approved (G3, plan PL-14, pair P-06) · Decision: DEC-0886
+
+An app MUST be able to declare work that runs on a schedule in each deployed stage, without platform configuration of its own. Scheduled work MUST run with the same capabilities and guarantees as request handling (data, configuration, secrets, logging), and its failures MUST be logged. Scheduled work MUST be runnable locally and with the framework's test tools without waiting for its schedule.
+
 ### 3.4 Development, deployment, and verification
 
 #### SYS-REQ-022 — Local development without cloud
