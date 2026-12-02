@@ -143,6 +143,9 @@ type RoleChanger = (userId: string, role: Role, change: "grant" | "revoke") => P
 /** The test app's public origin: state-changing requests carry it in `Origin`. */
 export const TEST_APP_ORIGIN = "http://localhost:8787";
 
+/** What the in-process test app answers where a deployed stage serves the client's `index.html` (DEC-0831): it has no built client. */
+export const TEST_CLIENT_PAGE = "<!doctype html><title>client page (test app stand-in)</title>\n";
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 let proxyConfig: string | undefined;
@@ -419,6 +422,7 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
     resolved,
     sink,
     publicOrigin: () => TEST_APP_ORIGIN,
+    clientPage: () => new Response(TEST_CLIENT_PAGE, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }),
     sql: (_env, log) =>
       pg === undefined
         ? { sql: sqliteDb(proxy.env.DB, { unavailable: sqlUnavailable(), log }), kv: sqliteDb(proxy.env.DB, { unavailable: kvUnavailable() }) }

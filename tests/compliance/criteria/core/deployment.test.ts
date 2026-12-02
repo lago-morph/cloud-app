@@ -32,7 +32,7 @@ describe("CORE: one app module, fixed deployment identity", () => {
       const page = c.expectStatus(await c.get("/"), 200);
       expect(page.headers.get("content-type") ?? "").toContain("text/html");
       const identity = c.expectStatus(await c.get("/api/ref/deployment"), 200).json<{ deployment: unknown }>();
-      expect(identity.deployment).toEqual({ app: run.app, stage: run.stage });
+      expect(identity.deployment).toEqual({ app: run.app, stage: run.stage, publicOrigin: new URL(c.baseUrl).origin });
       const health = await c.get("/api/__framework/health");
       // The health route also requires every declared secret to have a value: an unset test
       // secret is a missing run prerequisite, not a failure to start.
@@ -42,12 +42,12 @@ describe("CORE: one app module, fixed deployment identity", () => {
     600_000,
   );
 
-  it(tag("CORE-AC-003", "c.var.deployment has exactly the members app and stage, and forged Host and forwarding headers do not change it"), async () => {
+  it(tag("CORE-AC-003", "c.var.deployment has exactly the members app, stage and publicOrigin (the run's origin), and forged Host and forwarding headers do not change it"), async () => {
     const run = runDeployment();
     const c = client();
     const baseline = c.expectStatus(await c.get("/api/ref/deployment"), 200).json<{ deployment: Record<string, unknown> }>().deployment;
-    expect(Object.keys(baseline).sort()).toEqual(["app", "stage"]);
-    expect(baseline).toEqual({ app: run.app, stage: run.stage });
+    expect(Object.keys(baseline).sort()).toEqual(["app", "publicOrigin", "stage"]);
+    expect(baseline).toEqual({ app: run.app, stage: run.stage, publicOrigin: new URL(c.baseUrl).origin });
 
     const forged = "evil.example";
     const forwarding: Record<string, string>[] = [

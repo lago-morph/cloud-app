@@ -1,14 +1,17 @@
 /**
  * Runtime app assembler (core.md §2 "Hono", "Runtime assembly"). Each target runtime calls
  * `assembleApp` with the app's definition and its own runtime parts; the result is the Hono
- * app the target serves. Never exported to app code.
+ * app the target serves: framework routes and app API routes under `/api`, then the app's page
+ * routes (`pages`) at the root, all behind the same middleware (DEC-0831). Never exported to app code.
  */
 import { Hono, type Context, type ErrorHandler, type MiddlewareHandler, type NotFoundHandler } from "hono";
 import type { ConfigDeclaration } from "../config/public.js";
 import type { LogService } from "../log/public.js";
 import { asError, coreErrorHandler } from "./error-handler.js";
 import { deferredCheck } from "./deferred.js";
+import { FrameworkError } from "./errors.js";
 import { appIdentity, checkAppName, checkStageName, type Deployment } from "./identity.js";
+import { checkAppRoutes } from "./routes.js";
 import type { AppEnv, DefinedApp, RequestVars, Services } from "./public.js";
 
 /** Hono environment of the assembled app: the platform's bindings and the full `c.var`. */
@@ -37,6 +40,12 @@ export interface RuntimeParts {
   readonly notFound?: NotFoundHandler<RuntimeEnv>;
   /** Framework routes under `/api` (health, auth, local file transfer), registered before app routes. */
   readonly frameworkRoutes?: (api: Hono<RuntimeEnv>) => void;
+  /** The deployment's public origin, from deployment settings (never the request); `c.var.deployment.publicOrigin` reads it. */
+  readonly publicOrigin?: (c: RuntimeContext) => string;
+}
+
+function noPublicOrigin(): string {
+  throw new FrameworkError("CORE.MISCONFIGURED", "this runtime has no public origin configured");
 }
 
 export function assembleApp<C extends ConfigDeclaration, S extends string>(
@@ -44,8 +53,9 @@ export function assembleApp<C extends ConfigDeclaration, S extends string>(
   parts: RuntimeParts,
 ): Hono<RuntimeEnv> {
   const app = new Hono<RuntimeEnv>();
-  const deployment = appIdentity(parts.deployment);
+  const publicOrigin = parts.publicOrigin ?? noPublicOrigin;
   const checkWiring = deferredCheck(() => {
+    checkAppRoutes(defined.definition);
     checkAppName(parts.deployment.app);
     checkStageName(parts.deployment.stage);
     if (parts.deployment.app !== defined.definition.name) {
@@ -74,7 +84,7 @@ export function assembleApp<C extends ConfigDeclaration, S extends string>(
   });
   app.use(async (c, next) => {
     checkWiring();
-    c.set("deployment", deployment);
+    c.set("deployment", appIdentity(parts.deployment, () => publicOrigin(c)));
     const services = parts.createServices(c.env, parts.deployment, c.var.log);
     c.set("sql", services.sql);
     c.set("kv", services.kv);
@@ -94,5 +104,15 @@ export function assembleApp<C extends ConfigDeclaration, S extends string>(
   const api = new Hono<AppEnv<C, S>>();
   defined.definition.routes(api);
   app.route("/api", api as unknown as Hono<RuntimeEnv>);
+  if (defined.definition.pages !== undefined) {
+    // Page routes come after every /api route; this catch-all keeps a page pattern such as
+    // `/:slug/*` from answering an unknown /api path, which stays the API's 404 (DEC-0831).
+    // Middleware (method ALL) is not a route for the not-found handler's 405 check.
+    app.all("/api", (c) => c.notFound());
+    app.all("/api/*", (c) => c.notFound());
+    const pages = new Hono<AppEnv<C, S>>();
+    defined.definition.pages(pages);
+    app.route("/", pages as unknown as Hono<RuntimeEnv>);
+  }
   return app;
 }

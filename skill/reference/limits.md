@@ -4,14 +4,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 **When a requirement hits a limit**, tell the user before you build it, so they can decide early. If you are already building, it is a blocked requirement: add an entry to `FRAMEWORK-ISSUE.md` naming the limit's ID, then follow hard rules 6 and 7 in `SKILL.md`. Only the owner may approve an adapted outcome (the app does something close to the requirement instead); never adapt a requirement yourself.
 
-## LIM-01 App routes only under `/api`
-
-<!-- limit: LIM-01 · removed-by: WP-02 · decisions: DEC-0830..DEC-0837 -->
-
-- **Cannot:** answer a path outside `/api` from app code (a fixed page URL, a redirect, a status other than 200). Every path outside `/api` returns the app's page ([pages-and-headers.md](pages-and-headers.md)).
-- **Instead:** put endpoints under `/api` and let the client route other paths; a fixed external URL outside `/api` is a blocked requirement.
-- **Status:** planned for 0.2.0.
-
 ## LIM-02 No security headers on the page; app cannot set page headers
 
 <!-- limit: LIM-02 · removed-by: WP-14 · decisions: DEC-0926..DEC-0933 -->
@@ -58,14 +50,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** serve a stage on your own domain; a stage's address is `https://<app>-<stage>.<subdomain>.workers.dev` ([deploying.md](deploying.md)).
 - **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
-- **Status:** planned for 0.2.0.
-
-## LIM-08 App code cannot read its public address
-
-<!-- limit: LIM-08 · removed-by: WP-02 · decisions: DEC-0830..DEC-0837 -->
-
-- **Cannot:** read the address people use to reach the app (for links in messages, for example) from the framework.
-- **Instead:** build links relative to the page in browser code, or keep the address in a per-stage setting ([configuration.md](configuration.md)).
 - **Status:** planned for 0.2.0.
 
 ## LIM-10 No app clock or test-state control in e2e tests

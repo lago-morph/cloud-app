@@ -7,6 +7,7 @@ import { fileRoutes } from "./server/routes/files";
 import { fixtureRoutes } from "./server/routes/fixture";
 import { kvRoutes } from "./server/routes/kv";
 import { levelRoutes } from "./server/routes/levels";
+import { pageRoutes } from "./server/routes/pages";
 import { refRoutes } from "./server/routes/ref";
 import { authors, blobs, posts, tags } from "./server/schema";
 
@@ -24,6 +25,9 @@ export const app = defineApp({
     fileRoutes(api);
     fixtureRoutes(api);
     caseRoutes(api);
+  },
+  pages: (app) => {
+    pageRoutes(app);
   },
 });
 

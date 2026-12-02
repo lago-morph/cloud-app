@@ -78,6 +78,12 @@ export interface StageOptions {
   readonly provider?: LoginProvider | ((c: RuntimeContext) => LoginProvider);
   /** Further framework routes under `/api` (the local file-transfer route). */
   readonly routes?: (api: Hono<RuntimeEnv>) => void;
+  /**
+   * The client page (`index.html`) for an unclaimed path the app's fallback chose (DEC-0831): the
+   * assets binding on Cloudflare, a marker `dev`'s client server replaces locally, a stand-in in
+   * `createTestApp`. Undefined result: the request gets 404.
+   */
+  readonly clientPage?: (c: RuntimeContext) => Response | undefined | Promise<Response | undefined>;
 }
 
 function requestLog(deployment: ResolvedConfig["deployment"], options: StageOptions): (c: RuntimeContext) => LogService {
@@ -111,7 +117,12 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     },
   ];
 
-  const http = createHttpParts({ healthChecks, secretValues: options.secretValues });
+  const http = createHttpParts({
+    healthChecks,
+    secretValues: options.secretValues,
+    ...(defined.definition.fallback === undefined ? {} : { fallback: defined.definition.fallback }),
+    ...(options.clientPage === undefined ? {} : { clientPage: options.clientPage }),
+  });
   const auth = createAuthParts({
     deployment,
     publicOrigin: options.publicOrigin,
@@ -137,6 +148,7 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
         secrets: createSecretsService({ declared, read: options.readSecret(env), log }),
       };
     },
+    publicOrigin: options.publicOrigin,
     currentUser: auth.currentUser,
     forgeryCheck: auth.forgeryCheck,
     ...http.parts,

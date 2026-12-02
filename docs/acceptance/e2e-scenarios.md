@@ -266,6 +266,21 @@ Pass:
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
+#### E2E-025 — Pages, redirects and the client fallback outside `/api`
+Verifies: SYS-REQ-008
+Where: Local, cloud
+Origin: ai-proposed
+
+Against the reference app's page routes (`apps/reference/ROUTES.md` "Page routes") on each target, with HTTP requests and, for what only a browser shows, a browser (DEC-0831, DEC-0833):
+1. Request the fixed page path `/status`, its redirect `/old-status`, and the page with its own status `/forbidden-page`.
+2. Post the form outside `/api` (`/signout-form`) anonymously and with a mock session.
+3. Navigate (`Accept: text/html`) to `/`, to unclaimed deep links (with a trailing slash, a query, a name starting like `/api`), and open a deep link in a browser.
+4. Request unknown file paths (`.js`, `.css`, `/status.json`), a deep link without `Accept: text/html`, and an unknown `/api` path.
+
+Expected errors: `/forbidden-page` answers 403 with its own HTML; the form post with a session from another origin is refused with `AUTH.REQUEST_FORGERY`; `GET` on the POST-only form is 405 `HTTP.METHOD_NOT_ALLOWED` with `Allow: POST`.
+
+Pass: `/status` answers 200 with `publicOrigin` equal to the origin the run reaches the app at; `/old-status` is a 301 to `/status`, and a browser following it shows `/status`; the anonymous and the same-origin form posts are 303 to `/`; every navigation gets the same client page as `/`, and the browser renders the client at the deep link; every unknown file path and the non-navigation get 404, never the client page; the unknown `/api` path stays a JSON 404 `HTTP.NOT_FOUND`.
+
 #### E2E-065 — Observe a stage from outside with `probe`
 Verifies: SYS-REQ-020, SYS-REQ-028
 Where: Local
