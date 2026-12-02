@@ -142,7 +142,7 @@ describe("buildApp --target cloudflare", () => {
     await expect(buildApp(options(reserved, "local", "local"))).rejects.toThrow(/GET \/api\/auth\/extra is inside \/api\/auth\//);
   });
 
-  it("refuses a forbidden or unknown header in the headers option, naming it, and returns a valid option (HTTP-REQ-011, DEC-0927)", async () => {
+  it("refuses a forbidden or unknown header in the headers option, naming it, and returns a valid option (HTTP-REQ-009, DEC-0927)", async () => {
     const withHeaders = (headers: string) => fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace("routes: (api) => {", `headers: ${headers},\n  routes: (api) => {`) });
     const forbidden = withHeaders('{ "/*": { "Set-Cookie": "a=b" } }');
     await expect(buildApp(options(forbidden, "cloudflare", "test-b16"))).rejects.toThrow(/Set-Cookie \(for "\/\*"\) may not be set/);
@@ -153,7 +153,7 @@ describe("buildApp --target cloudflare", () => {
     expect((await buildApp(options(fixture({}), "cloudflare", "test-b16"))).headers).toBeUndefined();
   });
 
-  it("writeHeadersFile writes Cloudflare's _headers into the assets directory, and refuses one the app shipped (HTTP-REQ-011)", () => {
+  it("writeHeadersFile writes Cloudflare's _headers into the assets directory, and refuses one the app shipped (HTTP-REQ-009)", () => {
     const assets = mkdtempSync(join(tmpdir(), "b16-assets-"));
     dirs.push(assets);
     const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };

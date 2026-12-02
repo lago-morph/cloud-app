@@ -1,5 +1,5 @@
 /**
- * `dev`'s security headers (HTTP-REQ-011, DEC-0929): the client server sets the same headers the
+ * `dev`'s security headers (HTTP-REQ-009, DEC-0929): the client server sets the same headers the
  * Worker and the Cloudflare `_headers` file set, on what Vite answers (the shell, client files) and
  * on what it forwards from the Worker, including the client page that replaces the Worker's marker
  * response (WP-02 evaluation N-5). Node only.

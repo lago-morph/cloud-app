@@ -4,7 +4,7 @@
  * (B-17) calls `buildApp`. Steps:
  * 1. load the app definition from `src/app.ts`;
  * 2. check the declared secret names (SEC), where the app's routes live (no route inside a
- *    reserved prefix, no page route under `/api`, DEC-0831), the `headers` option (HTTP-REQ-011),
+ *    reserved prefix, no page route under `/api`, DEC-0831), the `headers` option (HTTP-REQ-009),
  *    and fix the deployment identity
  *    (CORE name rules, test-stage flag from the stage name);
  * 3. resolve the stage's committed values file (CFG) and write it as the generated
@@ -82,7 +82,7 @@ export interface BuildResult {
 export const HEADERS_FILE = "_headers";
 
 /**
- * Writes Cloudflare's `_headers` into the built client's directory (HTTP-REQ-011, DEC-0928): the
+ * Writes Cloudflare's `_headers` into the built client's directory (HTTP-REQ-009, DEC-0928): the
  * default security headers and the app's `headers` option, so static files and the shell carry them
  * without running the Worker. A `_headers` the app shipped (from `public/`) is refused: the option
  * is the one place headers are set, so Worker responses and files agree.
@@ -92,7 +92,7 @@ export function writeHeadersFile(assetsDirectory: string, option: HeadersOption 
   if (existsSync(file)) {
     throw new FrameworkError(
       "CORE.MISCONFIGURED",
-      `the built client contains its own ${HEADERS_FILE} file (${file}, usually from public/); remove it and set headers with defineApp's headers option (HTTP-REQ-011)`,
+      `the built client contains its own ${HEADERS_FILE} file (${file}, usually from public/); remove it and set headers with defineApp's headers option (HTTP-REQ-009)`,
     );
   }
   mkdirSync(assetsDirectory, { recursive: true });

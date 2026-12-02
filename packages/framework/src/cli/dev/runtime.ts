@@ -149,7 +149,7 @@ async function serveClientHtml(vite: ViteDevServer, res: ServerResponse, file: s
   res.end(html);
 }
 
-/** Removes the security headers the client server pre-set: the Worker's answer carries its own (HTTP-REQ-011). */
+/** Removes the security headers the client server pre-set: the Worker's answer carries its own (HTTP-REQ-009). */
 function clearPresetHeaders(res: ServerResponse): void {
   for (const name of ADJUSTABLE_HEADERS) res.removeHeader(name);
 }
@@ -221,7 +221,7 @@ const startClient: DevDeps["startClient"] = async ({ root, cacheDir, headers }) 
               return;
             }
             // The security headers on what Vite answers (the shell, client files) and what is
-            // forwarded to the Worker, as Cloudflare's `_headers` file sets them (HTTP-REQ-011).
+            // forwarded to the Worker, as Cloudflare's `_headers` file sets them (HTTP-REQ-009).
             for (const [name, value] of Object.entries(clientServerHeaders(req.url, headers))) res.setHeader(name, value);
             next();
           });

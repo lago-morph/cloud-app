@@ -1,5 +1,5 @@
 /**
- * The root middleware that puts the security headers on every Worker response (HTTP-REQ-011,
+ * The root middleware that puts the security headers on every Worker response (HTTP-REQ-009,
  * DEC-0926, DEC-0927).
  *
  * Edge cases: a JSON route, a route that set a default header itself, an error answered by the

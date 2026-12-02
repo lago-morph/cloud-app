@@ -64,7 +64,7 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     });
   });
 
-  it("writes Cloudflare's _headers into the built client: defaults plus the app's headers option (HTTP-REQ-011, DEC-0928)", async () => {
+  it("writes Cloudflare's _headers into the built client: defaults plus the app's headers option (HTTP-REQ-009, DEC-0928)", async () => {
     const dir = appDir();
     const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
     const base = prepareDeps();

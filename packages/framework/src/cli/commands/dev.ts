@@ -57,7 +57,7 @@ export class ClientPortInUseError extends Error {
 export const CLIENT_START_ATTEMPTS = 3;
 
 export interface DevDeps {
-  /** Builds for the local target; `headers` is the app's validated `headers` option (HTTP-REQ-011). */
+  /** Builds for the local target; `headers` is the app's validated `headers` option (HTTP-REQ-009). */
   build(appDir: string): Promise<{ readonly app: string; readonly headers?: HeadersOption }>;
   ensureDevSecrets(appDir: string): Promise<readonly string[]>;
   /** Applies pending migrations to the persisted local D1; resolves to the IDs applied. */

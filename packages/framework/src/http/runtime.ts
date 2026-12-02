@@ -31,7 +31,7 @@ export interface HttpOptions {
    * (the request then gets 404). Without it, every unclaimed path is 404.
    */
   readonly clientPage?: (c: RuntimeContext) => Response | undefined | Promise<Response | undefined>;
-  /** The app's `headers` option (HTTP-REQ-011, DEC-0927). */
+  /** The app's `headers` option (HTTP-REQ-009, DEC-0927). */
   readonly headers?: HeadersOption;
 }
 
@@ -48,7 +48,7 @@ export const noStore: MiddlewareHandler = async (c, next) => {
 };
 
 /**
- * HTTP-REQ-011: the security headers (defaults and the app's `headers` option for the path) on every
+ * HTTP-REQ-009: the security headers (defaults and the app's `headers` option for the path) on every
  * Worker response that does not carry them yet: routes, pages, errors, 404 and the client page. A
  * header the route set wins. A response with immutable headers (the assets binding's client page)
  * is copied first.

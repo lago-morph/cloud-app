@@ -64,7 +64,7 @@ describe("dev (local.md §2)", () => {
     expect(calls.slice(6).sort()).toEqual(["client closed", "worker stopped"]);
   });
 
-  it("hands the app's headers option from the build to the client server (HTTP-REQ-011, DEC-0929)", async () => {
+  it("hands the app's headers option from the build to the client server (HTTP-REQ-009, DEC-0929)", async () => {
     const calls: string[] = [];
     const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
     let received: unknown = "not called";

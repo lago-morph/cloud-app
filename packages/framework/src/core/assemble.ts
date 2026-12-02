@@ -42,7 +42,7 @@ export interface RuntimeParts {
   /** Framework routes under `/api` (health, auth, local file transfer), registered before app routes. */
   readonly frameworkRoutes?: (api: Hono<RuntimeEnv>) => void;
   /**
-   * HTTP: the security headers (HTTP-REQ-011). Registered first, so it sees the final response of
+   * HTTP: the security headers (HTTP-REQ-009). Registered first, so it sees the final response of
    * every request: routes, pages, errors and not-found.
    */
   readonly responseHeaders?: MiddlewareHandler<RuntimeEnv>;

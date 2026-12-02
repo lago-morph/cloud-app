@@ -1,5 +1,5 @@
 /**
- * `dev`'s security headers (HTTP-REQ-011, DEC-0929; WP-02 evaluation N-5): what the client server
+ * `dev`'s security headers (HTTP-REQ-009, DEC-0929; WP-02 evaluation N-5): what the client server
  * sets before Vite answers, and which of the Worker's headers it sends on, including on the client
  * page that replaces the Worker's marker response.
  *

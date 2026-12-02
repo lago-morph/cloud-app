@@ -122,7 +122,7 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
     if (target !== "cloudflare") throw new Error(`deploy has no provisioning for target ${target}`);
     const built = await deps.build({ appDir, target, stage });
     const assetsDirectory = await deps.buildClient(appDir, join(built.outDir, "client"));
-    // Static files and the shell get the security headers without running the Worker (HTTP-REQ-011).
+    // Static files and the shell get the security headers without running the Worker (HTTP-REQ-009).
     if (assetsDirectory !== undefined) writeHeadersFile(assetsDirectory, built.headers);
     const app = built.deployment.app;
     const accountId = deps.accountId ?? "";
