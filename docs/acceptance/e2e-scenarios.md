@@ -266,6 +266,22 @@ Pass:
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
+#### E2E-033 — App-chosen error responses reach the browser client
+Verifies: SYS-REQ-008, SYS-REQ-010
+Where: Local, cloud
+Origin: ai-proposed
+
+On the reference app (DEC-0846, DEC-0848, DEC-0849):
+1. Call `GET /api/ref/app-error`, whose route throws `AppError(502, { message, retryAfter })`, over HTTP, twice.
+2. Call the same route through the package's `/client` `api()` helper.
+
+Expected errors:
+- a route whose `AppError` body carries its own `requestId` (`/api/ref/app-error-own-id`, 422);
+- a framework error (`/api/errors/HTTP.NOT_FOUND`) through `api()`.
+
+Edge cases: an unknown `/api` path still answers the framework's 404 `ErrorResponse`.
+
+Pass: each HTTP response is 502 with exactly the route's body plus that request's own `requestId`, JSON, and `Cache-Control: no-store`; `api()` throws `ApiError` with code `HTTP.APP_ERROR`, status 502, the body (with its `requestId`) as `body` and that ID as `requestId`; the 422 keeps the app's `requestId`, and `api()` reports it as the request ID; the framework error is still `HTTP.NOT_FOUND` with its `ErrorResponse` as `body`; the unknown path is a schema-valid 404 `ErrorResponse`.
 #### E2E-025 — Pages, redirects and the client fallback outside `/api`
 Verifies: SYS-REQ-008
 Where: Local, cloud
@@ -321,6 +337,23 @@ Pass:
 - step 3 exits 1, and each added test fails with the client's refusal naming its method or header; the refusal is made before anything is sent (the client's integration tests show it against a port where nothing listens).
 
 The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
+#### E2E-049 — Test controls: the app's clock and its state from an e2e test
+Verifies: SYS-REQ-020, SYS-REQ-022, SYS-REQ-025
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, run a copy of the reference app under its own `dev` and, through `./testing`'s `localTestControls`, drive it over HTTP only (DEC-0882):
+1. Set its clock to a leap day, step it a day, step it by 0, set it back before now; read the app's clock (`/api/ref/clock`) after each.
+2. Sign in with the mock, step the clock to just before the session's lifetime (PAR-250), then just past it; return to real time.
+3. Load the reference app's data fixture and a KV entry; step the clock; reset; reset twice more (once with an empty seed); then reset with a seed of one parent and one child row.
+
+Expected errors: a seed naming an unknown table, and clock requests with no operation, two operations, a negative step, a time that is not a number or outside `Date`'s range, or `real` other than `true`, are refused with `HTTP.INVALID_INPUT` and change nothing; a reset or clock request from another origin, or with no `Origin`, is refused with `AUTH.REQUEST_FORGERY` and changes nothing (DEC-0883).
+
+On a test stage: call the same helper with the stage's URL, and send the control requests to the stage directly.
+
+Pass:
+- locally, the app's clock shows each set and step; the session is still signed in just before its lifetime and anonymous just past it; after a reset the app reads no fixture rows, files or KV entry and its clock is real time again; after the seeded reset it reads exactly the seeded rows;
+- on a test stage, the helper refuses the stage's URL before sending anything, the stage answers every control request 404, and its clock is real time.
 
 ## Retired scenarios
 

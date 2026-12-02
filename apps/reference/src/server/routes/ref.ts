@@ -1,4 +1,4 @@
-import { FrameworkError, jsonBody, queryParams, z } from "@lago-morph/prototype-framework";
+import { AppError, FrameworkError, jsonBody, queryParams, z } from "@lago-morph/prototype-framework";
 import type { ConfigValues } from "../../shared/types";
 import { fromBase64, sha256Hex } from "../encoding";
 import type { Api } from "../env";
@@ -16,6 +16,8 @@ export function refRoutes(api: Api): void {
 
   api.get("/ref/request-id", (c) => c.json({ requestId: c.var.requestId }));
 
+  api.get("/ref/clock", (c) => c.json({ now: c.var.clock.now() }));
+
   api.get("/ref/throw-plain", () => {
     throw new Error("reference plain error");
   });
@@ -28,6 +30,20 @@ export function refRoutes(api: Api): void {
   api.get("/ref/throw-secret-app", async (c) => {
     const value = await c.var.secrets.get("apiKey");
     throw new FrameworkError("HTTP.CONFLICT", `reference conflict carrying the secret ${value}`);
+  });
+
+  // App errors (DEC-0846): the app's own status and JSON body; the framework adds requestId.
+  api.get("/ref/app-error", () => {
+    throw new AppError(502, { message: "reference upstream unavailable", retryAfter: 30 }, { message: "reference upstream failed" });
+  });
+
+  api.get("/ref/app-error-own-id", () => {
+    throw new AppError(422, { requestId: "reference-chosen-id", fields: ["title"] });
+  });
+
+  api.get("/ref/app-error-secret", async (c) => {
+    const value = await c.var.secrets.get("apiKey");
+    throw new AppError(400, { message: `reference app error carrying the secret ${value}` });
   });
 
   api.post("/ref/log", jsonBody(logRequest), (c) => {

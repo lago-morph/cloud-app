@@ -12,7 +12,7 @@ import { deferredCheck } from "./deferred.js";
 import { FrameworkError } from "./errors.js";
 import { appIdentity, checkAppName, checkStageName, type Deployment } from "./identity.js";
 import { checkAppRoutes } from "./routes.js";
-import type { AppEnv, DefinedApp, RequestVars, Services } from "./public.js";
+import type { AppEnv, ClockService, DefinedApp, RequestVars, Services } from "./public.js";
 
 /** Hono environment of the assembled app: the platform's bindings and the full `c.var`. */
 export interface RuntimeEnv {
@@ -29,7 +29,9 @@ export interface RuntimeParts {
   /** LOG writer for this request; `c.var.requestId` is already set. */
   readonly createLog: (c: RuntimeContext) => LogService;
   /** The target's `createServices(env, deployment)`, given the request's log. */
-  readonly createServices: (env: RuntimeEnv["Bindings"], deployment: Deployment, log: LogService) => Omit<Services, "log">;
+  readonly createServices: (env: RuntimeEnv["Bindings"], deployment: Deployment, log: LogService) => Omit<Services, "log" | "clock">;
+  /** The stage's clock, `c.var.clock` (CORE-REQ-008); default real time. Tests and the local server's test controls move it. */
+  readonly clock?: ClockService;
   /** AUTH: sets `c.var.user`. */
   readonly currentUser: MiddlewareHandler<RuntimeEnv>;
   /** AUTH: request forgery check for state-changing requests. */
@@ -48,11 +50,15 @@ function noPublicOrigin(): string {
   throw new FrameworkError("CORE.MISCONFIGURED", "this runtime has no public origin configured");
 }
 
+/** Real time: the clock of every deployed stage. */
+export const SYSTEM_CLOCK: ClockService = Object.freeze({ now: () => Date.now() });
+
 export function assembleApp<C extends ConfigDeclaration, S extends string>(
   defined: DefinedApp<C, S>,
   parts: RuntimeParts,
 ): Hono<RuntimeEnv> {
   const app = new Hono<RuntimeEnv>();
+  const clock: ClockService = parts.clock ?? SYSTEM_CLOCK;
   const publicOrigin = parts.publicOrigin ?? noPublicOrigin;
   const checkWiring = deferredCheck(() => {
     checkAppRoutes(defined.definition);
@@ -91,6 +97,7 @@ export function assembleApp<C extends ConfigDeclaration, S extends string>(
     c.set("files", services.files);
     c.set("config", services.config);
     c.set("secrets", services.secrets);
+    c.set("clock", clock);
     await next();
   });
   app.use(parts.currentUser);

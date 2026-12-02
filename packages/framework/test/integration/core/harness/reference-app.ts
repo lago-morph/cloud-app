@@ -7,6 +7,7 @@
  * CORE-AC-003, -004, -008, CFG-AC-001, SEC-AC-001, LOG-AC-002, -005).
  */
 import {
+  AppError,
   configBoolean,
   configInteger,
   configString,
@@ -95,6 +96,16 @@ export function referenceApp(): DefinedApp<RefConfig, RefSecrets> {
       api.get("/throw/secret-in-framework-error", async (c) => {
         const value = await c.var.secrets.get("apiKey");
         throw new FrameworkError("HTTP.CONFLICT", `bt1 conflict with ${value}`);
+      });
+      api.get("/throw/app-error", () => {
+        throw new AppError(502, { message: "bt1 upstream unavailable", retryAfter: 30 }, { message: "bt1 upstream failed" });
+      });
+      api.get("/throw/app-error-own-id", () => {
+        throw new AppError(422, { requestId: "bt1-chosen", fields: ["title"] });
+      });
+      api.get("/throw/app-error-secret", async (c) => {
+        const value = await c.var.secrets.get("apiKey");
+        throw new AppError(400, { message: `bt1 refused ${value}`, [`k-${value}`]: [value] });
       });
 
       api.get("/config", (c) =>

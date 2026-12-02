@@ -20,14 +20,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** leave routes open where no sign-in is needed (no guard); public sign-up or another provider is a blocked requirement.
 - **Status:** planned for 0.2.0.
 
-## LIM-04 Four error codes for app errors; the browser reads only the error envelope
-
-<!-- limit: LIM-04 · removed-by: WP-04 · decisions: DEC-0846..DEC-0853 -->
-
-- **Cannot:** throw an error with another status or a body of your own; `api()` in the browser cannot read a body that is not the framework's error envelope ([http-and-validation.md](http-and-validation.md)).
-- **Instead:** throw one of the four codes, or return the response you need from the handler yourself.
-- **Status:** planned for 0.2.0.
-
 ## LIM-06 No scheduled jobs
 
 <!-- limit: LIM-06 · removed-by: WP-09 · decisions: DEC-0886..DEC-0893 -->
@@ -44,12 +36,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
 - **Status:** planned for 0.2.0.
 
-## LIM-10 No app clock or test-state control in e2e tests
-
-<!-- limit: LIM-10 · removed-by: WP-08 · decisions: DEC-0878..DEC-0885 -->
-
-- **Cannot:** set the app's time, or reset or seed its data, from an e2e test.
-- **Instead:** test time-dependent behaviour in-process with fake timers ([testing.md](testing.md)); e2e tests create the data they need through the API.
 - **Status:** planned for 0.2.0.
 
 ## LIM-11 No fakes for outside services

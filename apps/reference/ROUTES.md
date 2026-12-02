@@ -15,9 +15,13 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 | --- | --- | --- | --- | --- |
 | `GET /ref/deployment` | | Returns `c.var.deployment` unchanged | `{ deployment: { app, stage, publicOrigin } }` | CORE-AC-003 |
 | `GET /ref/request-id` | | Returns `c.var.requestId` | `{ requestId }` | HTTP-AC-002, LOG-AC-002 |
+| `GET /ref/clock` | | Returns `c.var.clock.now()` (ms since the epoch; the local server's test controls move it) | `{ now }` | CORE-AC-009, E2E-049 |
 | `GET /ref/throw-plain` | | Throws `new Error("reference plain error")` | 500 `CORE.INTERNAL` | CORE-AC-004, HTTP-AC-007, LOG-AC-002, LOG-AC-005, E2E-011, E2E-013 |
 | `GET /ref/throw-secret` | | Reads secret `apiKey` and throws a plain `Error` whose message contains its value | 500 `CORE.INTERNAL` (value redacted) | HTTP-AC-002, SEC-AC-002 |
 | `GET /ref/throw-secret-app` | | Reads secret `apiKey` and throws `FrameworkError("HTTP.CONFLICT", …)` whose message contains its value | 409 `HTTP.CONFLICT` (value redacted) | HTTP-AC-002, SEC-AC-002 |
+| `GET /ref/app-error` | | Throws `AppError(502, { message: "reference upstream unavailable", retryAfter: 30 })` with log message `reference upstream failed` | 502 with that body plus `requestId` | HTTP-AC-009, E2E-033 |
+| `GET /ref/app-error-own-id` | | Throws `AppError(422, { requestId: "reference-chosen-id", fields: ["title"] })` | 422 with that body unchanged | HTTP-AC-009, E2E-033 |
+| `GET /ref/app-error-secret` | | Reads secret `apiKey` and throws `AppError(400, { message })` whose message contains its value | 400 with the value redacted | HTTP-AC-009 |
 | `POST /ref/log` | | Body `{ severity: "debug"\|"info"\|"warn"\|"error", message: string }`; writes one entry with component `reference` | `{ requestId }` | LOG-AC-001…-004, E2E-011 |
 | `GET /ref/two-cookies` | | Sets two cookies, `refOne=1` and `refTwo=2` (`Path=/; HttpOnly; SameSite=Lax`), as two `Set-Cookie` headers | `{ cookies: ["refOne", "refTwo"] }` | COMPL §2 fixture |
 | `POST /ref/echo` | | Body `{ text: string }` (no length limit of its own; the framework's PAR-200 applies) | `{ length }` (UTF-16 length of `text`) | HTTP-AC-003, AUTH-AC-007, E2E-013 (invalid input) |
@@ -81,7 +85,7 @@ One literal route per catalogue code that has an HTTP status: `/errors/<CODE>` (
 | `GET /errors/AUTH.FORBIDDEN` | app throws `FrameworkError("AUTH.FORBIDDEN")` (any level) | — |
 | `POST /errors/AUTH.REQUEST_FORGERY` | the framework's forgery check | carry a session and a missing or wrong `Origin` |
 
-A route that answers 200 because the condition is absent returns `{ raised: false }`. `AUTH.LOGIN_FAILED` (400) has no app route: app code may not raise it, and the framework's `/api/auth/callback` answers a failed login with a redirect, not with an `ErrorResponse` (DEC-0168). `AUTH.NOT_VERIFIED` (403) and `AUTH.RATE_LIMITED` (429) have no app route either: only the password provider's own routes raise them (PWD §2, DEC-0520). Status-null codes (`HTTP.NETWORK_ERROR`, `FILES.TRANSFER_FAILED`) never cross HTTP.
+A route that answers 200 because the condition is absent returns `{ raised: false }`. `AUTH.LOGIN_FAILED` (400) has no app route: app code may not raise it, and the framework's `/api/auth/callback` answers a failed login with a redirect, not with an `ErrorResponse` (DEC-0168). `AUTH.NOT_VERIFIED` (403) and `AUTH.RATE_LIMITED` (429) have no app route either: only the password provider's own routes raise them (PWD §2, DEC-0520). Status-null codes (`HTTP.NETWORK_ERROR`, `HTTP.APP_ERROR`, `FILES.TRANSFER_FAILED`) never cross HTTP.
 
 ## KV (user)
 

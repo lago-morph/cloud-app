@@ -12,7 +12,7 @@ import type { SecretDeclaration, SecretsService } from "../secrets/public.js";
 import type { LogService } from "../log/public.js";
 import type { CurrentUser } from "../auth/public.js";
 
-export { ERROR_CATALOGUE, FrameworkError } from "./errors.js";
+export { AppError, ERROR_CATALOGUE, FrameworkError } from "./errors.js";
 export type { ErrorCatalogueEntry, ErrorCode, ErrorResponseBody } from "./errors.js";
 
 /**
@@ -41,6 +41,16 @@ export interface FallbackOptions {
   readonly exclude?: readonly string[];
 }
 
+/**
+ * The app's clock (`c.var.clock`, CORE-REQ-008): the time the framework's own checks (sessions,
+ * sign-in) use too. Real time on every deployed stage; tests move it (`TestApp.clock`, and the
+ * local server's test controls).
+ */
+export interface ClockService {
+  /** The current time, in ms since the epoch. */
+  now(): number;
+}
+
 /** Named context shape: the capabilities available to server-side app code. */
 export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> {
   readonly sql: PortableDb;
@@ -49,6 +59,7 @@ export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S ext
   readonly config: ConfigService<C>;
   readonly secrets: SecretsService<S>;
   readonly log: LogService;
+  readonly clock: ClockService;
 }
 
 /** Named context shape: everything an HTTP handler sees as `c.var`. */

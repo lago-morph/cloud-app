@@ -15,8 +15,8 @@ afterEach(async () => {
   app = undefined;
 });
 
-/** The members of RequestVars (core.d.ts): Services plus user, deployment, requestId. */
-const REQUEST_VARS_MEMBERS = ["config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"];
+/** The members of RequestVars (core.d.ts): Services (with `clock`, CORE-REQ-008) plus user, deployment, requestId. */
+const REQUEST_VARS_MEMBERS = ["clock", "config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"];
 
 describe("CORE runtime", () => {
   it(tag("CORE-AC-001", "runtime part: c.var has exactly the RequestVars members"), async () => {

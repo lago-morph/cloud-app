@@ -22,7 +22,7 @@ import type { TestApp } from "@lago-morph/prototype-framework/testing";
 import { tag } from "../harness/index.js";
 import { expect, test } from "../harness/playwright.js";
 import { referenceTestApp } from "./support/in-process.js";
-import { Browser } from "./support/signin-client.js";
+import { Browser, expectStatus } from "./support/signin-client.js";
 import { APP_ID, startSignInStack, type SignInStack } from "./support/signin-stack.js";
 import { ACCOUNT_ID } from "../../../packages/framework/test/integration/auth-app/support.js";
 
@@ -54,14 +54,14 @@ const member = (sub: string, roles: string[], email?: string) =>
 test(tag("E2E-018", "deploy registers the app's return URL and remove clears it: /start refuses an unregistered app, accepts it once registered, refuses it again after remove"), async () => {
   await stack.registry.unregister(APP_ID);
   const before = await new Browser(stack).start();
-  expect(before.start.status).toBe(400);
+  expectStatus(before.start, 400);
   expect(before.start.location).toBeNull();
   expect(await stack.registry.problems()).toEqual([]);
   await stack.registry.register(APP_ID, callback);
   await stack.registry.register(APP_ID, callback);
-  expect((await new Browser(stack).start()).start.status, "registered (twice: idempotent)").toBe(302);
+  expectStatus((await new Browser(stack).start()).start, 302, "registered (twice: idempotent)");
   await stack.registry.unregister(APP_ID);
-  expect((await new Browser(stack).start()).start.status, "after remove").toBe(400);
+  expectStatus((await new Browser(stack).start()).start, 400, "after remove");
   await stack.registry.register(APP_ID, callback);
 });
 
@@ -78,20 +78,20 @@ test(tag(["E2E-018", "AUTH-AC-006"], "a member signs in as user and an administr
   expect(`${start.origin}${start.pathname}`).toBe(`${stack.authOrigin}/start`);
   expect(start.searchParams.get("app")).toBe(APP_ID);
   expect(start.searchParams.get("return")).toBe(callback);
-  expect(flow.appCallback.status).toBe(302);
+  expectStatus(flow.appCallback, 302);
   expect(flow.appCallback.setCookies.some((c) => /^__Host-login=;/.test(c) || (c.startsWith("__Host-login=") && /Max-Age=0/i.test(c))), "the callback clears the transaction cookie").toBe(true);
   expect(await user.me()).toMatchObject({ level: "user" });
-  expect((await user.api("/api/levels/user")).status).toBe(200);
-  expect((await user.api("/api/levels/admin")).status).toBe(403);
+  expectStatus(await user.api("/api/levels/user"), 200);
+  expectStatus(await user.api("/api/levels/admin"), 403);
 
   const admin = new Browser(stack);
   await admin.signIn("e2e018-admin");
   expect(await admin.me()).toMatchObject({ level: "admin" });
-  expect((await admin.api("/api/levels/admin")).status).toBe(200);
+  expectStatus(await admin.api("/api/levels/admin"), 200);
 
-  expect((await user.api("/api/auth/logout", "POST")).status).toBe(204);
+  expectStatus(await user.api("/api/auth/logout", "POST"), 204);
   expect(await user.me()).toEqual({ level: "anonymous" });
-  expect((await user.api("/api/levels/user")).status).toBe(401);
+  expectStatus(await user.api("/api/levels/user"), 401);
 });
 
 test(tag("E2E-018", "a return URL not in the registry is refused with no redirect: trailing slash, case, port, percent-encoding, another origin, a query; and an app ID with another app's registered return URL"), async () => {
@@ -113,13 +113,13 @@ test(tag("E2E-018", "a return URL not in the registry is refused with no redirec
   ];
   for (const [app, ret] of cases) {
     const r = await new Browser(stack).go(`${stack.authOrigin}/start?${new URLSearchParams({ app, return: ret, state: "s" }).toString()}`);
-    expect(r.status, `${app} ${ret}`).toBe(400);
+    expectStatus(r, 400, `${app} ${ret}`);
     expect(r.location, `${app} ${ret}`).toBeNull();
   }
   // Positive control: each registered pair is accepted.
   for (const [app, ret] of [[APP_ID, callback], ["reference-other", otherReturn]]) {
     const ok = await new Browser(stack).go(`${stack.authOrigin}/start?${new URLSearchParams({ app: app!, return: ret!, state: "s" }).toString()}`);
-    expect(ok.status, `${app!} ${ret!}`).toBe(302);
+    expectStatus(ok, 302, `${app!} ${ret!}`);
   }
   await stack.registry.unregister("reference-other");
 });
@@ -244,7 +244,7 @@ test(tag("E2E-018", "at the role refresh with the auth app down, the request is 
   expect(people.outage, "the refresh-window test ran first").toBeDefined();
   await stack.setAuthAppDown(true);
   const out = await people.outage.api("/api/levels/user");
-  expect(out.status).toBe(401);
+  expectStatus(out, 401);
   expect(out.setCookies.some((c) => c.startsWith("__Host-session=") && /Max-Age=0/i.test(c)), "the session cookie is cleared").toBe(true);
   expect(await people.outage.me()).toEqual({ level: "anonymous" });
   await stack.setAuthAppDown(false);
@@ -259,21 +259,21 @@ test(tag("E2E-007", "after the role refresh, each existing session keeps its lev
   expect(people.promoted, "the refresh-window test ran first").toBeDefined();
   // Past PAR-425: the refresh has run, and every existing session keeps the level it signed in with.
   expect(await people.promoted.me(), "promoted, existing session").toMatchObject({ level: "user" });
-  expect((await people.promoted.api("/api/levels/admin")).status, "promoted, existing session: admin route").toBe(403);
+  expectStatus(await people.promoted.api("/api/levels/admin"), 403, "promoted, existing session: admin route");
   expect(await people.demoted.me(), "demoted, existing session").toMatchObject({ level: "admin" });
-  expect((await people.demoted.api("/api/levels/admin")).status, "demoted, existing session: admin route").toBe(200);
-  expect((await people.removed.api("/api/levels/user")).status, "removed, existing session: user route").toBe(200);
+  expectStatus(await people.demoted.api("/api/levels/admin"), 200, "demoted, existing session: admin route");
+  expectStatus(await people.removed.api("/api/levels/user"), 200, "removed, existing session: user route");
   expect(await people.removed.me(), "removed, existing session").toMatchObject({ level: "user" });
 
   // A new sign-in shows the new level; the removed member can no longer sign in.
   const promoted = new Browser(stack);
   await promoted.signIn("e2e007-promoted");
   expect(await promoted.me(), "promoted, new sign-in").toMatchObject({ level: "admin" });
-  expect((await promoted.api("/api/levels/admin")).status, "promoted, new sign-in: admin route").toBe(200);
+  expectStatus(await promoted.api("/api/levels/admin"), 200, "promoted, new sign-in: admin route");
   const demoted = new Browser(stack);
   await demoted.signIn("e2e007-demoted");
   expect(await demoted.me(), "demoted, new sign-in").toMatchObject({ level: "user" });
-  expect((await demoted.api("/api/levels/admin")).status, "demoted, new sign-in: admin route").toBe(403);
+  expectStatus(await demoted.api("/api/levels/admin"), 403, "demoted, new sign-in: admin route");
   const removed = new Browser(stack);
   expect((await removed.signIn("e2e007-removed")).appCallback.location, "removed, new sign-in").toMatch(/authError=login_failed/);
   expect(await removed.me(), "removed, new sign-in").toEqual({ level: "anonymous" });
