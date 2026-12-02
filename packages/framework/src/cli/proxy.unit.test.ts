@@ -89,7 +89,7 @@ describe("routesThroughProxy", () => {
 
 describe("childProxyEnvironment (DEC-0902: Node child processes keep NODE_USE_ENV_PROXY=1)", () => {
   it("[CLI-AC-011] with a declared proxy a Node child (smoke's Vitest workers) gets NODE_USE_ENV_PROXY=1, the resolved proxy in both cases, and the same NO_PROXY list, loopback included", () => {
-    const resolved = { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", NO_PROXY: LOOPBACK_NO_PROXY, no_proxy: LOOPBACK_NO_PROXY };
+    const resolved = { NODE_USE_ENV_PROXY: "1", NODE_OPTIONS: "--disable-warning=UNDICI-EHPA", HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", NO_PROXY: LOOPBACK_NO_PROXY, no_proxy: LOOPBACK_NO_PROXY };
     expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1" })).toEqual(resolved);
     expect(childProxyEnvironment({ https_proxy: "http://p:1" })).toEqual(resolved);
     const listed = `svc.local,${LOOPBACK_NO_PROXY}`;
@@ -98,6 +98,10 @@ describe("childProxyEnvironment (DEC-0902: Node child processes keep NODE_USE_EN
 
   it("[CLI-AC-011] a blank lower-case variable beside the upper-case one (unset for the command) is overwritten with the resolved value, as is HTTP_PROXY", () => {
     expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", https_proxy: "", HTTP_PROXY: "http://h:2", http_proxy: " " })).toMatchObject({ HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", HTTP_PROXY: "http://h:2", http_proxy: "http://h:2" });
+  });
+
+  it("PL-33: the child keeps the process's own NODE_OPTIONS and gets the experimental proxy-agent warning turned off once", () => {
+    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", NODE_OPTIONS: "--max-old-space-size=4096" }).NODE_OPTIONS).toBe("--max-old-space-size=4096 --disable-warning=UNDICI-EHPA");
   });
 
   it("with no declared proxy it adds nothing", () => {

@@ -13,7 +13,7 @@ describe("Cloudflare credentials and the SST tool environment (PROV §2 'Credent
     expect(missingCredentials({ CLOUDFLARE_API_TOKEN: "  ", CLOUDFLARE_ACCOUNT_ID: "\t" })).toEqual(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
   });
 
-  it("SST gets the token variable, the account as CLOUDFLARE_DEFAULT_ACCOUNT_ID, NODE_USE_ENV_PROXY=1, no telemetry, non-interactive; the rest of the environment is kept", () => {
+  it("SST gets the token variable, the account as CLOUDFLARE_DEFAULT_ACCOUNT_ID, NODE_USE_ENV_PROXY=1 without its experimental warning (PL-33), no telemetry, non-interactive; the rest of the environment is kept", () => {
     const env = sstEnvironment({ PATH: "/bin", HTTPS_PROXY: "http://proxy", CLOUDFLARE_API_TOKEN: "placeholder", CLOUDFLARE_ACCOUNT_ID: "acc" });
     expect(env).toEqual({
       PATH: "/bin",
@@ -22,8 +22,13 @@ describe("Cloudflare credentials and the SST tool environment (PROV §2 'Credent
       CLOUDFLARE_ACCOUNT_ID: "acc",
       CLOUDFLARE_DEFAULT_ACCOUNT_ID: "acc",
       NODE_USE_ENV_PROXY: "1",
+      NODE_OPTIONS: "--disable-warning=UNDICI-EHPA",
       SST_TELEMETRY_DISABLED: "1",
       CI: "1",
     });
+  });
+
+  it("PL-33: the owner's NODE_OPTIONS are kept, with the experimental proxy-agent warning turned off once", () => {
+    expect(sstEnvironment({ NODE_OPTIONS: "--max-old-space-size=4096" }).NODE_OPTIONS).toBe("--max-old-space-size=4096 --disable-warning=UNDICI-EHPA");
   });
 });

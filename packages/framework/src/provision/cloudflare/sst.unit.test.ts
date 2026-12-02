@@ -216,6 +216,13 @@ describe("running SST (DEC-0107)", () => {
     expect(error.message).not.toContain("line 0\n");
   });
 
+  it("PL-33: every line of SST's own output in the failure is labelled [sst], so it never reads as the framework's or the app's error", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sst-"));
+    mkdirSync(join(dir, ".sst", "platform"), { recursive: true });
+    const error = await runSst(exec(1, "Deploying\n✕ Failed: boom"), { dir, env: {}, stage }, "deploy").then(() => new Error("no rejection"), (e: unknown) => e as Error);
+    expect(error.message).toBe("sst deploy --stage test-abc failed (exit 1):\n[sst] Deploying\n[sst] ✕ Failed: boom");
+  });
+
   it("the real runner spawns the command in the app directory with the given environment and collects stdout and stderr", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sst-"));
     const script = join(dir, "fake-sst");

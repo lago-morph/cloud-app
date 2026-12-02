@@ -26,7 +26,7 @@ vi.mock("vite", () => ({
   }),
 }));
 
-const { clientHtmlFile, realDevDeps } = await import("./runtime.js");
+const { clientHtmlFile, realDevDeps, wranglerEnvironment } = await import("./runtime.js");
 
 interface ProxyOptions {
   target?: string;
@@ -152,5 +152,12 @@ describe("dev's paths outside /api (DEC-0831)", () => {
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }
+  });
+});
+
+describe("dev's Wrangler child environment (PL-33, DEC-0954)", () => {
+  it("keeps the process environment, turns off metrics and colour, and turns off Node's experimental proxy-agent warning only", () => {
+    const env = wranglerEnvironment({ PATH: "/bin", NODE_USE_ENV_PROXY: "1", NODE_OPTIONS: "--max-old-space-size=4096" });
+    expect(env).toEqual({ PATH: "/bin", NODE_USE_ENV_PROXY: "1", NODE_OPTIONS: "--max-old-space-size=4096 --disable-warning=UNDICI-EHPA", WRANGLER_SEND_METRICS: "false", NO_COLOR: "1", FORCE_COLOR: "0" });
   });
 });

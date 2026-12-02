@@ -16,6 +16,7 @@ import { buildApp } from "../../build/build.js";
 import { LOCAL_CLIENT_PAGE_HEADER } from "../../targets/local/client-page.js";
 import { d1MigrationDatabase, migrateLocal, type D1Like } from "../../mig/apply.js";
 import { ensureDevSecrets } from "../../secrets/local.js";
+import { quietNodeOptions } from "../child-output.js";
 import { ClientPortInUseError, type ClientServer, type DevDeps, type WorkerProcess } from "../commands/dev.js";
 import { createDevLogCapture } from "./logs.js";
 import { devPaths, devServerReadyPort, isAllowedHost, LOOPBACK, readyLinePort } from "./plan.js";
@@ -52,12 +53,20 @@ async function migrate(appDir: string): Promise<readonly string[]> {
   }
 }
 
+/**
+ * Wrangler's environment under `dev`: the process's, no metrics, no colour, and without Node's
+ * experimental proxy-agent warning (PL-33, DEC-0954). Its lines are forwarded as `[wrangler] …`.
+ */
+export function wranglerEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, NODE_OPTIONS: quietNodeOptions(env.NODE_OPTIONS), WRANGLER_SEND_METRICS: "false", NO_COLOR: "1", FORCE_COLOR: "0" };
+}
+
 const startWorker: DevDeps["startWorker"] = async ({ appDir, args, io }) => {
   // The `ipc` channel makes wrangler send `DEV_SERVER_READY` with the port its Worker bound (it is
   // started on port 0, so no port is picked here and released before workerd binds it).
   const child = spawn(process.execPath, [wranglerBin(), ...args], {
     cwd: appDir,
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false", NO_COLOR: "1", FORCE_COLOR: "0" },
+    env: wranglerEnvironment(process.env),
     stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
   let port: number | undefined;
