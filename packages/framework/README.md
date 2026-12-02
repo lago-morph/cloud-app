@@ -14,7 +14,7 @@ npm run dev
 
 If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: `npm create @lago-morph/prototype-app@next my-app`.
 
-This copies the template app, pins this package at the exact released version, and installs the Claude Code skill for the framework into `.claude/skills/`. Node.js 22.22.0 is required (`engines`).
+This copies the template app, pins this package at the exact released version, and installs the Claude Code skill for the framework into `.claude/skills/`. Node.js 22 is required: 22.22.0 or a newer 22.x (`engines`: `>=22.22.0 <23`).
 
 ## Entry points
 

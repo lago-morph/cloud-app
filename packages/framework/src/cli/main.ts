@@ -6,7 +6,7 @@
 import { UsageError } from "./args.js";
 import { describeFailure } from "./failure.js";
 import { EXIT, type CliIo, type Command } from "./io.js";
-import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, secretsBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
+import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
 
 export { EXIT, type CliIo, type Command } from "./io.js";
 
@@ -39,6 +39,7 @@ const checkLoginBinding: Command = cloud("check-login", async (env) => (await im
 const COMMANDS: Readonly<Record<string, Entry>> = {
   dev: { summary: "run the app locally on http://localhost:<port>", run: devBinding },
   verify: { summary: "the pre-completion verification (offline)", run: verifyBinding },
+  test: { summary: "test [files…] [-t <name>] [--dialect sqlite|postgres|both]: run some of the app's tests as verify runs them (default: SQLite only); never replaces verify", run: testBinding },
   "generate-migration": { summary: "generate-migration [--name <slug>]: the next migration pair from the table definitions", run: generateMigrationBinding },
   build: { summary: "build --target <t> --stage <s>: build a deployment without deploying it", run: buildBinding },
   deploy: { summary: "deploy --target <t> --stage <s> [--start]: deploy a stage (a stopped stage stays stopped unless --start)", run: deployBinding },
@@ -47,7 +48,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   remove: { summary: "remove --target <t> --stage <s> [--confirm-production <s>]: remove a stage (a production stage is backed up first)", run: removeBinding },
   stop: { summary: "stop --target <t> --stage <s>: stop a stage; deploy leaves it stopped", run: stopBinding },
   start: { summary: "start --target <t> --stage <s>: start a stopped stage", run: startBinding },
-  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input", run: secretsBinding },
+  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input; secrets list --target <t> --stage <s>: which secrets are set, never values", run: secretsBinding },
   "setup-account": { summary: "setup-account --target <t>: one-time account setup", run: setupAccountBinding },
   "cloudflare-setup": { summary: "cloudflare-setup: the re-runnable Cloudflare setup (your one token, the account, everything the framework needs on it)", run: cloudflareSetupBinding },
   "check-login": { summary: "check-login --target <t> --stage <s>: automated real-login check on a production stage", run: checkLoginBinding },

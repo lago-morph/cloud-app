@@ -72,6 +72,23 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     }
   });
 
+  it("WP-05 evaluator: a generated secret is handed to the deploy as generated, never as a secret the owner must set (SEC-REQ-006)", async () => {
+    const base = prepareDeps();
+    const deps = prepareDeps({
+      build: async (o) => {
+        const built = await base.build(o);
+        return {
+          ...built,
+          resolved: { ...built.resolved, secrets: [...built.resolved.secrets, { name: "signingKey", location: "SECRET_SIGNING_KEY" }] },
+          generatedSecrets: [{ name: "signingKey", bytes: 32 }],
+        };
+      },
+    });
+    const prepared = await prepareDeploy(deps)(appDir(), "cloudflare", "test-abc");
+    expect(prepared.requiredSecrets).toEqual(["apiKey"]);
+    expect(prepared.generatedSecrets).toEqual([{ name: "signingKey", bytes: 32 }]);
+  });
+
   it("an app without a client (no index.html) deploys without static assets", async () => {
     const prepared = await prepareDeploy(prepareDeps({ buildClient: async () => undefined }))(appDir(), "cloudflare", "test-abc");
     expect((prepared.code as WorkerCode).assetsDirectory).toBeUndefined();

@@ -36,6 +36,7 @@ import { parseOptions, TARGETS, UsageError } from "../args.js";
 import type { TestRun } from "./verify.js";
 import { describeFailure } from "../failure.js";
 import { EXIT, type Command } from "../io.js";
+import { childProxyEnvironment } from "../proxy.js";
 
 /** The smoke tests (cli.md §2 "App layout"), within the PAR-116 glob. */
 export const SMOKE_GLOB = "tests/smoke/**/*.test.ts";
@@ -317,6 +318,15 @@ function versions(): Record<string, string> {
   return out;
 }
 
+/**
+ * The environment a stage-test run (smoke, probe) adds for its Vitest workers (child processes): the
+ * connection under `connectionEnv`, and behind a declared proxy `NODE_USE_ENV_PROXY=1` with the
+ * command's resolved proxy, so the tests' own `fetch` uses the proxy too (DEC-0902).
+ */
+export function smokeWorkerEnvironment(connection: SmokeConnection, env: Readonly<Record<string, string | undefined>> = process.env, connectionEnv: string = SMOKE_CONNECTION_ENV): Record<string, string> {
+  return { [connectionEnv]: JSON.stringify(connection), ...childProxyEnvironment(env) };
+}
+
 /** Runs the spec's tests once with Vitest's Node API (the app's Vitest configuration is not read, as in `verify`). */
 const runStageTests = (spec: StageTestSpec) => async (appDir: string, connection: SmokeConnection): Promise<SmokeTestRun> => {
   const [{ startVitest }, { summarizeFiles }] = await Promise.all([import("vitest/node"), import("../verify/tests.js")]);
@@ -332,7 +342,7 @@ const runStageTests = (spec: StageTestSpec) => async (appDir: string, connection
     silent: true,
     reporters: [{}],
     provide: { [spec.provide]: true },
-    env: { [spec.connectionEnv]: JSON.stringify(connection) },
+    env: smokeWorkerEnvironment(connection, process.env, spec.connectionEnv),
   } as never);
   try {
     const summary = summarizeFiles(appDir, vitest.state.getFiles() as never);

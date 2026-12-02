@@ -59,6 +59,16 @@ describe("deploy (CLI-REQ-001, PROV-REQ-002, CLI-REQ-003)", () => {
     expect(seen).toEqual(["none"]);
   });
 
+  it("WP-05 evaluator: hands the app's generated secrets to the PROV core, which writes them on the stage without printing them (SEC-REQ-006)", async () => {
+    const h = harness({ prepared: { generatedSecrets: [{ name: "signingKey", bytes: 32 }] } });
+    const io = captureIo("/apps/notes");
+    expect(await deployCommand(h.deps)(ARGS, io)).toBe(0);
+    expect(h.fake.calls).toContain("setSecret notes/test-abc signingKey");
+    const value = h.fake.secretValues.get("notes/test-abc signingKey") ?? "";
+    expect(Buffer.from(value, "base64url")).toHaveLength(32);
+    expect(io.out + io.err).not.toContain(value);
+  });
+
   it("is refused for target local (deploy is for clouds), before anything is built", async () => {
     const h = harness();
     await expect(deployCommand(h.deps)(["--target", "local", "--stage", "local"], captureIo())).rejects.toThrow(UsageError);

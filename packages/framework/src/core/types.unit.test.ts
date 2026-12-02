@@ -13,6 +13,7 @@ import {
   type AppEnv,
   type DeploymentIdentity,
   type RequestVars,
+  type SecretNames,
 } from "../index.js";
 
 /** App using only `.` exports, with routes inline. */
@@ -59,9 +60,41 @@ function separateFixture() {
   return defineApp({ name: "notes", config: separateConfig(), secrets: ["apiKey"], tables: {}, routes: separateRoutes });
 }
 
+/** A declaration mixing a plain name and a generated secret (SEC-REQ-006), in a separate "file" as the template does. */
+const mixedSecrets = ["apiKey", { name: "signingKey", generate: { bytes: 32 } }] as const;
+type MixedEnv = AppEnv<{ limit: ReturnType<typeof configInteger> }, SecretNames<typeof mixedSecrets>>;
+function mixedRoutes(api: Hono<MixedEnv>): void {
+  api.get("/mixed", async (c) => {
+    expectTypeOf(await c.var.secrets.get("signingKey")).toEqualTypeOf<string>();
+    expectTypeOf(await c.var.secrets.get("apiKey")).toEqualTypeOf<string>();
+    // @ts-expect-error undeclared secret name
+    void c.var.secrets.get("other");
+    return c.json({ ok: true });
+  });
+}
+function mixedFixture() {
+  expectTypeOf<SecretNames<typeof mixedSecrets>>().toEqualTypeOf<"apiKey" | "signingKey">();
+  expectTypeOf<SecretNames<readonly []>>().toEqualTypeOf<never>();
+  defineApp({
+    name: "notes",
+    config: {},
+    secrets: [{ name: "inlineKey", generate: { bytes: 16 } }, "plain"],
+    tables: {},
+    routes: (api) => {
+      api.get("/inline", async (c) => {
+        expectTypeOf(await c.var.secrets.get("inlineKey")).toEqualTypeOf<string>();
+        expectTypeOf(await c.var.secrets.get("plain")).toEqualTypeOf<string>();
+        return c.json({ ok: true });
+      });
+    },
+  });
+  return defineApp({ name: "notes", config: { limit: configInteger() }, secrets: mixedSecrets, tables: {}, routes: mixedRoutes });
+}
+
 describe("app contract type fixtures", () => {
   it(tag("CORE-AC-001", "c.var and config value types (checked by npm run typecheck)"), () => {
     expect(typeof inlineFixture).toBe("function");
     expect(typeof separateFixture).toBe("function");
+    expect(typeof mixedFixture).toBe("function");
   });
 });

@@ -6,6 +6,7 @@
 
 import { secretLocation } from "../config/secret-locations.js";
 import { DEV_GENERATED_SECRETS } from "./local-names.js";
+import type { GeneratedSecretSpec } from "./names.js";
 
 /** PAR-253: minimum session signing key length, in bytes; also used for the local ticket key. */
 export const DEV_SECRET_BYTES = 32;
@@ -77,24 +78,27 @@ function assignmentLine(location: string, value: string): string {
   throw refuse("no quoting reads it back unchanged (it contains all three quote characters)");
 }
 
-/** A fresh random value: DEV_SECRET_BYTES random bytes, base64url without padding. */
-function randomSecret(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(DEV_SECRET_BYTES));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** A fresh random value: `bytes` random bytes (default DEV_SECRET_BYTES), base64url without padding. */
+export function randomSecret(bytes = DEV_SECRET_BYTES): string {
+  const random = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...random)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 /**
- * Adds a generated value for each development-only framework secret the Worker would see no value
- * for (absent or empty). Existing values are never changed. Returns the locations added.
+ * Adds a generated value for each development-only framework secret, then each of the app's
+ * declared generated secrets (`generated`, with its own length; SEC-REQ-006), that the Worker
+ * would see no value for (absent or empty). Existing values are never changed. Returns the
+ * locations added.
  */
-export function addMissingDevSecrets(text: string): { text: string; added: string[] } {
+export function addMissingDevSecrets(text: string, generated: readonly GeneratedSecretSpec[] = []): { text: string; added: string[] } {
   const present = readDevVars(text);
   const added: string[] = [];
   let result = text;
-  for (const name of DEV_GENERATED_SECRETS) {
+  const wanted = [...DEV_GENERATED_SECRETS.map((name) => ({ name, bytes: DEV_SECRET_BYTES })), ...generated];
+  for (const { name, bytes } of wanted) {
     const location = secretLocation("local", name);
-    if ((present[location] ?? "") !== "") continue;
-    result = setDevVar(result, location, randomSecret());
+    if ((present[location] ?? "") !== "" || added.includes(location)) continue;
+    result = setDevVar(result, location, randomSecret(bytes));
     added.push(location);
   }
   return { text: result, added };

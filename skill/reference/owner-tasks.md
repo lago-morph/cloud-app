@@ -2,7 +2,7 @@
 
 Read this when the app's owner (or an agent acting for them) must do something outside the code: set up Cloudflare (one token, one command), set secrets, create a production stage, sign in, make someone an admin, or keep costs down. Give the owner these steps as written. The owner does not read code.
 
-Commands run in a terminal, in the app's directory, on macOS or Linux with Node 22.22.0. Replace `<…>` parts. Never paste a secret value or a token into a command line, a file in the repository, or a chat.
+Commands run in a terminal, in the app's directory, on macOS or Linux with Node 22 (22.22.0 or a newer 22.x). Replace `<…>` parts. Never paste a secret value or a token into a command line, a file in the repository, or a chat.
 
 ## 1. Before anything else (once per checkout)
 
@@ -14,7 +14,7 @@ npm run build -w packages/framework
 cd apps/template
 ```
 
-An app made with `npm create @lago-morph/prototype-app@latest my-app` is already installed. If you are evaluating a development release (release candidate), use `@next` instead of `@latest`, and move an existing app to the candidate with `npm run upgrade -- --next`; an app already on a candidate follows `next` with plain `npm run upgrade`.
+An app made with `npm create @lago-morph/prototype-app@latest my-app` (`@next` for a release candidate) is already installed. Move an existing app to a candidate with `npm run upgrade -- --next`; an app already on a candidate follows `next` with plain `npm run upgrade`.
 
 Set the stage's name in `STAGE` once in each new terminal (`<stage>` is for example `test-abc` or `prod`):
 

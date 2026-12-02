@@ -8,7 +8,7 @@ import type { PortableDb, TableDefinitions } from "../sql/public.js";
 import type { KvService } from "../kv/public.js";
 import type { FilesService } from "../files/public.js";
 import type { ConfigDeclaration, ConfigService } from "../config/public.js";
-import type { SecretsService } from "../secrets/public.js";
+import type { SecretDeclaration, SecretsService } from "../secrets/public.js";
 import type { LogService } from "../log/public.js";
 import type { CurrentUser, SessionService } from "../auth/public.js";
 
@@ -92,8 +92,8 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
   readonly name: string;
   /** Non-secret configuration keys the app reads. */
   readonly config: C;
-  /** Logical names of secrets the app reads. */
-  readonly secrets: readonly S[];
+  /** Secrets the app reads: logical names, or `{ name, generate: { bytes } }` for one the framework generates (SEC-REQ-006). */
+  readonly secrets: readonly SecretDeclaration<S>[];
   /** App tables. Framework tables are added by the framework. */
   readonly tables: TableDefinitions;
   /** Registers app API routes. All routes are mounted under `/api`. */
