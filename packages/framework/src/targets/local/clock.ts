@@ -19,6 +19,9 @@ export interface MovableClock {
   readonly offset: number;
 }
 
+/** `Date`'s range: ±8.64e15 ms from the epoch (ECMAScript time values). */
+export const MAX_TIME_MS = 8.64e15;
+
 function finite(value: unknown, what: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error(`${what} must be a finite number of milliseconds, got ${typeof value === "number" ? String(value) : JSON.stringify(value) ?? typeof value}`);
@@ -34,11 +37,13 @@ export function createMovableClock(): MovableClock {
     advance(ms) {
       finite(ms, "clock.advance(ms): ms");
       if (ms < 0) throw new Error(`clock.advance(ms) moves the clock forward only (got ${String(ms)}); use clock.set(time) to move it back`);
+      if (Date.now() + offset + ms > MAX_TIME_MS) throw new Error(`clock.advance(ms): the clock would pass Date's range (${String(MAX_TIME_MS)} ms)`);
       offset += ms;
     },
     set(time) {
       const ms = time instanceof Date ? time.getTime() : time;
       finite(ms, time instanceof Date ? "clock.set(time): the Date is not valid; time" : "clock.set(time): time");
+      if (Math.abs(ms) > MAX_TIME_MS) throw new Error(`clock.set(time): ${String(ms)} is outside Date's range (±${String(MAX_TIME_MS)} ms)`);
       offset = ms - Date.now();
     },
     useRealTime() {

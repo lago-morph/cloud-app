@@ -107,6 +107,10 @@ describe("movable clock", () => {
     expect(() => clock.set(Number.POSITIVE_INFINITY)).toThrow(/finite/);
     expect(() => clock.set(new Date("nope"))).toThrow(/not valid/);
     expect(() => clock.set("2020-01-01" as unknown as number)).toThrow(/finite/);
+    expect(() => clock.set(8.64e15 + 1)).toThrow(/Date's range/);
+    expect(() => clock.set(-8.64e15 - 1)).toThrow(/Date's range/);
+    expect(() => clock.advance(8.64e15)).toThrow(/Date's range/);
+
     expect(clock.offset).toBe(0);
   });
 });
@@ -157,6 +161,9 @@ describe("clock routes (CORE-REQ-009)", () => {
       [{ advance: null }, undefined],
       [{ real: false }, undefined],
       [{ speed: 2 }, undefined],
+      [{ set: 8.64e15 + 1 }, undefined],
+      [{ set: -8.64e15 - 1 }, undefined],
+      [{ advance: 8.64e15 }, undefined],
     ] as const) {
       const res = await call("/clock", body, raw);
       expect(res.status, JSON.stringify(body ?? raw)).toBe(400);

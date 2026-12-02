@@ -294,7 +294,7 @@ Locally, run a copy of the reference app under its own `dev` and, through `./tes
 2. Sign in with the mock, step the clock to just before the session's lifetime (PAR-250), then just past it; return to real time.
 3. Load the reference app's data fixture and a KV entry; step the clock; reset; reset twice more (once with an empty seed); then reset with a seed of one parent and one child row.
 
-Expected errors: a seed naming an unknown table, and clock requests with no operation, two operations, a negative step, a time that is not a number or `real` other than `true`, are refused with `HTTP.INVALID_INPUT` and change nothing.
+Expected errors: a seed naming an unknown table, and clock requests with no operation, two operations, a negative step, a time that is not a number or outside `Date`'s range, or `real` other than `true`, are refused with `HTTP.INVALID_INPUT` and change nothing; a reset or clock request from another origin, or with no `Origin`, is refused with `AUTH.REQUEST_FORGERY` and changes nothing (DEC-0883).
 
 On a test stage: call the same helper with the stage's URL, and send the control requests to the stage directly.
 

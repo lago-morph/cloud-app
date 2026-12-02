@@ -23,7 +23,7 @@ import { FrameworkError } from "../../core/errors.js";
 import { frameworkTables } from "../../mig/framework.js";
 import { adapterOf } from "../../sql/handle.js";
 import { referencedTables, tableDefinition } from "../../sql/table.js";
-import type { MovableClock } from "./clock.js";
+import { MAX_TIME_MS, type MovableClock } from "./clock.js";
 
 /** Where the controls live, under `/api` (the reserved `/api/__framework/` prefix). */
 export const TEST_CONTROLS_PATH = "/__framework/test";
@@ -149,9 +149,12 @@ export function registerTestControls(api: Hono<RuntimeEnv>, options: TestControl
     if ("advance" in body) {
       const ms = finiteNumber(body["advance"], "advance");
       if (ms < 0) invalid("advance moves the clock forward only; use { \"set\": msSinceEpoch } to move it back");
+      if (clock.now() + ms > MAX_TIME_MS) invalid(`advance would move the clock past Date's range (${String(MAX_TIME_MS)} ms)`);
       clock.advance(ms);
     } else if ("set" in body) {
-      clock.set(finiteNumber(body["set"], "set"));
+      const ms = finiteNumber(body["set"], "set");
+      if (Math.abs(ms) > MAX_TIME_MS) invalid(`set must be within Date's range (±${String(MAX_TIME_MS)} ms)`);
+      clock.set(ms);
     } else {
       if (body["real"] !== true) invalid("real must be true");
       clock.useRealTime();

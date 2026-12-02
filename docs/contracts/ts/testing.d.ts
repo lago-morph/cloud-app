@@ -96,7 +96,7 @@ export interface TestClock {
   now(): number;
   /** Moves the clock forward by `ms` (a finite number, 0 or more; a negative step throws). */
   advance(ms: number): void;
-  /** Moves the clock to `time` (ms since the epoch, or a `Date`), forward or back; it runs on from there. */
+  /** Moves the clock to `time` (ms since the epoch, or a `Date`, within `Date`'s range ±8.64e15 ms), forward or back; it runs on from there. */
   set(time: number | Date): void;
 }
 
@@ -255,7 +255,7 @@ export interface LocalTestClock {
   now(): Promise<number>;
   /** Forward by `ms` (finite, 0 or more). */
   advance(ms: number): Promise<number>;
-  /** To `time` (ms since the epoch, or a `Date`), forward or back. */
+  /** To `time` (ms since the epoch, or a `Date`, within `Date`'s range), forward or back. */
   set(time: number | Date): Promise<number>;
   /** Back to real time. */
   useRealTime(): Promise<number>;
@@ -279,7 +279,9 @@ export interface LocalTestControls {
  * tests (docs/components/core.md CORE-REQ-009). They live only in the local entry
  * (`/api/__framework/test/*`): a base URL that is not `http://` on localhost, 127.0.0.1 or
  * [::1] throws before anything is sent, and a deployed stage, test stages included, answers 404,
- * which rejects with a message saying so. The clock and the data are the whole server's: every
+ * which rejects with a message saying so. Every control POST carries `baseUrl`'s origin, which must
+ * be the server's public origin (the e2e config's baseURL), else it is refused (`AUTH.REQUEST_FORGERY`,
+ * DEC-0883). The clock and the data are the whole server's: every
  * test running against it at the same time sees them (the template's e2e config runs one worker).
  */
 export declare function localTestControls(baseUrl: string): LocalTestControls;
