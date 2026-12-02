@@ -38,7 +38,8 @@ const OPTION_SOURCE = `{
 const PAGES_SOURCE = `
     app.get("/own-referrer", (c) => c.text("own", 200, { "Referrer-Policy": "no-referrer" }));
     app.get("/own-policy", (c) => c.text("policy", 200, { "Content-Security-Policy": "sandbox" }));
-    app.get("/embed/widget", (c) => c.text("widget"));`;
+    app.get("/embed/widget", (c) => c.text("widget"));
+    app.get("/moved", (c) => c.redirect("/healthz", 301));`;
 
 const REPORT_ONLY = {
   "content-security-policy-report-only": DEFAULT_CONTENT_SECURITY_POLICY,
@@ -100,6 +101,27 @@ function sharedChecks(fetchPath: () => Promise<Fetch>, shellAsset: string): void
     expect(await embedPage.text()).toContain(CLIENT_MARKER);
     expect(security(embedPage)["x-frame-options"]).toBe("SAMEORIGIN");
     expect(security(await get("/healthz"))["x-frame-options"]).toBeUndefined();
+  });
+
+  // Evaluator edge cases (WP-14 evaluation, rule 1): the client page for a deep link under an option
+  // pattern gets that pattern's whole set, removal and addition included, exactly like a route on the
+  // same path (HTTP-REQ-009: one computation per path); redirects from a page route and from the
+  // assets layer's HTML handling carry the defaults.
+  it(tag("HTTP-AC-010", "evaluator: the client page for a deep link under an option pattern gets that pattern's full set (removal included)"), async () => {
+    const get = await fetchPath();
+    const embedPage = await get("/embed/elsewhere", { headers: NAVIGATE });
+    expect(await embedPage.text()).toContain(CLIENT_MARKER);
+    expect(security(embedPage)).toEqual(security(await get("/embed/widget")));
+  });
+
+  it(tag("HTTP-AC-010", "evaluator: a page route's redirect and the shell's /index.html answer carry the defaults"), async () => {
+    const get = await fetchPath();
+    const moved = await get("/moved", { redirect: "manual" });
+    expect(moved.status).toBe(301);
+    expect(security(moved)).toEqual(REPORT_ONLY);
+    const index = await get("/index.html", { redirect: "manual", headers: NAVIGATE });
+    expect([200, 307, 308]).toContain(index.status);
+    expect(security(index)).toEqual(REPORT_ONLY);
   });
 }
 

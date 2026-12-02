@@ -75,4 +75,41 @@ describe("F8: headers option patterns and the _headers file", () => {
       { numRuns: RUNS, seed: SEED },
     );
   });
+
+  // Evaluator additions (WP-14 evaluation, rule 11 review of F8): values over the full Unicode range
+  // (F8's value generator above is ASCII only), and the two readers' different views of one request
+  // (the Worker matches Hono's decoded path, Cloudflare's `_headers` the raw URL pathname).
+  const unicodeValue = fc.string({ unit: "binary", minLength: 1, maxLength: 20 });
+
+  it("evaluator: every accepted value is visible ASCII that a response header carries unchanged", () => {
+    fc.assert(
+      fc.property(unicodeValue, (v) => {
+        if (!accepted({ "/*": { "X-Robots-Tag": v } })) return;
+        expect(v, JSON.stringify(v)).toMatch(/^[\x20-\x7e]+$/);
+        const h = new Headers();
+        h.set("X-Robots-Tag", v);
+        expect(h.get("X-Robots-Tag")).toBe(v.trim());
+      }),
+      { numRuns: RUNS, seed: SEED },
+    );
+  });
+
+  it("evaluator: an accepted pattern matches a request in the Worker (decoded path) exactly when Cloudflare (raw pathname) does", () => {
+    fc.assert(
+      fc.property(pattern, fc.array(path, { maxLength: 6 }), (pat, paths) => {
+        if (!accepted({ [pat]: {} })) return;
+        for (const p of [pat.replace(/\*$/, "x"), ...paths]) { // the pattern's own path first
+          const raw = new URL(`https://app.example${p.replace(/[\s#?\u0000]/g, "")}`).pathname;
+          let decoded = raw;
+          try {
+            decoded = decodeURI(raw.replace(/%25/g, "%2525")); // as Hono's getPath
+          } catch {
+            // Hono keeps undecodable sequences as they are
+          }
+          expect(matchesPathPattern(decoded, pat), `${JSON.stringify(raw)} vs ${JSON.stringify(pat)}`).toBe(cloudflareMatches(raw, pat));
+        }
+      }),
+      { numRuns: RUNS, seed: SEED },
+    );
+  });
 });

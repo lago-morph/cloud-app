@@ -9,7 +9,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { HeadersOption } from "../core/public.js";
-import { defaultSecurityHeaders } from "./headers.js";
+import { checkHeadersOption, defaultSecurityHeaders } from "./headers.js";
 import { securityHeaders } from "./runtime.js";
 
 function app(option?: HeadersOption): Hono {
@@ -62,5 +62,33 @@ describe("securityHeaders middleware", () => {
     expect(embed.headers.has("referrer-policy")).toBe(false);
     expect(embed.headers.get("x-frame-options")).toBe("SAMEORIGIN");
     expect(securityOf(await h.request("/json"))).toEqual(DEFAULTS);
+  });
+});
+
+// Evaluator edge cases (WP-14 evaluation): precedence of a route's header over the app's option
+// on the same path (HTTP-REQ-009 "unless the route set the header itself"), and HEAD.
+describe("evaluator: a header the route set wins over the app's option too", () => {
+  it("the option's value or removal on the route's path does not touch the route's header", async () => {
+    expect((await app({ "/own": { "Referrer-Policy": "same-origin" } }).request("/own")).headers.get("referrer-policy")).toBe("no-referrer");
+    expect((await app({ "/own": { "Referrer-Policy": null } }).request("/own")).headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  it("an option the build accepts never turns a matching response into an error", async () => {
+    for (const value of ["noindex →", "noindex \u{1F600}"]) {
+      const option = { "/*": { "X-Robots-Tag": value } };
+      let accepted = true;
+      try {
+        checkHeadersOption(option);
+      } catch {
+        accepted = false;
+      }
+      if (accepted) expect((await app(option).request("/json")).status, JSON.stringify(value)).toBe(200);
+    }
+  });
+
+  it("HEAD gets the same headers as GET", async () => {
+    const get = await app().request("/json");
+    const head = await app().request("/json", { method: "HEAD" });
+    expect(securityOf(head)).toEqual(securityOf(get));
   });
 });

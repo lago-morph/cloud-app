@@ -11,6 +11,7 @@
  * (relative, `*` in the middle, placeholders, query), values with line breaks, empty values,
  * over-long lines, too many patterns (PAR-540), a non-object option; the `_headers` file for each.
  */
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { FrameworkError } from "../core/errors.js";
 import {
@@ -256,5 +257,139 @@ describe("headersFile (Cloudflare `_headers`)", () => {
 
   it("an empty pattern writes no rule", () => {
     expect(headersFile({ "/x": {} }, false)).toBe(headersFile(undefined, false));
+  });
+});
+
+/*
+ * Evaluator edge cases (WP-14 evaluation, testing-standards rule 1; written from HTTP-REQ-009, PL-04,
+ * PL-05 and the WP-14 acceptance, not from the implementation):
+ * - values: characters a header cannot carry (above U+00FF: `Headers` throws, so every matching
+ *   response would fail) or that the Worker (Latin-1 bytes) and `_headers` (UTF-8 text) send
+ *   differently (U+0080..U+00FF), and Unicode line separators;
+ * - patterns: an accepted pattern must match the same requests in the Worker, which matches Hono's
+ *   decoded `c.req.path`, and in Cloudflare's `_headers`, which matches the raw, percent-encoded URL
+ *   pathname (workers-shared asset-worker `utils/rules-engine.ts` `generateRulesMatcher`); refusing
+ *   such a pattern at build is also correct;
+ * - the `_headers` file, applied as Cloudflare applies it (`attachCustomHeaders`: per matching rule in
+ *   file order, unset then set, a header set twice is appended), gives `headersForPath`'s headers;
+ * - the policy: scripts and styles only from the app's origin, no wildcard source but the R2 host.
+ */
+describe("evaluator: header values a response can carry", () => {
+  it.each(["no-referrer ", "camera=() →", "default-src 'self' https://例.jp", "noindex \u{1F600}"])("refuses %j: a header cannot carry it", (value) => {
+    expect(refusal({ "/*": { "Referrer-Policy": value } })).toMatch(/Referrer-Policy/);
+  });
+
+  it.each(["noindex é", "noindex\u0085"])("refuses %j: the Worker would send Latin-1 bytes, _headers UTF-8 text", (value) => {
+    expect(refusal({ "/*": { "X-Robots-Tag": value } })).toMatch(/X-Robots-Tag/);
+  });
+
+  it("every value the option accepts can be set on a response", () => {
+    for (const value of ["no-referrer", "default-src 'self' https://cdn.example; img-src * data:", "camera=(), geolocation=(self \"https://a.example\")", "max-age=63072000; includeSubDomains; preload"]) {
+      expect(() => checkHeadersOption({ "/*": { "Content-Security-Policy": value } })).not.toThrow();
+      expect(() => new Headers().set("Content-Security-Policy", value)).not.toThrow();
+    }
+  });
+});
+
+/** Cloudflare's `_headers` rule matching (asset-worker `generateRuleRegExp`), on the raw URL pathname. */
+function cloudflareRuleMatches(url: string, rule: string): boolean {
+  const escape = (s: string): string => s.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+  const source = rule.split("*").map(escape).join("(?<splat>.*)");
+  return new RegExp(`^${source}$`).test(new URL(`https://app.example${url}`).pathname);
+}
+
+/** The path the Worker matches: Hono's `c.req.path` for the same URL. */
+async function workerPath(url: string): Promise<string> {
+  const h = new Hono();
+  h.all("*", (c) => c.text(c.req.path));
+  return (await h.request(url)).text();
+}
+
+describe("evaluator: a pattern matches the same requests in the Worker and in _headers", () => {
+  it.each([
+    ["/café/*", "/caf%C3%A9/menu"],
+    ["/caf%C3%A9/*", "/caf%C3%A9/menu"],
+    ["/a%20b", "/a%20b"],
+    ["/docs/*", "/docs/a%20b"],
+    ["/docs/*", "/docs%2Fx"],
+    ["/assets/app.js", "/assets/appXjs"],
+  ])("pattern %j, request %j", async (pattern, url) => {
+    const option = { [pattern]: { "X-Robots-Tag": "noindex" } };
+    let accepted = true;
+    try {
+      checkHeadersOption(option);
+    } catch {
+      accepted = false;
+    }
+    if (!accepted) return; // refusing the pattern at build is also correct
+    const worker = headersForPath(await workerPath(url), option, false)["x-robots-tag"] === "noindex";
+    expect(worker, "Worker vs _headers").toBe(cloudflareRuleMatches(url, pattern));
+  });
+});
+
+/** Applies a `_headers` file to an empty response as Cloudflare's asset worker does. */
+function applyHeadersFileAsCloudflare(file: string, url: string): Record<string, string> {
+  const rules: { rule: string; set: [string, string][]; unset: string[] }[] = [];
+  for (const line of file.split("\n")) {
+    if (line.trim() === "" || line.startsWith("#")) continue;
+    if (!/^\s/.test(line)) {
+      rules.push({ rule: line.trim(), set: [], unset: [] });
+      continue;
+    }
+    const current = rules.at(-1);
+    if (current === undefined) throw new Error("header line before any rule");
+    const text = line.trim();
+    if (text.startsWith("!")) current.unset.push(text.slice(1).trim());
+    else current.set.push([text.slice(0, text.indexOf(":")).trim(), text.slice(text.indexOf(":") + 1).trim()]);
+  }
+  const headers = new Headers();
+  const setMap = new Set<string>();
+  for (const { rule, set, unset } of rules) {
+    if (!cloudflareRuleMatches(url, rule)) continue;
+    for (const name of unset) headers.delete(name);
+    for (const [name, value] of set) {
+      if (setMap.has(name.toLowerCase())) headers.append(name, value);
+      else {
+        headers.set(name, value);
+        setMap.add(name.toLowerCase());
+      }
+    }
+  }
+  return Object.fromEntries(headers);
+}
+
+describe("evaluator: _headers as Cloudflare applies it gives the Worker's headers", () => {
+  const option = {
+    "/*": { "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer" },
+    "/docs/*": { "Referrer-Policy": "same-origin", "Content-Security-Policy": "default-src 'self' https://cdn.example" },
+    "/docs/old": { "Referrer-Policy": null, "Content-Security-Policy-Report-Only": "default-src 'none'" },
+    "/embed/*": { "X-Frame-Options": "SAMEORIGIN", "X-Content-Type-Options": null },
+  };
+  it.each([false, true])("enforced=%s", (enforced) => {
+    const file = headersFile(option, enforced);
+    for (const path of ["/", "/x", "/docs", "/docs/", "/docs/a", "/docs/old", "/embed/w", "/embedx"]) {
+      expect(applyHeadersFileAsCloudflare(file, path), path).toEqual(headersForPath(path, option, enforced));
+    }
+  });
+});
+
+describe("evaluator: the default policy", () => {
+  const directives = new Map(DEFAULT_CONTENT_SECURITY_POLICY.split(";").map((d) => d.trim().split(/\s+/)).map(([name, ...sources]) => [name ?? "", sources]));
+
+  it("scripts and styles come only from the app's origin: no script-src/style-src wider than default-src 'self'", () => {
+    expect(directives.get("default-src")).toEqual(["'self'"]);
+    for (const name of ["script-src", "script-src-elem", "script-src-attr", "style-src", "style-src-elem", "style-src-attr", "worker-src"]) {
+      const sources = directives.get(name);
+      if (sources !== undefined) expect(sources, name).toEqual(["'self'"]);
+    }
+  });
+
+  it("no source list allows any host: no bare *, https:, http:, blob: or unsafe keyword, and a wildcard only for the R2 host", () => {
+    for (const [name, sources] of directives) {
+      for (const source of sources) {
+        expect(["*", "https:", "http:", "blob:", "'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'wasm-unsafe-eval'"], `${name} ${source}`).not.toContain(source);
+        if (source.includes("*")) expect(source, name).toBe("https://*.r2.cloudflarestorage.com");
+      }
+    }
   });
 });
