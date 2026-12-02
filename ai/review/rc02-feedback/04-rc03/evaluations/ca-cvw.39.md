@@ -57,3 +57,24 @@ Non-blocking:
 ## CI
 
 CI did not run on the evaluator's push (`44de56fa`). The PR conflicts with `main` in `docs/decisions/decision-log.md`, because other DEC entries were merged in parallel, and GitHub does not start `pull_request` workflows for a conflicting PR. The implementer resolves the conflict when fixing F1 and F2; the evaluator did not, because that would change the implementer's decision-log text. Once the conflict is resolved, the unit step is expected to fail on F1's red test only, until F1 is fixed. The local runs above are the evidence for this verdict.
+
+## Re-evaluation (head `bae691e8`: fix `002f2191` plus a merge of `main`)
+
+### Verdict: PASS (no blocking findings; three non-blocking carried over)
+
+- **F1: fixed.** `no-raw-html.ts` now reads each inserted value as a space: templates are joined with `" "`, and a value in a concatenation adds `" "`. The fix applies to server and shared code. The evaluator's `ok-units.ts` test is unchanged and passes.
+- **F2: fixed.** The shared-code bullet in `pages-and-headers.md` now says `verify` rejects the common forms but not all of them, and lists `.join()`, `.concat()`, a `let` built up step by step, and a tag name given as a value. DEC-0842 has a "Known limits" bullet (which adds values returned from functions) and an F1 bullet that refines DEC-0839's "interpolations removed" reading. check.md says the same constructs are not followed in shared code as on the server. Rule 10 still holds: the file keeps its opening and stopping lines, and no test rule changed.
+- **No false negative from the space.** New evaluator suite "markup split around a value is still rejected (re-evaluation, DEC-0842)", run in server and shared code. Each of these gets exactly one report: `<div ${a}>`, `<input${a}>`, `"<div " + a + ">"`, `"<input" + a + ">"`, and `${x}<br>`. `"<" + String(n) + "ms"` is accepted. **Red first:** with the pre-fix rule (`44de56fa`), the two `ok-cat-units.ts` cases and `ok-units.ts` failed. The split-markup cases passed under both rules, because they guard against a regression rather than test new behaviour. A tag name given as a value (`<${t}>`) was never rejected, before or after the fix. It is a documented limit (DEC-0842), so the suite doesn't assert it.
+- **Tests:** the evaluator's earlier suite survived the merge unchanged. `no-raw-html.unit.test.ts` passes 60/60.
+- **Rule 8:** the F1 fix changes no once-green assertion. The only expected result that changed is `ok-units.ts`, which was red, not once-green.
+
+Non-blocking (carried over, no action needed): N-1 (`Array<string>` and `a<b ` in text are still rejected; the WP-03 N-4 class); N-3 (test files under `src/shared` are judged as shared code). New, minor: a value placed before a tag name, as in `` `<${p}div>` ``, now reads `< div>` and passes, where the old glued reading caught it. This form is unrealistic (a tag-name prefix is the same case as "a tag name given as a value", already a limit), so no action is needed. N-2 is resolved: the limit is now listed.
+
+### Local runs (official `node:22.22.0-bookworm` image)
+
+- Unit: `packages/framework/src/check`, `tests/skill`, `packages/framework/test/fixtures`: 27 files, 402 tests, green.
+- Integration: `packages/framework/test/integration/check` and `tests/skill`: 184 of 185 non-skipped tests passed. The one failure is `example-pages.test.ts` (SKILL-AC-004): `browserType.launch: Executable doesn't exist at /tmp/.cache/ms-playwright/...`. Chromium isn't installed in the throwaway container, which is an environment gap and unrelated to this PR. CI runs it with browsers installed and it is green there.
+
+### CI
+
+`bae691e8`: classify, checks, compliance and verify all passed. The evaluator's re-evaluation push is recorded in the PR comment.

@@ -370,3 +370,52 @@ describe("[CHECK-AC-001] no-raw-html shared code: evaluator edge cases (DEC-0842
     expect(forFile(diagnostics, file), JSON.stringify(forFile(diagnostics, file))).toEqual([]);
   });
 });
+
+/**
+ * Re-evaluation cases (ca-cvw.39, after the F1 fix "each inserted value is read as a space",
+ * DEC-0842): the space must not hide markup split around a value, in server or shared code.
+ * - rejected: an attribute value inserted after the tag name with or without a space
+ *   (`<div ${a}>`, `<input${a}>`), the same by concatenation (`"<div " + a + ">"`,
+ *   `"<input" + a + ">"`), and markup in the last text piece after a value;
+ * - accepted: a less-than label built by concatenation (`"<" + n + "ms"`), which the old
+ *   glued reading took as the tag `<ms`;
+ * - not asserted: a tag name given as a value (`<${t}>`), a documented limit (DEC-0839, DEC-0842).
+ */
+const SPLIT = (where: "server" | "shared"): Record<string, string> => ({
+  [`src/${where}/split-tpl-space.ts`]: `export const d = (a: string, x: string): string => \`<div \${a}>\${x}\`;\n`,
+  [`src/${where}/split-tpl-glued.ts`]: `export const i = (a: string): string => \`<input\${a}>\`;\n`,
+  [`src/${where}/split-cat-space.ts`]: `export const d = (a: string): string => "<div " + a + ">";\n`,
+  [`src/${where}/split-cat-glued.ts`]: `export const i = (a: string): string => "<input" + a + ">";\n`,
+  [`src/${where}/split-tail.ts`]: `export const t = (x: string): string => \`\${x}<br>\`;\n`,
+  [`src/${where}/ok-cat-units.ts`]: `export const latency = (n: number): string => "<" + String(n) + "ms";\n`,
+});
+
+describe("[CHECK-AC-001] no-raw-html: markup split around a value is still rejected (re-evaluation, DEC-0842)", () => {
+  let app: CheckApp;
+  let diagnostics: CheckDiagnostic[];
+
+  beforeAll(async () => {
+    app = await createCheckApp({ ...SPLIT("server"), ...SPLIT("shared") });
+    diagnostics = await app.lint();
+  }, 120_000);
+
+  afterAll(async () => {
+    await app.dispose();
+  });
+
+  const rule = "prototype-framework/no-raw-html";
+  const raw = (file: string): CheckDiagnostic[] => forFile(diagnostics, file).filter((d) => d.rule === rule);
+
+  for (const where of ["server", "shared"] as const) {
+    for (const name of ["split-tpl-space", "split-tpl-glued", "split-cat-space", "split-cat-glued", "split-tail"]) {
+      const file = `src/${where}/${name}.ts`;
+      it(`rejects ${file} (one report)`, () => {
+        expect(raw(file), JSON.stringify(forFile(diagnostics, file))).toHaveLength(1);
+      });
+    }
+    it(`accepts src/${where}/ok-cat-units.ts ("<" + n + "ms" is not the tag <ms)`, () => {
+      const file = `src/${where}/ok-cat-units.ts`;
+      expect(raw(file), JSON.stringify(forFile(diagnostics, file))).toEqual([]);
+    });
+  }
+});
