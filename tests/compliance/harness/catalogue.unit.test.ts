@@ -142,7 +142,9 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-061 (a cloud command behind a declared proxy, DEC-0903): 25.
     // Then plus E2E-057 (starter names, DEC-0898): 27.
     // Then plus E2E-045 (the app's e2e layer, DEC-0873): 28.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(28);
+    // Then plus E2E-089 (a fresh checkout: readiness and setup, DEC-0963): 29.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(29);
+    expect(ids).toContain("E2E-089");
     expect(ids).toContain("E2E-045");
     expect(ids).toContain("E2E-020");
     expect(ids).toContain("E2E-061");
@@ -166,7 +168,9 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus SEC-AC-006 (generated secrets, DEC-0854) and SEC-AC-007 (secrets list, DEC-0855): 147.
     // Then plus CLI-AC-011 (the declared proxy, DEC-0902): 148.
     // Then plus CLI-AC-012 (subset runs and cause-first failures, DEC-0862, DEC-0863): 149.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(149);
+    // Then plus CLI-AC-013 (doctor and setup, DEC-0963): 150.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(150);
+    expect(ids).toContain("CLI-AC-013");
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");

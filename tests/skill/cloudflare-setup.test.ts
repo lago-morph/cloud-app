@@ -116,6 +116,16 @@ describe("SKILL: Cloudflare setup in the router", () => {
     expect(sentenceWith(all, [/npm/i, /newer|new release|latest/i, /once per session/i]), "the newer-npm-release suggestion once per session").toBeDefined();
   });
 
+  it(tag("SKILL-AC-007", "the first step also runs the read-only readiness check npm run doctor, relays each miss with its fix, and never runs setup or installs a browser without the user's yes (PL-38, PL-39; DEC-0961)"), () => {
+    const first = sentenceWith(all, [/first step/i, /session/i, /npm run doctor/]);
+    expect(first, "one sentence makes npm run doctor part of the first step of every session").toBeDefined();
+    expect(sentenceWith(all, [/miss/i, /fix/i]), "relay each miss with the fix it names").toBeDefined();
+    expect(sentenceWith(all, [/never/i, /setup/, /browser/i, /user's yes/i]), "never setup or a browser install without the user's yes").toBeDefined();
+    expect(sentenceWith(all, [/node_modules/, /npm install/, /npm run setup/]), "on a checkout without node_modules, the setup request is npm install, then npm run setup").toBeDefined();
+    const local = flat(read(join(SKILL_DIR, "reference", "local-development.md")));
+    for (const needle of ["npm run doctor", "npm run setup", "npm run setup -- --install-browser", "doctor:app", "setup:app", "changes nothing"]) expect(local, `local-development.md names ${needle}`).toContain(needle);
+  });
+
   it(tag("SKILL-AC-007", "a release candidate is evaluated on npm's next, linking the reference that gives the create and upgrade commands (DEC-0806)"), () => {
     const raw = routerText();
     const line = raw.split("\n").find((l) => /release candidate/i.test(l) && /`next`|@next/.test(l) && /\]\((?:reference\/)?[^)]+\.md[^)]*\)/.test(l));

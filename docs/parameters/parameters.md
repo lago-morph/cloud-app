@@ -166,6 +166,7 @@ Deferred to a later release (DEC-0508): these parameters belong to the AWS targe
 | PAR-071 | Maximum size of each capability reference document | 12,000 UTF-8 bytes | ai-proposed | |
 | PAR-072 | Maximum size of each complete example | 20,000 UTF-8 bytes | ai-proposed | |
 | PAR-371 | Time limit of each `version-check` network lookup | 5 seconds | ai-proposed | The npm registry's latest version and the release tag's CHANGELOG (DEC-0594). A lookup that fails or runs out of time skips the npm row quietly. |
+| PAR-556 | Time limit of an app's own readiness check (`doctor:app`) under `doctor` | 60 seconds | ai-proposed | `APP_CHECK_TIMEOUT_MS` (`cli/commands/doctor.ts`; DEC-0960). Past it the check and its child processes are stopped and the check counts as missing. Long enough for a check that starts a local service and stops it; `setup:app` has no limit. |
 
 ## Testing
 

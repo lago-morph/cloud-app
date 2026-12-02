@@ -1,6 +1,6 @@
 # Local development
 
-Read this when you start a new app (also on a release candidate), upgrade one, run an app on your machine, reset local data, set a local secret, or look at local logs. Nothing here needs a cloud account or network access to a cloud.
+Read this when you start a new app (also on a release candidate) or work on a fresh checkout of one, upgrade one, run an app on your machine, reset local data, set a local secret, or look at local logs. Nothing here needs a cloud account or network access to a cloud.
 
 ## Starting a new app
 
@@ -32,6 +32,16 @@ Then:
 2. Replace the template's notes, status and files code with your own, keeping the layout (`src/app.ts`, `src/server/`, `src/client/`, `src/shared/`, `tests/`, `tests/smoke/`, `config/`, `migrations/`).
 3. Never change the versions of `@lago-morph/prototype-framework`, `hono`, `zod`, `typescript`, `vite` or `vitest` in `package.json`. `verify` checks the installed `zod` against the framework's pin.
 
+## A fresh checkout: readiness and setup
+
+`npm run doctor` (readiness) checks whether this checkout can support work and changes nothing: Node in range, dependencies installed, a local value for each declared secret, the e2e-ui browser (or the `APP_E2E_BROWSER` override, which it names), where the cloud credentials come from (never their values), whether a proxy is declared, and the app's own checks. Each line is `ok`, `missing` (with a `fix:` line), `unchecked` or `note`; it ends with `Ready` or `Not ready`. Relay each miss with its fix and ask the user before running any fix.
+
+- **Setup** is one request, only when the user asks: `npm run setup` installs missing dependencies, sets a random local value in `.dev.vars` for each secret without one, and runs the app's own setup steps. It writes only inside the app, does only what is missing, and ends with the readiness report; run it again whenever asked. For a real key of an outside service, the user sets it with `npm run secrets -- set <name> --target local --stage local`.
+- **Before `npm install`** (no `node_modules`), `doctor` cannot run: tell the user the checkout is not set up, and that the setup request is `npm install`, then `npm run setup`.
+- **Outside the app** needs its own yes: the pinned Chromium for e2e-ui is installed only by `npm run setup -- --install-browser` (it writes the machine's browser cache); otherwise set `APP_E2E_BROWSER` to a Chromium-based browser already on the machine. A Node outside the range is the user's to change.
+- **Cloud credentials** missing are only a note (local work does not need them); they come from the owner's Cloudflare setup ([owner-tasks.md](owner-tasks.md) §2), not from `setup`.
+- **The app's own checks and steps:** an app that needs more (a local service that must start, a fixture download) adds a `doctor:app` script to `package.json`, a read-only check that exits non-zero with a message when something is missing (run with a 60-second limit), and a `setup:app` script that fixes it and is safe to repeat. Keep `doctor:app` read-only; it never prints a secret.
+
 ## Release candidates (`next`)
 
 Framework releases come first as release candidates `X.Y.Z-rcNN` on npm's dist-tag `next`; `latest` keeps the last final release. When the user says they are evaluating a development release or a release candidate:
@@ -49,6 +59,8 @@ Run them in the app directory, as `npm run <command>` (flags after `--`) or `npm
 
 | Command | Does |
 | --- | --- |
+| `doctor` | The readiness check: what this checkout lacks and the fix for each; changes nothing ([above](#a-fresh-checkout-readiness-and-setup)) |
+| `setup [--install-browser]` | Dependencies, missing local secrets, the app's `setup:app`; the browser only with the flag and the user's yes |
 | `dev` | Applies pending migrations to the local database, generates missing local framework keys into `.dev.vars`, and serves the app at the printed `http://localhost:<port>/` |
 | `verify` | Type checks, portability rules, migration checker, then your tests on SQLite and on Postgres. Must pass before you call work done |
 | `test [files…] [-t <name>] [--dialect sqlite\|postgres\|both]` | Runs only those test files (or `tests/` folders) and tests, as `verify` runs them, on SQLite unless `--dialect` says otherwise: `npm test -- tests/notes.test.ts`. For the edit-test loop; never replaces `verify` ([testing.md](testing.md)) |
