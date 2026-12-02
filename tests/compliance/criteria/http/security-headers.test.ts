@@ -42,6 +42,9 @@ describe("HTTP: security headers on the shell, static files and Worker responses
     expect(security(api.headers), "API route").toEqual(EXPECTED);
     const deep = c.expectStatus(await c.get("/http-ac-010/deep/link", { headers: NAVIGATE }), 200);
     expect(security(deep.headers), "deep link").toEqual(EXPECTED);
+    // The client page for a deep link under `/reports/*` gets that pattern's headers, not the shell's (WP-14 evaluation B-2).
+    const report = c.expectStatus(await c.get("/reports/http-ac-011", { headers: NAVIGATE }), 200);
+    expect(security(report.headers), "deep link under /reports/*").toEqual({ ...EXPECTED, "referrer-policy": "same-origin", "x-content-type-options": null });
     const status = c.expectStatus(await c.get("/status", { headers: NAVIGATE }), 200);
     expect(security(status.headers), "/status").toEqual({ ...EXPECTED, "referrer-policy": "no-referrer" });
   });

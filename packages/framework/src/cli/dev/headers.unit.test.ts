@@ -17,10 +17,11 @@ describe("clientServerHeaders", () => {
     for (const url of ["/", "/notes/4?tab=a", "/src/client/main.ts", "/caf%C3%A9"]) expect(clientServerHeaders(url, undefined)).toEqual(defaultSecurityHeaders());
   });
 
-  it("applies the app's option by path, decoded and without the query", () => {
-    const option = { "/café/*": { "Referrer-Policy": null }, "/embed": { "X-Frame-Options": "SAMEORIGIN" } };
-    expect(clientServerHeaders("/caf%C3%A9/x", option)).not.toHaveProperty("referrer-policy");
+  it("applies the app's option by the raw path, as Cloudflare's _headers does, without the query (WP-14 evaluation B-3)", () => {
+    const option = { "/docs/*": { "Referrer-Policy": null }, "/embed": { "X-Frame-Options": "SAMEORIGIN" } };
+    expect(clientServerHeaders("/docs/a%20b", option)).not.toHaveProperty("referrer-policy");
     expect(clientServerHeaders("/embed?x=1", option)["x-frame-options"]).toBe("SAMEORIGIN");
+    expect(clientServerHeaders("/%65mbed", option)).not.toHaveProperty("x-frame-options");
   });
 
   it("is empty for /api paths: the Worker answers them with its own headers", () => {

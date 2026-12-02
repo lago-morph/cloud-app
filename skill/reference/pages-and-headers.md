@@ -52,12 +52,13 @@ Every response gets these headers: `/api` and page routes, errors and 404s, `ind
 
 | Header | Value |
 | --- | --- |
-| `Content-Security-Policy-Report-Only` | `default-src 'self'`, plus the framework's file storage for uploads and previews, no plugins, no framing (`frame-ancestors 'none'`) |
+| `Content-Security-Policy-Report-Only` | `default-src 'self'`, plus your stage's own file storage host for uploads and previews, no plugins, no framing (`frame-ancestors 'none'`) |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 
 - **Report-only now, enforced later:** in 0.2.0-rc03 the policy only reports, and `X-Frame-Options: DENY` is not sent yet. A later 0.2.0 release candidate enforces both. Then the browser blocks third-party scripts, styles, images and fonts, inline `<script>`/`<style>` and `style="…"`, and framing by any site, until you allow them.
 - **Check now:** open the page with the browser console. Each `[Report Only]` message names something enforcement will block: allow it with `headers`, or remove it.
+- **Except CSS in `dev`:** a CSS file your client imports is injected by `dev` as an inline `<style>`, which is reported there, but a deployed build loads it as a file and is not affected. Do not add `'unsafe-inline'` or drop the CSS for that report; check styles on a deployed `test-` stage.
 - **A route's own header wins.** A header your handler sets is sent as set, and a policy it sets replaces the default policy.
 
 Change them with `headers` in `defineApp`: path patterns (exact, or a prefix ending in `/*`; `/*` is every path) to header values. `null` removes a default. Matching patterns apply in order and a later one wins. They apply to routes, the page and static files alike:
@@ -72,7 +73,7 @@ headers: {
 
 - Your `Content-Security-Policy` replaces the default policy and is enforced at once. To try one first, set it as `Content-Security-Policy-Report-Only`.
 - Allowed: `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `X-Robots-Tag`.
-- `dev` and `deploy` stop with `CORE.MISCONFIGURED` for any other header: `Set-Cookie`, `Cache-Control`, `Content-Type`, `Location`, `Access-Control-*` and unknown names. They also stop for a pattern with `:`, `?`, `#`, spaces or a `*` that is not the final `/*`, for a value with a line break, and for more than 99 patterns. Do not add a `_headers` file to `public/`: the build writes it.
+- `dev` and `deploy` stop with `CORE.MISCONFIGURED` for any other header: `Set-Cookie`, `Cache-Control`, `Content-Type`, `Location`, `Access-Control-*` and unknown names. They also stop for a pattern with any character other than ASCII letters, digits and `-._~!$&'()+,;=@/` (or a `*` that is not the final `/*`), for a value with anything but visible ASCII and inner spaces (no line breaks, no accents or other non-ASCII text, no leading or trailing space), and for more than 99 patterns. Do not add a `_headers` file to `public/`: the build writes it.
 
 ## Examples
 

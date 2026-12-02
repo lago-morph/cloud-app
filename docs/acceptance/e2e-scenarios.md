@@ -338,15 +338,15 @@ Verifies: SYS-REQ-006, SYS-REQ-008
 Where: Local, cloud
 Origin: ai-proposed
 
-Against the reference app, whose `headers` option adds `X-Robots-Tag: noindex` on `/*` and replaces the referrer policy on `/status` (`apps/reference/ROUTES.md` "Headers"), on each target, with HTTP requests and, for what only a browser shows, a browser (HTTP-REQ-009, DEC-0926..DEC-0931):
+Against the reference app, whose `headers` option adds `X-Robots-Tag: noindex` on `/*`, replaces the referrer policy on `/status`, and on `/reports/*` replaces the referrer policy and removes `X-Content-Type-Options` (`apps/reference/ROUTES.md` "Headers"), on each target, with HTTP requests and, for what only a browser shows, a browser (HTTP-REQ-009, DEC-0926..DEC-0931):
 1. Request `/` (the shell), the first script the shell loads (a static file), an API route (with and without a query), the client page for a deep link, and `HEAD /`.
 2. Request `/forbidden-page` (403), an unknown `/api` path, an unknown file and `/api/ref/throw-plain` (500).
-3. Request `/status`, `/status/`, `/statusx` and the redirect `/old-status`.
+3. Request `/status`, `/status/`, `/statusx`, the redirect `/old-status`, and deep links under `/reports/*` (the client page).
 4. In a browser, open a deep link, sign in with the mock, upload a small image, let its preview load, and download it.
 
 Expected errors: the 403, 404 and 500 responses carry the same headers as successful ones.
 
-Pass: every response in steps 1–3 carries `Content-Security-Policy-Report-Only` with the default policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Robots-Tag: noindex`, and neither `Content-Security-Policy` nor `X-Frame-Options` (both off until enforcement, DEC-0926); `/status` alone has `Referrer-Policy: no-referrer`; in step 4 the browser reports no content security policy violation (on Cloudflare the upload and preview use the account's R2 host).
+Pass: every response in steps 1–3 (except where step 3 says otherwise) carries `Content-Security-Policy-Report-Only` with the default policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Robots-Tag: noindex`, and neither `Content-Security-Policy` nor `X-Frame-Options` (both off until enforcement, DEC-0926); `/status` alone has `Referrer-Policy: no-referrer`; the client page for a `/reports/*` deep link has `Referrer-Policy: same-origin` and no `X-Content-Type-Options`, its pattern's headers rather than the shell's (DEC-0932); on Cloudflare the policy also names the stage's own R2 host, never a wildcard; in step 4 the browser reports no content security policy violation (on Cloudflare the upload and preview use the account's R2 host).
 
 ## Retired scenarios
 

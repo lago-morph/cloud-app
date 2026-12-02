@@ -16,21 +16,13 @@ export const HOP_BY_HOP: ReadonlySet<string> = new Set(["connection", "keep-aliv
 /** Headers of the marker response's own (empty) body; the client page brings its own. */
 const MARKER_BODY = new Set([LOCAL_CLIENT_PAGE_HEADER, "content-type", "content-length", "content-encoding", "etag", "last-modified"]);
 
-function pathOf(url: string | undefined): string {
-  const raw = new URL(url ?? "/", "http://localhost").pathname;
-  try {
-    return decodeURI(raw);
-  } catch {
-    return raw;
-  }
-}
-
 /**
  * The headers the client server sets before Vite or the forwarder answers a request: the defaults
- * and the app's option for the path; none under `/api`, which the Worker answers itself.
+ * and the app's option for the raw URL pathname (as the Worker and Cloudflare's `_headers` match it,
+ * WP-14 evaluation B-3); none under `/api`, which the Worker answers itself.
  */
 export function clientServerHeaders(url: string | undefined, option: HeadersOption | undefined): Record<string, string> {
-  const path = pathOf(url);
+  const path = new URL(url ?? "/", "http://localhost").pathname;
   return isApiPath(path) ? {} : headersForPath(path, option);
 }
 

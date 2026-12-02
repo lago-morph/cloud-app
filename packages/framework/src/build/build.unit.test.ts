@@ -159,6 +159,10 @@ describe("buildApp --target cloudflare", () => {
     const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
     writeHeadersFile(assets, option);
     expect(readFileSync(join(assets, "_headers"), "utf8")).toBe(headersFile(option));
+    const withStorage = mkdtempSync(join(tmpdir(), "b16-assets-"));
+    dirs.push(withStorage);
+    writeHeadersFile(withStorage, option, "https://acc123.r2.cloudflarestorage.com");
+    expect(readFileSync(join(withStorage, "_headers"), "utf8")).toBe(headersFile(option, undefined, "https://acc123.r2.cloudflarestorage.com"));
     const shipped = mkdtempSync(join(tmpdir(), "b16-assets-"));
     dirs.push(shipped);
     writeFileSync(join(shipped, "_headers"), "/*\n  X-Test: 1\n");

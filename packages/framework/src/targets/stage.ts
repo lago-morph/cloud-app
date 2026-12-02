@@ -90,6 +90,8 @@ export interface StageOptions {
    * `createTestApp`. Undefined result: the request gets 404.
    */
   readonly clientPage?: (c: RuntimeContext) => Response | undefined | Promise<Response | undefined>;
+  /** The storage origin the default security policy allows (HTTP-REQ-009): the account's R2 host on Cloudflare; none locally. */
+  readonly storageOrigin?: (c: RuntimeContext) => string | undefined;
 }
 
 function requestLog(deployment: ResolvedConfig["deployment"], options: StageOptions): (c: RuntimeContext) => LogService {
@@ -128,6 +130,7 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     secretValues: options.secretValues,
     ...(defined.definition.fallback === undefined ? {} : { fallback: defined.definition.fallback }),
     ...(defined.definition.headers === undefined ? {} : { headers: defined.definition.headers }),
+    ...(options.storageOrigin === undefined ? {} : { storageOrigin: options.storageOrigin }),
     ...(options.clientPage === undefined ? {} : { clientPage: options.clientPage }),
   });
   const auth = createAuthParts({

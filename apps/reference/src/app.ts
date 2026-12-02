@@ -33,6 +33,7 @@ export const app = defineApp({
   headers: {
     "/*": { "X-Robots-Tag": "noindex" },
     "/status": { "Referrer-Policy": "no-referrer" },
+    "/reports/*": { "Referrer-Policy": "same-origin", "X-Content-Type-Options": null },
   },
 });
 

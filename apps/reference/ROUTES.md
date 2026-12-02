@@ -50,6 +50,7 @@ Every response (API and page routes, errors, the client page, static files) carr
 | --- | --- |
 | `/*` | `X-Robots-Tag: noindex` |
 | `/status` | `Referrer-Policy: no-referrer` (replaces the default `strict-origin-when-cross-origin`) |
+| `/reports/*` | `Referrer-Policy: same-origin`, and no `X-Content-Type-Options` (a removed default); the client page for a deep link here gets these too |
 
 ## Access levels
 

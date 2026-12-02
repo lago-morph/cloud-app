@@ -69,10 +69,13 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
     const base = prepareDeps();
     await prepareDeploy({ ...base, build: async (o) => ({ ...(await base.build(o)), headers: option }) })(dir, "cloudflare", "test-abc");
-    expect(readFileSync(join(dir, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(option));
+    expect(readFileSync(join(dir, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(option, undefined, "https://acc123.r2.cloudflarestorage.com"));
     const plain = appDir();
     await prepareDeploy(prepareDeps())(plain, "cloudflare", "test-abc");
-    expect(readFileSync(join(plain, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(undefined));
+    expect(readFileSync(join(plain, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(undefined, undefined, "https://acc123.r2.cloudflarestorage.com"));
+    const noAccount = appDir();
+    await prepareDeploy(prepareDeps({ accountId: undefined }))(noAccount, "cloudflare", "test-abc");
+    expect(readFileSync(join(noAccount, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(undefined));
   });
 
   it("an app without a client (no index.html) deploys without static assets", async () => {

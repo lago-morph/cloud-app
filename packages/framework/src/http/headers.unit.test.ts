@@ -17,12 +17,14 @@ import { FrameworkError } from "../core/errors.js";
 import {
   applySecurityHeaders,
   checkHeadersOption,
+  contentSecurityPolicy,
   DEFAULT_CONTENT_SECURITY_POLICY,
   DEFAULT_CSP_ENFORCED,
   defaultSecurityHeaders,
   headersFile,
   headersForPath,
   MAX_HEADER_PATTERNS,
+  storageOrigin,
 } from "./headers.js";
 
 const CSP = DEFAULT_CONTENT_SECURITY_POLICY;
@@ -49,15 +51,33 @@ describe("defaultSecurityHeaders", () => {
     });
   });
 
-  it("the policy is self-only, refuses framing, and allows the framework's own R2 transfers", () => {
-    expect(CSP).toContain("default-src 'self'");
-    expect(CSP).toContain("frame-ancestors 'none'");
-    expect(CSP).toContain("object-src 'none'");
-    expect(CSP).toMatch(/connect-src 'self' https:\/\/\*\.r2\.cloudflarestorage\.com/);
+  it("the policy is self-only and refuses framing; without a storage origin it names no other host", () => {
+    expect(CSP).toBe("default-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
+    expect(contentSecurityPolicy(undefined)).toBe(CSP);
+  });
+
+  it("with the stage's storage origin (its own R2 account host), transfers, image and media sources may use that host only (WP-14 evaluation N-1)", () => {
+    const store = "https://acc123.r2.cloudflarestorage.com";
+    const policy = contentSecurityPolicy(store);
+    expect(policy).toContain(`connect-src 'self' ${store};`);
     // Download tickets shown in the page (an <img> preview, a <video>) load from the same host.
-    expect(CSP).toMatch(/img-src 'self' data: https:\/\/\*\.r2\.cloudflarestorage\.com/);
-    expect(CSP).toMatch(/media-src 'self' https:\/\/\*\.r2\.cloudflarestorage\.com/);
-    expect(CSP).not.toMatch(/unsafe-inline|unsafe-eval/);
+    expect(policy).toContain(`img-src 'self' data: ${store};`);
+    expect(policy).toContain(`media-src 'self' ${store};`);
+    expect(policy).not.toContain("*");
+    expect(defaultSecurityHeaders(false, store)["content-security-policy-report-only"]).toBe(policy);
+    expect(headersForPath("/", undefined, true, store)["content-security-policy"]).toBe(policy);
+    expect(headersFile(undefined, false, store)).toContain(`  Content-Security-Policy-Report-Only: ${policy}\n`);
+  });
+
+  it("storageOrigin: the R2 S3 host of the account, or none", () => {
+    expect(storageOrigin("acc123")).toBe("https://acc123.r2.cloudflarestorage.com");
+    expect(storageOrigin("")).toBeUndefined();
+    expect(storageOrigin(undefined)).toBeUndefined();
+    expect(storageOrigin("evil.example/x")).toBeUndefined();
+  });
+
+  it("refuses :splat in a value: Cloudflare would put the request path there (WP-14 evaluation N-5)", () => {
+    expect(refusal({ "/*": { "X-Robots-Tag": "noindex :splat" } })).toMatch(/:splat/);
   });
 
   it("defaults to the switch's value", () => {
@@ -191,6 +211,13 @@ describe("checkHeadersOption", () => {
     expect(message).toContain("X-Powered-By");
     expect(message).toMatch(/unknown/);
     expect(message).toContain("Content-Security-Policy");
+  });
+
+  it("accepts only characters a URL path keeps literally, so the Worker and _headers read a pattern alike (WP-14 evaluation B-3)", () => {
+    expect(() => checkHeadersOption({ "/a-b_c.d~e!$&'()+,;=@/X9/*": {} })).not.toThrow();
+    for (const pattern of ["/café/*", "/caf%C3%A9/*", "/a%20b", "/</*", "/a|b", "/a^b", "/a{b}", "/a\"b", "/a`b", "/a\\b", "/a[b]"]) {
+      expect(refusal({ [pattern]: {} }), pattern).toMatch(/pattern/);
+    }
   });
 
   it.each(["docs/*", "/docs*", "/*/x", "/a/*/b", "/:id", "/a?b", "/a#b", "", "/a b", "/a\nb"])("refuses the malformed pattern %j", (pattern) => {

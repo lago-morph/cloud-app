@@ -17,12 +17,26 @@ import { matchesPathPattern } from "./fallback.js";
 export const DEFAULT_CSP_ENFORCED = false;
 
 /**
- * The default policy: the app's own origin only, plus the account's R2 host for what the
- * framework's own file transfers load (FILES tickets: `uploadFile` connects there, a download URL
- * may be an image or media source); `data:` images; no plugins; no framing (`frame-ancestors 'none'`).
+ * The default policy: the app's own origin only, plus the stage's storage origin when it has one
+ * (on Cloudflare its own account's R2 host, where the framework's file transfers go: `uploadFile`
+ * connects there, a download URL may be an image or media source); `data:` images; no plugins; no
+ * framing (`frame-ancestors 'none'`).
  */
-export const DEFAULT_CONTENT_SECURITY_POLICY =
-  "default-src 'self'; connect-src 'self' https://*.r2.cloudflarestorage.com; img-src 'self' data: https://*.r2.cloudflarestorage.com; media-src 'self' https://*.r2.cloudflarestorage.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+export function contentSecurityPolicy(storage: string | undefined): string {
+  const store = storage === undefined ? "" : ` ${storage}`;
+  return `default-src 'self'; connect-src 'self'${store}; img-src 'self' data:${store}; media-src 'self'${store}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+}
+
+/** The default policy of a stage without a storage origin (locally, file transfers are same-origin). */
+export const DEFAULT_CONTENT_SECURITY_POLICY = contentSecurityPolicy(undefined);
+
+/**
+ * The storage origin of a Cloudflare stage: the R2 S3 host of its account (FILES tickets address
+ * `https://<account>.r2.cloudflarestorage.com`); undefined without a well-formed account ID.
+ */
+export function storageOrigin(accountId: string | undefined): string | undefined {
+  return accountId !== undefined && /^[A-Za-z0-9]+$/.test(accountId) ? `https://${accountId}.r2.cloudflarestorage.com` : undefined;
+}
 
 /** Cloudflare's `_headers` limit is 100 rules; the default rule takes one (PAR-540). */
 export const MAX_HEADER_PATTERNS = 99;
@@ -66,11 +80,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** An exact path, or a prefix ending in `/*`; written as Cloudflare's `_headers` reads it literally. */
+/**
+ * An exact path, or a prefix ending in `/*`, made only of characters a URL path keeps literally
+ * (ASCII letters, digits and `-._~!$&'()+,;=@/`): the Worker matches the raw URL pathname and
+ * Cloudflare's `_headers` does too, so both read the pattern alike (WP-14 evaluation B-3).
+ */
 function validPattern(pattern: string): boolean {
-  if (!pattern.startsWith("/")) return false;
   const body = pattern.endsWith("/*") ? pattern.slice(0, -1) : pattern;
-  return !/[*:?#\s]/.test(body) && !/[\u0000-\u001f\u007f]/.test(body);
+  return /^\/[A-Za-z0-9\-._~!$&'()+,;=@/]*$/.test(body);
+}
+
+/**
+ * A value a response header carries unchanged on every target: visible ASCII and inner spaces, no
+ * leading or trailing space (WP-14 evaluation B-1). `Headers` refuses characters above U+00FF, and
+ * U+0080..U+00FF would go out as Latin-1 from the Worker but UTF-8 from `_headers`.
+ */
+function validValue(value: string): boolean {
+  return /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/.test(value);
 }
 
 /**
@@ -88,7 +114,7 @@ export function checkHeadersOption(option: unknown): void {
   }
   for (const pattern of patterns) {
     if (!validPattern(pattern)) {
-      throw misconfigured(`path pattern ${JSON.stringify(pattern)} is malformed: write an exact path (/help) or a prefix ending in /* (/docs/*), without spaces, ":", "?", "#" or another "*"`);
+      throw misconfigured(`path pattern ${JSON.stringify(pattern)} is malformed: write an exact path (/help) or a prefix ending in /* (/docs/*), using only ASCII letters, digits and -._~!$&'()+,;=@/ (no spaces, ":", "?", "#", "%", non-ASCII characters or another "*")`);
     }
     const entries = option[pattern];
     if (!isRecord(entries)) throw misconfigured(`headers for ${JSON.stringify(pattern)} must be an object of header names to values`);
@@ -102,19 +128,23 @@ export function checkHeadersOption(option: unknown): void {
       if (seen.has(lower)) throw misconfigured(`${canonical} is given twice for ${JSON.stringify(pattern)}`);
       seen.add(lower);
       if (value === null) continue;
-      if (typeof value !== "string" || value.trim() === "" || /[\u0000-\u001f\u007f]/.test(value)) {
-        throw misconfigured(`${canonical} for ${JSON.stringify(pattern)} must be a non-empty single-line string, or null to remove the default`);
+      if (typeof value !== "string" || !validValue(value)) {
+        throw misconfigured(
+          `${canonical} for ${JSON.stringify(pattern)} must be a non-empty string of visible ASCII characters and inner spaces (no line breaks, no leading or trailing space, no other characters), or null to remove the default`,
+        );
       }
+      if (value.includes(":splat")) throw misconfigured(`${canonical} for ${JSON.stringify(pattern)} may not contain ":splat": Cloudflare would replace it with the request path`);
       if (`  ${canonical}: ${value}`.length > MAX_LINE) throw misconfigured(`${canonical} for ${JSON.stringify(pattern)} is longer than Cloudflare's 2,000 characters per header line`);
     }
   }
 }
 
 /** The framework's default set, by lower-case name, for the switch's position. */
-export function defaultSecurityHeaders(enforced: boolean = DEFAULT_CSP_ENFORCED): Readonly<Record<string, string>> {
+export function defaultSecurityHeaders(enforced: boolean = DEFAULT_CSP_ENFORCED, storage?: string): Readonly<Record<string, string>> {
+  const policy = contentSecurityPolicy(storage);
   return enforced
-    ? { [CSP]: DEFAULT_CONTENT_SECURITY_POLICY, "x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
-    : { [CSP_REPORT_ONLY]: DEFAULT_CONTENT_SECURITY_POLICY, "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" };
+    ? { [CSP]: policy, "x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
+    : { [CSP_REPORT_ONLY]: policy, "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" };
 }
 
 /** The default headers a `Content-Security-Policy` entry of the app replaces (the policy under either name). */
@@ -128,8 +158,8 @@ function replacedBy(lower: string, enforced: boolean): readonly string[] {
  * its order (a later one wins): a value sets the header, `null` removes it. The app's
  * `Content-Security-Policy` replaces the default policy, report-only or not. Lower-case names.
  */
-export function headersForPath(path: string, option: HeadersOption | undefined, enforced: boolean = DEFAULT_CSP_ENFORCED): Record<string, string> {
-  const result: Record<string, string> = { ...defaultSecurityHeaders(enforced) };
+export function headersForPath(path: string, option: HeadersOption | undefined, enforced: boolean = DEFAULT_CSP_ENFORCED, storage?: string): Record<string, string> {
+  const result: Record<string, string> = { ...defaultSecurityHeaders(enforced, storage) };
   for (const [pattern, entries] of Object.entries(option ?? {})) {
     if (!matchesPathPattern(path, pattern)) continue;
     for (const [name, value] of Object.entries(entries)) {
@@ -162,9 +192,9 @@ function written(lower: string): string {
  * rule per pattern in the option's order, each detaching (`! Name`) what it changes before setting
  * it, because Cloudflare joins repeated headers with a comma and applies rules in file order.
  */
-export function headersFile(option: HeadersOption | undefined, enforced: boolean = DEFAULT_CSP_ENFORCED): string {
+export function headersFile(option: HeadersOption | undefined, enforced: boolean = DEFAULT_CSP_ENFORCED, storage?: string): string {
   const lines = ["# Generated by the framework build (HTTP-REQ-009). Do not edit; set headers with defineApp's headers option.", "/*"];
-  for (const [name, value] of Object.entries(defaultSecurityHeaders(enforced))) lines.push(`  ${written(name)}: ${value}`);
+  for (const [name, value] of Object.entries(defaultSecurityHeaders(enforced, storage))) lines.push(`  ${written(name)}: ${value}`);
   for (const [pattern, entries] of Object.entries(option ?? {})) {
     const rule: string[] = [];
     for (const [name, value] of Object.entries(entries)) {

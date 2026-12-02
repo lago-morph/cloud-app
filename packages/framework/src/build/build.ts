@@ -87,7 +87,7 @@ export const HEADERS_FILE = "_headers";
  * without running the Worker. A `_headers` the app shipped (from `public/`) is refused: the option
  * is the one place headers are set, so Worker responses and files agree.
  */
-export function writeHeadersFile(assetsDirectory: string, option: HeadersOption | undefined): void {
+export function writeHeadersFile(assetsDirectory: string, option: HeadersOption | undefined, storage?: string): void {
   const file = join(assetsDirectory, HEADERS_FILE);
   if (existsSync(file)) {
     throw new FrameworkError(
@@ -96,7 +96,7 @@ export function writeHeadersFile(assetsDirectory: string, option: HeadersOption 
     );
   }
   mkdirSync(assetsDirectory, { recursive: true });
-  writeFileSync(file, headersFile(option));
+  writeFileSync(file, headersFile(option, undefined, storage));
 }
 
 function importPath(fromDir: string, file: string): string {

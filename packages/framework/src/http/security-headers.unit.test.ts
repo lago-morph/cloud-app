@@ -92,3 +92,23 @@ describe("evaluator: a header the route set wins over the app's option too", () 
     expect(securityOf(head)).toEqual(securityOf(get));
   });
 });
+
+describe("the path the option matches", () => {
+  it("is the raw URL pathname, as Cloudflare's _headers matches it, not the decoded routing path (WP-14 evaluation B-3)", async () => {
+    const h = app({ "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } });
+    expect((await h.request("/embed/x")).headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    const encoded = await h.request("/%65mbed/x");
+    expect(encoded.status).toBe(200);
+    expect(encoded.headers.get("x-frame-options")).toBeNull();
+  });
+});
+
+describe("the stage's storage origin", () => {
+  it("goes into the default policy when the runtime names one (WP-14 evaluation N-1)", async () => {
+    const h = new Hono();
+    h.use(securityHeaders(undefined, () => "https://acc123.r2.cloudflarestorage.com"));
+    h.get("/json", (c) => c.json({}));
+    const policy = (await h.request("/json")).headers.get("content-security-policy-report-only") ?? "";
+    expect(policy).toContain("connect-src 'self' https://acc123.r2.cloudflarestorage.com;");
+  });
+});

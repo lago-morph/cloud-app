@@ -9,7 +9,8 @@
  *   client page for a deep link each carry the framework defaults (policy report-only in this
  *   release, no `X-Frame-Options`) plus the app's `/*` header;
  * - expected errors: a 403 page, an API 404, an unknown file's 404 and an API error carry them too;
- * - edge cases (resources/edge-cases.md): HEAD; a query string; the `/status` pattern overriding a
+ * - edge cases (resources/edge-cases.md): HEAD; a query string; the client page for a deep link under
+ *   `/reports/*` (that pattern's replacement and removal, not the shell's headers); the `/status` pattern overriding a
  *   default on its exact path only (`/status/` and `/statusx` keep the default); the `/old-status`
  *   redirect. Not applicable: paging, time, sizes, concurrency (headers are per response, stateless).
  */
@@ -19,12 +20,15 @@ import { randomSuffix } from "./support/apps.js";
 
 const NAVIGATE = { accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" };
 
-/** The framework's default policy in this release (packages/framework/src/http/headers.ts). */
+/**
+ * The framework's default policy in this release (packages/framework/src/http/headers.ts): on
+ * Cloudflare it also allows the stage's own R2 account host (one host, no wildcard); locally none.
+ */
 const POLICY =
-  "default-src 'self'; connect-src 'self' https://*.r2.cloudflarestorage.com; img-src 'self' data: https://*.r2.cloudflarestorage.com; media-src 'self' https://*.r2.cloudflarestorage.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  /^default-src 'self'; connect-src 'self'(?<s1> https:\/\/[A-Za-z0-9]+\.r2\.cloudflarestorage\.com)?; img-src 'self' data:\k<s1>; media-src 'self'\k<s1>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'$/;
 
 const EXPECTED = {
-  "content-security-policy-report-only": POLICY,
+  "content-security-policy-report-only": expect.stringMatching(POLICY) as unknown as string,
   "content-security-policy": null,
   "x-frame-options": null,
   "x-content-type-options": "nosniff",
@@ -65,6 +69,17 @@ test(tag("E2E-073", "error responses carry the headers too: a 403 page, API and 
     expect(res.status, path).toBe(status);
     expect(security(res.headers), path).toEqual(EXPECTED);
   }
+});
+
+test(tag("E2E-073", "the client page for a deep link under a pattern gets that pattern's headers, removal included, not the shell's"), async () => {
+  const c = client();
+  const shell = c.expectStatus(await c.get("/", { headers: NAVIGATE }), 200);
+  for (const path of [`/reports/${randomSuffix()}`, `/reports/${randomSuffix()}/deeper?x=1`]) {
+    const deep = c.expectStatus(await c.get(path, { headers: NAVIGATE }), 200);
+    expect(deep.text, `${path} is the client page`).toBe(shell.text);
+    expect(security(deep.headers), path).toEqual({ ...EXPECTED, "referrer-policy": "same-origin", "x-content-type-options": null });
+  }
+  expect(security(shell.headers), "/").toEqual(EXPECTED);
 });
 
 test(tag("E2E-073", "the /status pattern replaces the referrer policy on its exact path only; a redirect keeps the defaults"), async () => {

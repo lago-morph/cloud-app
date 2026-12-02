@@ -21,6 +21,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { buildApp, COMPATIBILITY_DATE, writeHeadersFile, type BuildOptions, type BuildResult } from "../../build/build.js";
+import { storageOrigin } from "../../http/headers.js";
 import type { Target } from "../../core/identity.js";
 import type { Histories } from "../../mig/apply.js";
 import { readHistory } from "../../mig/history.js";
@@ -123,7 +124,7 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
     const built = await deps.build({ appDir, target, stage });
     const assetsDirectory = await deps.buildClient(appDir, join(built.outDir, "client"));
     // Static files and the shell get the security headers without running the Worker (HTTP-REQ-009).
-    if (assetsDirectory !== undefined) writeHeadersFile(assetsDirectory, built.headers);
+    if (assetsDirectory !== undefined) writeHeadersFile(assetsDirectory, built.headers, storageOrigin(deps.accountId));
     const app = built.deployment.app;
     const accountId = deps.accountId ?? "";
     const code: WorkerCode = {

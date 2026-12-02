@@ -4,7 +4,7 @@ Every file below is copied unchanged from the framework's compliance reference a
 
 What it shows:
 
-- `src/app.ts`: `pages` beside `routes`, registering routes outside `/api`; `headers` adding `X-Robots-Tag: noindex` on every path (`/*`) and replacing the default referrer policy on `/status` only. Every response also carries the framework's default security headers ([pages-and-headers.md](../reference/pages-and-headers.md)).
+- `src/app.ts`: `pages` beside `routes`, registering routes outside `/api`; `headers` adding `X-Robots-Tag: noindex` on every path (`/*`), replacing the default referrer policy on `/status` only; and on `/reports/*`, client-routed deep links, replacing one default and removing another (`null`). Every response also carries the framework's default security headers ([pages-and-headers.md](../reference/pages-and-headers.md)).
 - `src/server/routes/pages.ts`: a fixed path that returns the stage's public origin, a redirect, an HTML page with its own status, and a form post (behind the forgery check, like any route).
 
 ## `apps/reference/src/app.ts`
@@ -46,6 +46,7 @@ export const app = defineApp({
   headers: {
     "/*": { "X-Robots-Tag": "noindex" },
     "/status": { "Referrer-Policy": "no-referrer" },
+    "/reports/*": { "Referrer-Policy": "same-origin", "X-Content-Type-Options": null },
   },
 });
 
