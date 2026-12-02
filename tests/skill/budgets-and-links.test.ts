@@ -108,7 +108,7 @@ describe("SKILL: size budgets and links", () => {
     "pages-and-headers.md": ["endpoint-and-page.md"],
     "secrets.md": ["secrets.md"],
     "sql-and-migrations.md": ["notes-sql.md"],
-    "testing.md": ["tests.md"],
+    "testing.md": ["tests.md", "probe.md"],
     "troubleshooting.md": [],
   };
 

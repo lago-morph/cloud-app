@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import { realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +26,7 @@ vi.mock("vite", () => ({
   }),
 }));
 
-const { realDevDeps } = await import("./runtime.js");
+const { clientHtmlFile, realDevDeps } = await import("./runtime.js");
 
 interface ProxyOptions {
   target?: string;
@@ -119,5 +120,37 @@ describe("dev's Vite client server (local.md §2, files.md §2 Local, DEC-0006)"
     // The app's own files, and a sibling directory sharing the prefix, stay watched.
     expect(isIgnored("/apps/one/src/client/main.ts")).toBe(false);
     expect(isIgnored(`${frameworkRoot}-other/x.js`)).toBe(false);
+  });
+});
+
+describe("dev's paths outside /api (DEC-0831)", () => {
+  it("turns Vite's SPA fallback off: paths Vite does not serve go to the Worker", async () => {
+    await startClient();
+    expect(created.at(-1)?.appType).toBe("custom");
+  });
+
+  it("clientHtmlFile finds the client's HTML files as the Cloudflare assets layer serves them, never outside the root", () => {
+    const parent = mkdtempSync(join(tmpdir(), "dev-html-"));
+    const root = join(parent, "client");
+    try {
+      mkdirSync(join(root, "docs"), { recursive: true });
+      mkdirSync(join(root, "node_modules", "pkg"), { recursive: true });
+      writeFileSync(join(root, "index.html"), "<p>entry</p>");
+      writeFileSync(join(root, "about.html"), "<p>about</p>");
+      writeFileSync(join(root, "docs", "index.html"), "<p>docs</p>");
+      writeFileSync(join(root, "node_modules", "pkg", "x.html"), "<p>dep</p>");
+      writeFileSync(join(parent, "outside.html"), "<p>outside</p>");
+      expect(clientHtmlFile(root, "GET", "/")).toBe(join(root, "index.html"));
+      expect(clientHtmlFile(root, "HEAD", "/?x=1")).toBe(join(root, "index.html"));
+      expect(clientHtmlFile(root, "GET", "/about")).toBe(join(root, "about.html"));
+      expect(clientHtmlFile(root, "GET", "/about.html")).toBe(join(root, "about.html"));
+      expect(clientHtmlFile(root, "GET", "/docs/")).toBe(join(root, "docs", "index.html"));
+      for (const url of ["/notes/42", "/docs", "/missing.html", "/../outside.html", "/%2e%2e/outside.html", "/node_modules/pkg/x.html", "/%E0%A4%A"]) {
+        expect(clientHtmlFile(root, "GET", url), url).toBeUndefined();
+      }
+      expect(clientHtmlFile(root, "POST", "/")).toBeUndefined();
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 });

@@ -30,6 +30,15 @@ describe("cloud commands' process environment (DEC-0085, DEC-0107)", () => {
     expect(ran).toBe(true);
   });
 
+  it("probe against a cloud stage, production included, makes the same check, named as probe (DEC-0912)", async () => {
+    let ran = false;
+    const probe = withCloudProcessCheck(async () => ((ran = true), 0), { HTTPS_PROXY: "http://proxy:1" }, "probe");
+    const io = captureIo();
+    expect(await probe(["--target", "cloudflare", "--stage", "prod"], io)).toBe(1);
+    expect(ran).toBe(false);
+    expect(io.err).toMatch(/^probe: .*NODE_USE_ENV_PROXY=1/);
+  });
+
   it("an unknown or missing target is passed through, so smoke reports the usage error itself", async () => {
     let runs = 0;
     const smoke = withCloudProcessCheck(async () => (runs++, 2), { HTTPS_PROXY: "http://proxy:1" });

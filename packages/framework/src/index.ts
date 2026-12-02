@@ -3,9 +3,9 @@
  * docs/contracts/ts/index.d.ts. Re-exports only; each name lives in its component's public.ts.
  */
 export { defineApp } from "./core/public.js";
-export type { AppDefinition, AppEnv, DefinedApp, DeploymentIdentity, RequestVars, Services } from "./core/public.js";
+export type { AppDefinition, AppEnv, ClockService, DefinedApp, DeploymentIdentity, FallbackOptions, RequestVars, Services } from "./core/public.js";
 
-export { FrameworkError, ERROR_CATALOGUE } from "./core/public.js";
+export { FrameworkError, AppError, ERROR_CATALOGUE } from "./core/public.js";
 export type { ErrorCode, ErrorResponseBody } from "./core/public.js";
 
 export { html, jsonBody, queryParams, z } from "./http/public.js";

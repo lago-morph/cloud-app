@@ -266,6 +266,73 @@ Pass:
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
+#### E2E-033 — App-chosen error responses reach the browser client
+Verifies: SYS-REQ-008, SYS-REQ-010
+Where: Local, cloud
+Origin: ai-proposed
+
+On the reference app (DEC-0846, DEC-0848, DEC-0849):
+1. Call `GET /api/ref/app-error`, whose route throws `AppError(502, { message, retryAfter })`, over HTTP, twice.
+2. Call the same route through the package's `/client` `api()` helper.
+
+Expected errors:
+- a route whose `AppError` body carries its own `requestId` (`/api/ref/app-error-own-id`, 422);
+- a framework error (`/api/errors/HTTP.NOT_FOUND`) through `api()`.
+
+Edge cases: an unknown `/api` path still answers the framework's 404 `ErrorResponse`.
+
+Pass: each HTTP response is 502 with exactly the route's body plus that request's own `requestId`, JSON, and `Cache-Control: no-store`; `api()` throws `ApiError` with code `HTTP.APP_ERROR`, status 502, the body (with its `requestId`) as `body` and that ID as `requestId`; the 422 keeps the app's `requestId`, and `api()` reports it as the request ID; the framework error is still `HTTP.NOT_FOUND` with its `ErrorResponse` as `body`; the unknown path is a schema-valid 404 `ErrorResponse`.
+#### E2E-025 — Pages, redirects and the client fallback outside `/api`
+Verifies: SYS-REQ-008
+Where: Local, cloud
+Origin: ai-proposed
+
+Against the reference app's page routes (`apps/reference/ROUTES.md` "Page routes") on each target, with HTTP requests and, for what only a browser shows, a browser (DEC-0831, DEC-0833):
+1. Request the fixed page path `/status`, its redirect `/old-status`, and the page with its own status `/forbidden-page`.
+2. Post the form outside `/api` (`/signout-form`) anonymously and with a mock session.
+3. Navigate (`Accept: text/html`) to `/`, to unclaimed deep links (with a trailing slash, a query, a name starting like `/api`), and open a deep link in a browser.
+4. Request unknown file paths (`.js`, `.css`, `/status.json`), a deep link without `Accept: text/html`, and an unknown `/api` path.
+
+Expected errors: `/forbidden-page` answers 403 with its own HTML; the form post with a session from another origin is refused with `AUTH.REQUEST_FORGERY`; `GET` on the POST-only form is 405 `HTTP.METHOD_NOT_ALLOWED` with `Allow: POST`.
+
+Pass: `/status` answers 200 with `publicOrigin` equal to the origin the run reaches the app at; `/old-status` is a 301 to `/status`, and a browser following it shows `/status`; the anonymous and the same-origin form posts are 303 to `/`; every navigation gets the same client page as `/`, and the browser renders the client at the deep link; every unknown file path and the non-navigation get 404, never the client page; the unknown `/api` path stays a JSON 404 `HTTP.NOT_FOUND`.
+
+#### E2E-065 — Observe a stage from outside with `probe`
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local
+Origin: ai-proposed
+
+On a copy of the template under `dev` (a git repository of its own, so the evidence record names a commit), run `npm run probe -- --target local` (PL-30, DEC-0910, DEC-0914):
+1. with the template's own probe test;
+2. with a probe test added that expects an answer the app does not give;
+3. with a probe test added that sends `POST` to an app route, and another that sends a `cookie` header.
+
+Expected errors: a probe run with no committed tree (tracked files changed) stops before any test runs, names the files, and writes no record.
+
+Pass:
+- step 1 exits 0, its record validates against `evidence.schema.json`, names the command `probe --target local --stage local`, and every result is a passed `probe: …` result;
+- step 2 exits 1 and its record has that test's result `failed`, the others `passed`;
+- step 3 exits 1, and each added test fails with the client's refusal naming its method or header; the refusal is made before anything is sent (the client's integration tests show it against a port where nothing listens).
+
+The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
+#### E2E-049 — Test controls: the app's clock and its state from an e2e test
+Verifies: SYS-REQ-020, SYS-REQ-022, SYS-REQ-025
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, run a copy of the reference app under its own `dev` and, through `./testing`'s `localTestControls`, drive it over HTTP only (DEC-0882):
+1. Set its clock to a leap day, step it a day, step it by 0, set it back before now; read the app's clock (`/api/ref/clock`) after each.
+2. Sign in with the mock, step the clock to just before the session's lifetime (PAR-250), then just past it; return to real time.
+3. Load the reference app's data fixture and a KV entry; step the clock; reset; reset twice more (once with an empty seed); then reset with a seed of one parent and one child row.
+
+Expected errors: a seed naming an unknown table, and clock requests with no operation, two operations, a negative step, a time that is not a number or outside `Date`'s range, or `real` other than `true`, are refused with `HTTP.INVALID_INPUT` and change nothing; a reset or clock request from another origin, or with no `Origin`, is refused with `AUTH.REQUEST_FORGERY` and changes nothing (DEC-0883).
+
+On a test stage: call the same helper with the stage's URL, and send the control requests to the stage directly.
+
+Pass:
+- locally, the app's clock shows each set and step; the session is still signed in just before its lifetime and anonymous just past it; after a reset the app reads no fixture rows, files or KV entry and its clock is real time again; after the seeded reset it reads exactly the seeded rows;
+- on a test stage, the helper refuses the stage's URL before sending anything, the stage answers every control request 404, and its clock is real time.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

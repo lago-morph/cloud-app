@@ -18,6 +18,10 @@
  *    `workers.dev` subdomain redacted (DEC-0086).
  * Exit 0 only when at least one test ran, every test passed, nothing failed outside a test, and
  * the record was written.
+ *
+ * `probe` (PL-30, DEC-0912; `probe.ts`) is the same run with its own `StageTestSpec`: its own glob,
+ * connection variable and provided flag, any cloud stage (production included), and its own name
+ * in the output, result IDs, command and raw log. `smoke`'s behaviour is unchanged.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,6 +45,22 @@ const TEST_STAGE_PREFIX = "test-";
 const DETAIL_MAX = 500;
 
 export type SmokeTestRun = TestRun;
+
+/** What differs between `smoke` and `probe`, which share this runner and its evidence writing (DEC-0912). */
+export interface StageTestSpec {
+  /** The command's name: prefixes its output, result IDs, command line and raw log. */
+  readonly name: string;
+  readonly glob: string;
+  /** `smoke`: cloud stages must be test stages. `probe`: any stage. */
+  readonly testStagesOnly: boolean;
+  /** The flag `inject()` reads in the tests, and the variable holding the connection. */
+  readonly provide: string;
+  readonly connectionEnv: string;
+  /** Appended to the first output line. */
+  readonly note?: string;
+}
+
+export const SMOKE_SPEC: StageTestSpec = { name: "smoke", glob: SMOKE_GLOB, testStagesOnly: true, provide: "prototypeFrameworkSmoke", connectionEnv: SMOKE_CONNECTION_ENV };
 
 export interface DevServerRecord {
   readonly origin: string;
@@ -124,7 +144,7 @@ export function readDeployedOrigin(appDir: string, target: Target, stage: string
 
 // ---------------------------------------------------------------------------------------------
 
-function parseSmokeOptions(args: readonly string[]): { target: Target; stage: string } {
+function parseStageOptions(args: readonly string[]): { target: Target; stage: string } {
   const options = parseOptions(args, ["target", "stage"]);
   const target = options.get("target");
   if (target === undefined) throw new UsageError("--target is missing");
@@ -154,29 +174,35 @@ function subdomainRedactions(origin: string): Redaction[] {
 
 const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim() !== "") ?? text).trim().slice(0, DETAIL_MAX);
 
-function resultsOf(run: SmokeTestRun): EvidenceResult[] {
+function resultsOf(name: string, run: SmokeTestRun): EvidenceResult[] {
   const results: EvidenceResult[] = [];
   for (const t of run.tests) {
-    const id = `smoke: ${t.file} > ${t.name}`;
+    const id = `${name}: ${t.file} > ${t.name}`;
     if (t.state === "passed") results.push({ id, status: "passed" });
     else if (t.state === "failed") results.push({ id, status: "failed", detail: firstLine(t.errors[0] ?? "failed") });
     else results.push({ id, status: "not-run", detail: "skipped" });
   }
-  for (const f of run.fileErrors) results.push({ id: `smoke: ${f.file}`, status: "failed", detail: firstLine(f.message) });
+  for (const f of run.fileErrors) results.push({ id: `${name}: ${f.file}`, status: "failed", detail: firstLine(f.message) });
   return results;
 }
 
 export function smokeCommand(deps: SmokeDeps): Command {
+  return stageTestCommand(deps, SMOKE_SPEC);
+}
+
+/** The shared run of `smoke` and `probe` (DEC-0912). */
+export function stageTestCommand(deps: SmokeDeps, spec: StageTestSpec): Command {
+  const name = spec.name;
   return async (args, io) => {
-    const { target, stage } = parseSmokeOptions(args);
+    const { target, stage } = parseStageOptions(args);
     const appDir = io.cwd;
-    const command = `smoke --target ${target} --stage ${stage}`;
+    const command = `${name} --target ${target} --stage ${stage}`;
     const fail = (text: string): number => {
-      io.stderr(`smoke: ${text}\n`);
+      io.stderr(`${name}: ${text}\n`);
       return EXIT.failed;
     };
 
-    if (target !== "local" && !stage.startsWith(TEST_STAGE_PREFIX)) {
+    if (spec.testStagesOnly && target !== "local" && !stage.startsWith(TEST_STAGE_PREFIX)) {
       return fail(`runs only against test stages (names starting with "${TEST_STAGE_PREFIX}"); ${JSON.stringify(stage)} is a production stage`);
     }
 
@@ -187,7 +213,7 @@ export function smokeCommand(deps: SmokeDeps): Command {
       commit = repo.git.commit();
       const changed = repo.git.changedTrackedFiles();
       if (changed.length > 0) {
-        return fail(`the evidence record names a commit, but tracked files differ from it: ${changed.join(", ")}. Commit (or undo) these changes, then run smoke again`);
+        return fail(`the evidence record names a commit, but tracked files differ from it: ${changed.join(", ")}. Commit (or undo) these changes, then run ${name} again`);
       }
     } catch (error) {
       return fail(`the evidence record names a commit, so the app must be in a git repository with at least one commit (${describeFailure(error)})`);
@@ -196,7 +222,7 @@ export function smokeCommand(deps: SmokeDeps): Command {
     let baseUrl: string | undefined;
     if (target === "local") {
       baseUrl = deps.devServer(appDir)?.origin;
-      if (baseUrl === undefined) return fail("no running `dev` server found for this app: start it with `npm run dev` in another terminal, then run smoke again");
+      if (baseUrl === undefined) return fail(`no running \`dev\` server found for this app: start it with \`npm run dev\` in another terminal, then run ${name} again`);
     } else {
       baseUrl = deps.deployedOrigin(appDir, target, stage);
       if (baseUrl === undefined) return fail(`no recorded deploy output for stage ${stage} on ${target}: deploy it first with \`npm run deploy -- --target ${target} --stage ${stage}\``);
@@ -213,7 +239,7 @@ export function smokeCommand(deps: SmokeDeps): Command {
       log += text;
       io.stderr(text);
     };
-    out(`smoke: running ${SMOKE_GLOB} against ${baseUrl} (target ${target}, stage ${stage})\n`);
+    out(`${name}: running ${spec.glob} against ${baseUrl} (target ${target}, stage ${stage})${spec.note === undefined ? "" : `; ${spec.note}`}\n`);
 
     const connection: SmokeConnection = { target, stage, baseUrl };
     let run: SmokeTestRun;
@@ -229,13 +255,13 @@ export function smokeCommand(deps: SmokeDeps): Command {
       else err(`  FAILED ${t.name}: ${firstLine(t.errors[0] ?? "failed")}\n`);
     }
     for (const f of run.fileErrors) err(`  FAILED ${f.file}: ${firstLine(f.message)}\n`);
-    if (run.error !== undefined) err(`smoke: the test runner failed: ${run.error}\n`);
+    if (run.error !== undefined) err(`${name}: the test runner failed: ${run.error}\n`);
     const passed = run.tests.filter((t) => t.state === "passed").length;
     const failed = run.tests.filter((t) => t.state === "failed").length;
     const skipped = run.tests.length - passed - failed;
-    if (run.tests.length === 0 && run.fileErrors.length === 0 && run.error === undefined) err(`smoke: no smoke test ran (${SMOKE_GLOB})\n`);
-    out(`smoke: ${String(passed)} passed, ${String(failed)} failed${skipped > 0 ? `, ${String(skipped)} skipped` : ""}\n`);
-    out(`smoke: log for today: ${location}\n`);
+    if (run.tests.length === 0 && run.fileErrors.length === 0 && run.error === undefined) err(`${name}: no ${name} test ran (${spec.glob})\n`);
+    out(`${name}: ${String(passed)} passed, ${String(failed)} failed${skipped > 0 ? `, ${String(skipped)} skipped` : ""}\n`);
+    out(`${name}: log for today: ${location}\n`);
 
     const ok = passed > 0 && failed === 0 && skipped === 0 && run.fileErrors.length === 0 && run.error === undefined;
     const exitStatus = ok ? EXIT.ok : EXIT.failed;
@@ -252,13 +278,13 @@ export function smokeCommand(deps: SmokeDeps): Command {
           startedAt: startedAt.toISOString(),
           finishedAt: deps.now().toISOString(),
           exitStatus,
-          results: resultsOf(run),
+          results: resultsOf(name, run),
           versions: deps.versions(),
         },
-        raw: { "smoke.log": log, "tests.json": `${JSON.stringify(run, null, 2)}\n` },
+        raw: { [`${name}.log`]: log, "tests.json": `${JSON.stringify(run, null, 2)}\n` },
         redactions: subdomainRedactions(baseUrl),
       });
-      io.stdout(`smoke: evidence: ${relative(repo.root, paths.recordPath).split("\\").join("/")}\n`);
+      io.stdout(`${name}: evidence: ${relative(repo.root, paths.recordPath).split("\\").join("/")}\n`);
     } catch (error) {
       return fail(`writing the evidence record failed: ${describeFailure(error)}`);
     }
@@ -291,13 +317,13 @@ function versions(): Record<string, string> {
   return out;
 }
 
-/** Runs the smoke tests once with Vitest's Node API (the app's Vitest configuration is not read, as in `verify`). */
-async function runSmokeTests(appDir: string, connection: SmokeConnection): Promise<SmokeTestRun> {
+/** Runs the spec's tests once with Vitest's Node API (the app's Vitest configuration is not read, as in `verify`). */
+const runStageTests = (spec: StageTestSpec) => async (appDir: string, connection: SmokeConnection): Promise<SmokeTestRun> => {
   const [{ startVitest }, { summarizeFiles }] = await Promise.all([import("vitest/node"), import("../verify/tests.js")]);
   const vitest = await startVitest([], {
     root: appDir,
     config: false,
-    include: [SMOKE_GLOB],
+    include: [spec.glob],
     watch: false,
     passWithNoTests: true,
     testTimeout: 60_000,
@@ -305,8 +331,8 @@ async function runSmokeTests(appDir: string, connection: SmokeConnection): Promi
     fsModuleCache: false,
     silent: true,
     reporters: [{}],
-    provide: { prototypeFrameworkSmoke: true },
-    env: { [SMOKE_CONNECTION_ENV]: JSON.stringify(connection) },
+    provide: { [spec.provide]: true },
+    env: { [spec.connectionEnv]: JSON.stringify(connection) },
   } as never);
   try {
     const summary = summarizeFiles(appDir, vitest.state.getFiles() as never);
@@ -315,12 +341,17 @@ async function runSmokeTests(appDir: string, connection: SmokeConnection): Promi
   } finally {
     await vitest.close();
   }
-}
+};
 
 /** `smoke` bound to the real recorded origins, app loader, git, Vitest and evidence writer. */
 export async function smokeBinding(): Promise<Command> {
+  return stageTestBinding(SMOKE_SPEC);
+}
+
+/** `smoke` or `probe` bound to the real dependencies. */
+export async function stageTestBinding(spec: StageTestSpec): Promise<Command> {
   const [{ loadApp }, evidence] = await Promise.all([import("../../build/load.js"), import("../../evidence/public.js")]);
-  return smokeCommand({
+  return stageTestCommand({
     devServer: readDevServer,
     deployedOrigin: readDeployedOrigin,
     appName: async (appDir) => (await loadApp(appDir)).definition.name,
@@ -328,10 +359,10 @@ export async function smokeBinding(): Promise<Command> {
       const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: appDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
       return { root, git: evidence.gitState(root) };
     },
-    runTests: runSmokeTests,
+    runTests: runStageTests(spec),
     writeEvidence: evidence.writeEvidence,
     newRunId: () => evidence.newRunId(),
     now: () => new Date(),
     versions,
-  });
+  }, spec);
 }

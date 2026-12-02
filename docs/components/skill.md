@@ -40,6 +40,8 @@ Amendment (Origin: owner, G3 Q3-05 (a), 2026-12-01, bead ca-cvw.20 · Decision: 
 
 Amendment (Origin: owner, G3 Q3-11 (a), plan PL-03, 2026-12-01, bead ca-cvw.22 · Decision: DEC-0839): the rule never to insert user text as HTML MUST also say where it applies: in browser code, build elements and set `textContent`; in server code that returns HTML, build it with the framework's `html` helper (HTTP-REQ-008). The rule's sentence itself is unchanged.
 
+Amendment (Origin: owner, G3 Q3-15 (a), 2026-12-01, bead ca-cvw.31 · Decision: DEC-0913): the cloud-claim rule is unchanged, and the router MUST say with it that a `probe` of a production stage (CLI `probe`, PL-30) is not the smoke test, so a passing probe supports no claim that the app works on a cloud.
+
 #### SKILL-REQ-004 — Tested examples
 Origin: provenance-unclear · Derives from: SYS-REQ-029
 
