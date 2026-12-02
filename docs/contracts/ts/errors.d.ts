@@ -34,7 +34,8 @@ export declare const ERROR_CATALOGUE: {
   readonly "HTTP.METHOD_NOT_ALLOWED":  { status: 405; retryable: false; meaning: "Route exists but not for this method." };
   readonly "HTTP.PAYLOAD_TOO_LARGE":   { status: 413; retryable: false; meaning: "Request body exceeds the framework limit." };
   readonly "HTTP.CONFLICT":            { status: 409; retryable: false; meaning: "The app refused the request because of the current state or a limit." };
-  readonly "HTTP.NETWORK_ERROR":       { status: null; retryable: true;  meaning: "The browser helper could not reach the API or did not receive a framework response." };
+  readonly "HTTP.NETWORK_ERROR":       { status: null; retryable: true;  meaning: "The browser helper could not reach the API, or got a success status without a JSON body." };
+  readonly "HTTP.APP_ERROR":           { status: null; retryable: false; meaning: "The API answered with an error status but not a framework ErrorResponse; see the status and body." };
 
   // SQL
   readonly "SQL.CONFLICT":             { status: 409; retryable: false; meaning: "A uniqueness or reference constraint was violated." };
@@ -78,6 +79,20 @@ export type ErrorCode = keyof typeof ERROR_CATALOGUE;
 export declare class FrameworkError extends Error {
   constructor(code: ErrorCode, message?: string);
   readonly code: ErrorCode;
+}
+
+/**
+ * An error response the app shapes itself (CORE-REQ-007, HTTP-REQ-002, DEC-0846). `status` is an
+ * integer from 400 to 599 (else `RangeError`); `body` is an object that serializes to a JSON
+ * object (else `TypeError`), kept as a JSON copy. Thrown from app code, the framework answers
+ * with that status and body, adds `requestId` when the body has none, sets
+ * `Cache-Control: no-store`, redacts known secret values, and logs 5xx like any server error.
+ * `options.message` goes only to the log (default `AppError <status>`).
+ */
+export declare class AppError extends Error {
+  constructor(status: number, body: object, options?: { readonly message?: string; readonly cause?: unknown });
+  readonly status: number;
+  readonly body: Readonly<Record<string, unknown>>;
 }
 
 /** HTTP error response body (see contracts/http/framework.openapi.yaml, ErrorResponse). */

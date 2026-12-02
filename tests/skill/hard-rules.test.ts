@@ -68,6 +68,11 @@ const RULES: readonly Rule[] = [
       /\bserver code\b[^.]*\bHTML\b[^.]*\bframework's `?html`? (?:helper|tagged template)\b/i,
     ],
   },
+  // SKILL-REQ-003 amendment (plan PL-22, SK-01 rule 3, DEC-0862): a subset run (`test`) never replaces `verify`.
+  {
+    name: "a subset run (`npm test -- <file>`) never replaces `npm run verify` before work is done",
+    clauses: [new RegExp(`\\bpass\\w*\\b[^.]*${PACKAGE_COMMAND.source}`, "i"), /\bsubset run\b[^.]*\bnpm test\b[^.]*\bnever replaces?\b/i],
+  },
   // SKILL-REQ-003 amendment (G3 Q3-05 (a), DEC-0823): the owner, and only the owner, may approve an
   // adapted outcome; it is recorded in the entry and the requirement counts as finished with a deviation.
   {
@@ -80,6 +85,12 @@ const RULES: readonly Rule[] = [
       /\bfinished with a deviation\b/i,
       /\bnever\b[^.;]*\b(?:decide|choose|approve)\w*\b[^.;]*\badapt\w*\b[^.;]*\byourself\b/i,
     ],
+  },
+  // SKILL-REQ-003 amendment (G3 Q3-15 (a), PL-30, SK-01 rule 4, DEC-0913): rule 4 is unchanged, and
+  // says in the same item that a production probe is not the smoke test, so it changes no claim.
+  {
+    name: "claim a cloud only after the smoke test; a production probe is not the smoke test",
+    clauses: [/\bclaim\w*\b[^.]*\bworks?\b[^.]*\bcloud\b/i, /\bsmoke test\b[^.]*\bpass\w*\b[^.]*\bdeployed\b[^.]*\bstage\b/i, /\bprobe\b[^.]*\bproduction\b[^.]*\bnot\b[^.]*\bsmoke test\b|\bproduction\b[^.]*\bprobe\b[^.]*\bnot\b[^.]*\bsmoke test\b|\bprobe\b[^.]*\bof production\b[^.]*\bnot\b[^.]*\bsmoke test\b/i],
   },
 ];
 

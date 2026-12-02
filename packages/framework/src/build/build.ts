@@ -3,8 +3,9 @@
  * config.md §2 "Delivery"; CORE-REQ-002, CORE-REQ-003, CORE-REQ-006, PROV-REQ-005). The CLI
  * (B-17) calls `buildApp`. Steps:
  * 1. load the app definition from `src/app.ts`;
- * 2. check the declared secret names (SEC) and fix the deployment identity (CORE name rules,
- *    test-stage flag from the stage name);
+ * 2. check the declared secret names (SEC), where the app's routes live (no route inside a
+ *    reserved prefix, no page route under `/api`, DEC-0831), and fix the deployment identity
+ *    (CORE name rules, test-stage flag from the stage name);
  * 3. resolve the stage's committed values file (CFG) and write it as the generated
  *    configuration module (DEC-0063);
  * 4. generate the target entry point: it imports the app module, the configuration module and
@@ -24,7 +25,8 @@ import { createDeployment, type Deployment, type Target } from "../core/identity
 import { nodeFileReader, resolveStageConfig } from "../config/files.js";
 import { generateConfigModule } from "../config/embed.js";
 import type { ResolvedConfig } from "../config/resolve.js";
-import { checkSecretDeclarations } from "../secrets/names.js";
+import { checkSecretDeclarations, declaredSecretNames, generatedSecrets, type GeneratedSecretSpec } from "../secrets/names.js";
+import { checkAppRoutes } from "../core/routes.js";
 import { BINDINGS } from "../targets/cloudflare/bindings.js";
 import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
 import { bundleWorker } from "./bundle.js";
@@ -69,6 +71,8 @@ export interface BuildResult {
   readonly wranglerConfig?: string;
   /** Every module bundled. */
   readonly modules: readonly string[];
+  /** The app's declared generated secrets, which `deploy` and `dev` generate when absent (SEC-REQ-006). */
+  readonly generatedSecrets: readonly GeneratedSecretSpec[];
 }
 
 function importPath(fromDir: string, file: string): string {
@@ -140,8 +144,9 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const { defined, exportName } = await loadAppModule(appDir);
   const definition = defined.definition;
   checkSecretDeclarations(definition.secrets);
+  checkAppRoutes(definition);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
-  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: definition.secrets }, nodeFileReader(appDir));
+  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets) }, nodeFileReader(appDir));
 
   const outDir = join(appDir, BUILD_DIR, options.target);
   clearBuildOutput(outDir);
@@ -180,5 +185,5 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     wranglerConfig = join(outDir, "wrangler.jsonc");
     writeFileSync(wranglerConfig, localWranglerConfig(deployment));
   }
-  return { deployment, resolved, outDir, entry, configModule, bundle, modules, ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
+  return { deployment, resolved, outDir, entry, configModule, bundle, modules, generatedSecrets: generatedSecrets(definition.secrets), ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
 }

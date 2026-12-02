@@ -457,7 +457,7 @@ export function devFixtureFiles(options: { readonly name?: string; readonly gree
   return {
     ...baseAppFiles(name),
     "src/app.ts": appModule({
-      imports: `import { defineApp, configInteger, configString } from "${PACKAGE_NAME}";`,
+      imports: `import { AppError, defineApp, configInteger, configString } from "${PACKAGE_NAME}";`,
       definition: `{
   name: ${JSON.stringify(name)},
   config: { greeting: configString(), limit: configInteger({ default: 5 }) },
@@ -472,6 +472,9 @@ export function devFixtureFiles(options: { readonly name?: string; readonly gree
     api.get("/throw/plain", () => {
       throw new Error("bt1 dev plain failure");
     });
+    api.get("/throw/app", () => {
+      throw new AppError(502, { message: "bt1 upstream unavailable", retryAfter: 30 });
+    });
     api.get("/secret", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
     api.get("/throw/secret", async (c) => {
       throw new Error("bt1 failure using " + (await c.var.secrets.get("apiKey")));
@@ -482,6 +485,15 @@ export function devFixtureFiles(options: { readonly name?: string; readonly gree
       return c.json({ value: await read.call(c.var.secrets, "notDeclared") });
     });
     api.get("/whoami", (c) => c.json(c.var.user));
+  },
+  // Page routes outside /api (DEC-0831): a fixed path, a redirect, a page with its own status,
+  // and what the Worker sees as its origin and URL (DEC-0830).
+  pages: (app) => {
+    app.get("/healthz", (c) => c.text("page ok"));
+    app.get("/old-page", (c) => c.redirect("/healthz", 301));
+    app.get("/forbidden-page", (c) => c.html("<p>forbidden page</p>", 403));
+    app.get("/where", (c) => c.json({ publicOrigin: c.var.deployment.publicOrigin, url: c.req.url }));
+    app.post("/form", (c) => c.redirect("/healthz", 303));
   },
 }`,
     }),

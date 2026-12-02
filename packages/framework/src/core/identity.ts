@@ -63,7 +63,19 @@ export function createDeployment(input: { readonly app: string; readonly stage: 
   });
 }
 
-/** What app code sees as `c.var.deployment`: only the app and stage (CORE-REQ-003, DEC-0068). */
-export function appIdentity(deployment: Deployment): DeploymentIdentity {
-  return Object.freeze({ app: deployment.app, stage: deployment.stage });
+/**
+ * What app code sees as `c.var.deployment`: the app, the stage and the public origin
+ * (CORE-REQ-003, DEC-0068, DEC-0830). The origin is read when first used, so a request that never
+ * reads it does not need it to be configured.
+ */
+export function appIdentity(deployment: Deployment, publicOrigin: () => string): DeploymentIdentity {
+  let origin: string | undefined;
+  return Object.freeze({
+    app: deployment.app,
+    stage: deployment.stage,
+    get publicOrigin(): string {
+      origin ??= publicOrigin();
+      return origin;
+    },
+  });
 }
