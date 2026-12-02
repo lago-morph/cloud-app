@@ -281,6 +281,17 @@ describe("doctor: the app's own checks (P-22 r6, DEC-0960)", () => {
     expect(g?.fix).not.toContain("setup:app");
   });
 
+  it("masks every secret it knows in the relayed output: .dev.vars values, the Cloudflare token, the proxy's password, any URL userinfo; and cuts long lines (B-1, DEC-0964)", async () => {
+    const proxyPw = "proxy-password-wp18-9999";
+    const output = `${SECRET_VALUE}a\ntoken ${TOKEN} via http://u:${proxyPw}@p:3128\npostgres://x:y-secret@db/x\n${"z".repeat(500)}\n`;
+    const d = deps({ env: { CLOUDFLARE_API_TOKEN: TOKEN, HTTPS_PROXY: `http://u:${proxyPw}@p:3128` }, runAppCheck: () => Promise.resolve({ code: 1, output, timedOut: false }) });
+    const findings = await readiness(app({ scripts: { [APP_CHECK_SCRIPT]: "x" }, devVars: ALL_FRAMEWORK_DEV }), d);
+    const report = readinessReport(findings);
+    for (const v of [`${SECRET_VALUE}a`, TOKEN, proxyPw, "y-secret"]) expect(report).not.toContain(v);
+    expect(report).toContain("[redacted]");
+    expect(report).not.toContain("z".repeat(300));
+  });
+
   it("is missing when the app's check runs past its time limit", async () => {
     const [f] = finding(await readiness(app({ scripts: { [APP_CHECK_SCRIPT]: "x" } }), deps({ runAppCheck: () => Promise.resolve({ code: null, output: "", timedOut: true }) })), "app checks");
     expect(f?.status).toBe("missing");

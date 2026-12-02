@@ -30,6 +30,8 @@ import type { SecretDeclaration } from "../../secrets/public.js";
 import { BROWSER_OVERRIDE_VARIABLE, browserChoice, describeBrowser } from "../../testing/e2e-config.js";
 import { parseOptions } from "../args.js";
 import { EXIT, type Command } from "../io.js";
+import { readDevVars } from "../../secrets/dev-vars.js";
+import { redactSecrets, secretValuesOf } from "./relay-redact.js";
 import { NODE_RANGE, nodeInRange, nodeRangeFinding } from "./versions.js";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -42,6 +44,23 @@ export const APP_SETUP_SCRIPT = "setup:app";
 export const APP_CHECK_TIMEOUT_MS = 60_000;
 /** The lines of a failing app check's output that the report shows (its last ones). */
 const APP_CHECK_LINES = 10;
+/** The characters of each relayed line the report keeps. */
+const APP_CHECK_LINE_LENGTH = 200;
+
+/**
+ * Every secret value `doctor` knows (DEC-0964): the environment's secret-named variables and proxy
+ * userinfo, the Cloudflare settings from either source, and every value in `.dev.vars`.
+ */
+function knownSecretValues(appDir: string, deps: DoctorDeps): string[] {
+  const settings = readCloudflareSettings(deps.env, deps.home === undefined ? {} : { home: deps.home });
+  let devVars: string[] = [];
+  try {
+    devVars = Object.values(readDevVars(readFileSync(join(appDir, ".dev.vars"), "utf8")));
+  } catch {
+    devVars = [];
+  }
+  return [...secretValuesOf(deps.env), ...Object.values(settings.values), ...devVars];
+}
 
 export type ReadinessCheck = "node" | "dependencies" | "local secrets" | "e2e-ui browser" | "cloud credentials" | "proxy" | "app checks";
 export type ReadinessStatus = "ok" | "missing" | "unchecked" | "note";
@@ -239,7 +258,13 @@ async function appCheckFinding(appDir: string, pkg: PackageJson, deps: DoctorDep
     run = { code: null, output: message(error), timedOut: false };
   }
   if (run.code === 0 && !run.timedOut) return { check: "app checks", status: "ok", detail: `\`${APP_CHECK_SCRIPT}\` passed` };
-  const lines = run.output.split(/\r?\n/).filter((l) => l.trim() !== "").slice(-APP_CHECK_LINES);
+  const known = knownSecretValues(appDir, deps);
+  const lines = run.output
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== "")
+    .slice(-APP_CHECK_LINES)
+    .map((l) => redactSecrets(l, known))
+    .map((l) => (l.length > APP_CHECK_LINE_LENGTH ? `${l.slice(0, APP_CHECK_LINE_LENGTH)}…` : l));
   const why = run.timedOut ? `did not finish within ${String(APP_CHECK_TIMEOUT_MS / 1000)} s (PAR-556)` : `failed (exit ${run.code === null ? "unknown" : String(run.code)})`;
   const hasSetup = (pkg.scripts?.[APP_SETUP_SCRIPT] ?? "").trim() !== "";
   return {

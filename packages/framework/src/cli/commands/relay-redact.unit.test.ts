@@ -1,0 +1,36 @@
+/**
+ * Masking known and secret-shaped values in text `doctor` relays (DEC-0964; WP-18 evaluation B-1).
+ * Edge cases: a value shorter than 8 characters (kept), a value that contains another (longest
+ * first), a percent-encoded proxy password, a URL with userinfo not known in advance, a bearer
+ * token, a location variable (`CLOUDFLARE_SECRETS_FILE`, kept).
+ */
+import { describe, expect, it } from "vitest";
+import { redactSecrets, REDACTED, secretValuesOf } from "./relay-redact.js";
+
+describe("secretValuesOf", () => {
+  it("takes secret-named variables and proxy userinfo, not location variables or short values", () => {
+    const values = secretValuesOf({
+      CLOUDFLARE_API_TOKEN: "tok-0123456789",
+      CLOUDFLARE_SECRETS_FILE: "/home/u/.secrets/cloudflare",
+      MY_API_KEY: "short",
+      HTTPS_PROXY: "http://user:p%40ss-word-1@proxy:3128",
+      PATH: "/usr/bin",
+    });
+    expect(values).toContain("tok-0123456789");
+    expect(values).toContain("p%40ss-word-1");
+    expect(values).toContain("p@ss-word-1");
+    expect(values).not.toContain("/home/u/.secrets/cloudflare");
+    expect(values).not.toContain("short");
+  });
+});
+
+describe("redactSecrets", () => {
+  it("replaces known values (longest first), bearer tokens and any URL userinfo", () => {
+    const out = redactSecrets("a=abcdefgh123 b=abcdefgh Bearer xyzxyzxyz12 see http://bob:pw@db:5432/x and ok", ["abcdefgh", "abcdefgh123", "tiny"]);
+    expect(out).toBe(`a=${REDACTED} b=${REDACTED} Bearer ${REDACTED} see http://${REDACTED}@db:5432/x and ok`);
+  });
+
+  it("keeps values shorter than 8 characters", () => {
+    expect(redactSecrets("value abc", ["abc"])).toBe("value abc");
+  });
+});
