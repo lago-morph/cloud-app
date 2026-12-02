@@ -116,8 +116,8 @@ describe("[COMPL-AC-002] traceability report", () => {
     const real = readCatalogue(new URL("../../../docs/", import.meta.url).pathname);
     const report = buildTraceability({ catalogue: real, tests: [], records: [] });
     expect(report.rows.map((r) => r.id)).toEqual(real.map((e) => e.id));
-    // 171, less the retired PWD-AC-001…010 and MAIL-AC-001…007 (v0.2.0, DEC-0696), and CLI-AC-006 and CLI-AC-007 (DEC-0698). Then plus E2E-017 (DEC-0763), E2E-018 (DEC-0764), less the retired E2E-019 (DEC-0767, DEC-0804). Then plus CLI-AC-009 (DEC-0806). Then plus SETUP-AC-012 (DEC-0811) and SETUP-AC-013 (DEC-0812). Then plus E2E-020 (DEC-0816). Then plus SKILL-AC-009 (DEC-0818). Then plus HTTP-AC-008 (DEC-0838): 160.
-    expect(report.rows.length).toBe(160);
+    // 171, less the retired PWD-AC-001…010 and MAIL-AC-001…007 (v0.2.0, DEC-0696), and CLI-AC-006 and CLI-AC-007 (DEC-0698). Then plus E2E-017 (DEC-0763), E2E-018 (DEC-0764), less the retired E2E-019 (DEC-0767, DEC-0804). Then plus CLI-AC-009 (DEC-0806). Then plus SETUP-AC-012 (DEC-0811) and SETUP-AC-013 (DEC-0812). Then plus E2E-020 (DEC-0816). Then plus SKILL-AC-009 (DEC-0818). Then plus HTTP-AC-008 (DEC-0838): 160. Then plus CLI-AC-010 and E2E-065 (DEC-0914): 162.
+    expect(report.rows.length).toBe(162);
   });
 
   it("finds tags in test sources: bracketed titles and tag() calls, not untagged mentions", () => {
