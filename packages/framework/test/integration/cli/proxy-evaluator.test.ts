@@ -1,5 +1,5 @@
 /**
- * CLI-AC-010 (integration), written by the WP-11 evaluator from CLI-REQ-007, CLI-AC-010 and PL-34's
+ * CLI-AC-011 (integration), written by the WP-11 evaluator from CLI-REQ-007, CLI-AC-011 and PL-34's
  * acceptance (not from the implementation): the cases the implementer's proxy.test.ts leaves out.
  * Every proxy here is the real forward-proxy process (tests/compliance/e2e/support/forward-proxy.mjs);
  * nothing reaches the network (`*.invalid` hosts are known only to the proxy, which refuses them).
@@ -124,18 +124,18 @@ async function smokeBehindProxy(label: string, env: Record<string, string>): Pro
   }
 }
 
-describe(tag(["CLI-AC-010"], "declared proxy: smoke's test workers (evaluator)"), () => {
-  it("[CLI-AC-010] smoke --target cloudflare through the package binary: a smoke test's own fetch goes through the proxy, while NO_PROXY hosts and loopback go direct, with no NODE_USE_ENV_PROXY", async () => {
+describe(tag(["CLI-AC-011"], "declared proxy: smoke's test workers (evaluator)"), () => {
+  it("[CLI-AC-011] smoke --target cloudflare through the package binary: a smoke test's own fetch goes through the proxy, while NO_PROXY hosts and loopback go direct, with no NODE_USE_ENV_PROXY", async () => {
     await smokeBehindProxy("wp11-eval-smoke", proxyEnvironment({ HTTPS_PROXY: proxy.url, NO_PROXY: "named.svc.invalid" }));
   }, 15 * 60_000);
 
-  it("[CLI-AC-010] the workers use the same proxy as the command: with HTTPS_PROXY set and a blank https_proxy (which the command treats as unset), a smoke test's fetch still goes through the proxy", async () => {
+  it("[CLI-AC-011] the workers use the same proxy as the command: with HTTPS_PROXY set and a blank https_proxy (which the command treats as unset), a smoke test's fetch still goes through the proxy", async () => {
     await smokeBehindProxy("wp11-eval-smoke-blank", proxyEnvironment({ HTTPS_PROXY: proxy.url, https_proxy: "", NO_PROXY: "named.svc.invalid" }));
   }, 15 * 60_000);
 });
 
-describe(tag(["CLI-AC-010"], "declared proxy: the fallback stop as a real process (evaluator)"), () => {
-  it("[CLI-AC-010] a program that runs a cloud command without the package binary, behind a declared proxy, exits 1 before any request and says so", async () => {
+describe(tag(["CLI-AC-011"], "declared proxy: the fallback stop as a real process (evaluator)"), () => {
+  it("[CLI-AC-011] a program that runs a cloud command without the package binary, behind a declared proxy, exits 1 before any request and says so", async () => {
     const mainJs = join(import.meta.dirname, "../../../dist/cli/main.js");
     const program = [
       `const { runCommand } = await import(${JSON.stringify(mainJs)});`,
@@ -166,41 +166,41 @@ describe(tag(["CLI-AC-010"], "declared proxy: the fallback stop as a real proces
   });
 });
 
-describe(tag(["CLI-AC-010"], "declared proxy: NO_PROXY forms (evaluator)"), () => {
-  it("[CLI-AC-010] a leading-dot entry sends its subdomains direct, but not a host that merely ends in the same letters", async () => {
+describe(tag(["CLI-AC-011"], "declared proxy: NO_PROXY forms (evaluator)"), () => {
+  it("[CLI-AC-011] a leading-dot entry sends its subdomains direct, but not a host that merely ends in the same letters", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, NO_PROXY: ".svc.invalid" });
     await attempt("https://api.svc.invalid/");
     await attempt("https://xsvc.invalid/");
     expect(await seen()).toEqual(["CONNECT xsvc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] NO_PROXY=* sends every host direct", async () => {
+  it("[CLI-AC-011] NO_PROXY=* sends every host direct", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, NO_PROXY: "*" });
     await attempt("https://svc.invalid/");
     expect(await seen()).toEqual([]);
   });
 
-  it("[CLI-AC-010] an entry with a port exempts that port only", async () => {
+  it("[CLI-AC-011] an entry with a port exempts that port only", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, NO_PROXY: "svc.invalid:8443" });
     await attempt("https://svc.invalid:8443/");
     await attempt("https://svc.invalid/");
     expect(await seen()).toEqual(["CONNECT svc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] upper-case entries and entries separated by spaces are honoured", async () => {
+  it("[CLI-AC-011] upper-case entries and entries separated by spaces are honoured", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, NO_PROXY: "ONE.svc.invalid two.svc.invalid, three.svc.invalid" });
     for (const host of ["one", "two", "three", "four"]) await attempt(`https://${host}.svc.invalid/`);
     expect(await seen()).toEqual(["CONNECT four.svc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] lower-case no_proxy alone is honoured", async () => {
+  it("[CLI-AC-011] lower-case no_proxy alone is honoured", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, no_proxy: "named.svc.invalid" });
     await attempt("https://named.svc.invalid/");
     await attempt("https://other.svc.invalid/");
     expect(await seen()).toEqual(["CONNECT other.svc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] loopback [::1] goes direct, with no NO_PROXY", async () => {
+  it("[CLI-AC-011] loopback [::1] goes direct, with no NO_PROXY", async () => {
     const v6 = createServer((req, res) => {
       upstreamPaths.push(req.url ?? "");
       res.end("v6");

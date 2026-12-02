@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A real HTTP forward proxy, run as its own process, for the declared-proxy tests (DEC-0902,
-// CLI-AC-010, E2E-061). It speaks the two forms clients use: `CONNECT host:port` (HTTPS through a
+// CLI-AC-011, E2E-061). It speaks the two forms clients use: `CONNECT host:port` (HTTPS through a
 // tunnel) and absolute-form requests (`GET http://host/path`, plain HTTP). Every request is logged
 // on standard output as one JSON line `{"method", "target", "outcome"}`.
 //

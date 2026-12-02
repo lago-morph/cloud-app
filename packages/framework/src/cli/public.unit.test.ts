@@ -14,7 +14,7 @@ describe("main (CLI-REQ-001; DEC-0902)", () => {
     vi.restoreAllMocks();
   });
 
-  it("[CLI-AC-010] with HTTPS_PROXY set, the proxy dispatcher is installed before the command runs", async () => {
+  it("[CLI-AC-011] with HTTPS_PROXY set, the proxy dispatcher is installed before the command runs", async () => {
     vi.stubEnv("HTTPS_PROXY", "http://proxy.invalid:3128");
     vi.stubEnv("NODE_USE_ENV_PROXY", undefined);
     vi.spyOn(process.stderr, "write").mockReturnValue(true);

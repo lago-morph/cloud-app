@@ -7,13 +7,13 @@ describe("cloud commands' process environment (DEC-0085, DEC-0107; fallback chec
   const direct = new Agent();
   const proxied = new EnvHttpProxyAgent({ httpsProxy: "http://proxy:1" });
 
-  it("[CLI-AC-010] behind a proxy, a process whose requests would bypass it is stopped, with the way out named", () => {
+  it("[CLI-AC-011] behind a proxy, a process whose requests would bypass it is stopped, with the way out named", () => {
     expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" }, direct)).toEqual([expect.stringContaining("would bypass the proxy")]);
     expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" }, direct)).toEqual([expect.stringContaining("NODE_USE_ENV_PROXY=1")]);
     expect(cloudProcessProblems({ https_proxy: "http://proxy:1", NODE_USE_ENV_PROXY: "0" }, direct)).toHaveLength(1);
   });
 
-  it("[CLI-AC-010] with the framework's proxy dispatcher installed there is no problem, without NODE_USE_ENV_PROXY", () => {
+  it("[CLI-AC-011] with the framework's proxy dispatcher installed there is no problem, without NODE_USE_ENV_PROXY", () => {
     expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" }, proxied)).toEqual([]);
     expect(cloudProcessProblems({ https_proxy: "http://proxy:1" }, proxied)).toEqual([]);
   });

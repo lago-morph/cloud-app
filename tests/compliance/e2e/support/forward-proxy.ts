@@ -1,6 +1,6 @@
 /**
  * Starts `forward-proxy.mjs` (a real HTTP forward proxy, its own process) and reads its request log,
- * for the declared-proxy tests (DEC-0902): CLI-AC-010's integration test and E2E-061. Also makes a
+ * for the declared-proxy tests (DEC-0902): CLI-AC-011's integration test and E2E-061. Also makes a
  * throwaway self-signed certificate (with the `openssl` command) for a local HTTPS server that stands
  * in for a named host behind the proxy.
  */

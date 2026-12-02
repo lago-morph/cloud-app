@@ -15,21 +15,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { childProxyEnvironment, declaredProxyOptions, installDeclaredProxy, LOOPBACK_NO_PROXY, routesThroughProxy } from "./proxy.js";
 
 describe("declaredProxyOptions (PL-34, DEC-0902)", () => {
-  it("[CLI-AC-010] HTTPS_PROXY declares the proxy; loopback is always direct", () => {
+  it("[CLI-AC-011] HTTPS_PROXY declares the proxy; loopback is always direct", () => {
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://proxy:3128" })).toEqual({ httpsProxy: "http://proxy:3128", noProxy: LOOPBACK_NO_PROXY });
   });
 
-  it("[CLI-AC-010] lower-case https_proxy alone declares it; upper case wins when both are set", () => {
+  it("[CLI-AC-011] lower-case https_proxy alone declares it; upper case wins when both are set", () => {
     expect(declaredProxyOptions({ https_proxy: "http://lower:1" })?.httpsProxy).toBe("http://lower:1");
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://upper:1", https_proxy: "http://lower:1" })?.httpsProxy).toBe("http://upper:1");
   });
 
-  it("[CLI-AC-010] NO_PROXY (or no_proxy) is honoured, with the loopback entries added", () => {
+  it("[CLI-AC-011] NO_PROXY (or no_proxy) is honoured, with the loopback entries added", () => {
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", NO_PROXY: "internal.example,.corp" })?.noProxy).toBe(`internal.example,.corp,${LOOPBACK_NO_PROXY}`);
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", no_proxy: "svc.local" })?.noProxy).toBe(`svc.local,${LOOPBACK_NO_PROXY}`);
   });
 
-  it("[CLI-AC-010] NO_PROXY=* (never proxy) is kept as written: undici reads the wildcard only as the whole value", () => {
+  it("[CLI-AC-011] NO_PROXY=* (never proxy) is kept as written: undici reads the wildcard only as the whole value", () => {
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", NO_PROXY: "*" })?.noProxy).toBe("*");
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", no_proxy: " * " })?.noProxy).toBe("*");
   });
@@ -38,7 +38,7 @@ describe("declaredProxyOptions (PL-34, DEC-0902)", () => {
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", http_proxy: "http://h:2" })).toEqual({ httpsProxy: "http://p:1", httpProxy: "http://h:2", noProxy: LOOPBACK_NO_PROXY });
   });
 
-  it("[CLI-AC-010] nothing is declared when HTTPS_PROXY is unset, empty or blank, or only HTTP_PROXY is set", () => {
+  it("[CLI-AC-011] nothing is declared when HTTPS_PROXY is unset, empty or blank, or only HTTP_PROXY is set", () => {
     for (const env of [{}, { HTTPS_PROXY: "" }, { https_proxy: "  " }, { HTTP_PROXY: "http://h:2" }, { NO_PROXY: "x" }]) expect(declaredProxyOptions(env)).toBeUndefined();
   });
 
@@ -48,14 +48,14 @@ describe("declaredProxyOptions (PL-34, DEC-0902)", () => {
 });
 
 describe("installDeclaredProxy (PL-34, DEC-0902)", () => {
-  it("[CLI-AC-010] with a declared proxy it installs an EnvHttpProxyAgent and says so", () => {
+  it("[CLI-AC-011] with a declared proxy it installs an EnvHttpProxyAgent and says so", () => {
     const set = vi.fn<(d: Dispatcher) => void>();
     expect(installDeclaredProxy({ HTTPS_PROXY: "http://proxy:3128" }, set)).toBe(true);
     expect(set).toHaveBeenCalledTimes(1);
     expect(set.mock.calls[0]?.[0]).toBeInstanceOf(EnvHttpProxyAgent);
   });
 
-  it("[CLI-AC-010] with no proxy it installs nothing (an owner machine)", () => {
+  it("[CLI-AC-011] with no proxy it installs nothing (an owner machine)", () => {
     const set = vi.fn<(d: Dispatcher) => void>();
     expect(installDeclaredProxy({}, set)).toBe(false);
     expect(installDeclaredProxy({ HTTP_PROXY: "http://h:1" }, set)).toBe(false);
@@ -71,7 +71,7 @@ describe("installDeclaredProxy (PL-34, DEC-0902)", () => {
     const before = getGlobalDispatcher();
     afterEach(() => setGlobalDispatcher(before));
 
-    it("[CLI-AC-010] the installed dispatcher is the one Node's fetch reads, and routes through the proxy", () => {
+    it("[CLI-AC-011] the installed dispatcher is the one Node's fetch reads, and routes through the proxy", () => {
       installDeclaredProxy({ HTTPS_PROXY: "http://proxy.invalid:3128" });
       expect(getGlobalDispatcher()).toBeInstanceOf(EnvHttpProxyAgent);
       expect(routesThroughProxy(getGlobalDispatcher())).toBe(true);
@@ -88,7 +88,7 @@ describe("routesThroughProxy", () => {
 });
 
 describe("childProxyEnvironment (DEC-0902: Node child processes keep NODE_USE_ENV_PROXY=1)", () => {
-  it("[CLI-AC-010] with a declared proxy a Node child (smoke's Vitest workers) gets NODE_USE_ENV_PROXY=1, the resolved proxy in both cases, and the same NO_PROXY list, loopback included", () => {
+  it("[CLI-AC-011] with a declared proxy a Node child (smoke's Vitest workers) gets NODE_USE_ENV_PROXY=1, the resolved proxy in both cases, and the same NO_PROXY list, loopback included", () => {
     const resolved = { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", NO_PROXY: LOOPBACK_NO_PROXY, no_proxy: LOOPBACK_NO_PROXY };
     expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1" })).toEqual(resolved);
     expect(childProxyEnvironment({ https_proxy: "http://p:1" })).toEqual(resolved);
@@ -96,7 +96,7 @@ describe("childProxyEnvironment (DEC-0902: Node child processes keep NODE_USE_EN
     expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", no_proxy: "svc.local" })).toEqual({ ...resolved, NO_PROXY: listed, no_proxy: listed });
   });
 
-  it("[CLI-AC-010] a blank lower-case variable beside the upper-case one (unset for the command) is overwritten with the resolved value, as is HTTP_PROXY", () => {
+  it("[CLI-AC-011] a blank lower-case variable beside the upper-case one (unset for the command) is overwritten with the resolved value, as is HTTP_PROXY", () => {
     expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", https_proxy: "", HTTP_PROXY: "http://h:2", http_proxy: " " })).toMatchObject({ HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", HTTP_PROXY: "http://h:2", http_proxy: "http://h:2" });
   });
 

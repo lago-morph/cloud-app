@@ -1,5 +1,5 @@
 /**
- * CLI-AC-010 (integration): the declared proxy is used automatically (DEC-0902, PL-34). In this
+ * CLI-AC-011 (integration): the declared proxy is used automatically (DEC-0902, PL-34). In this
  * process, with no `NODE_USE_ENV_PROXY`, `installDeclaredProxy` makes Node's own global `fetch` (the
  * one every cloud command uses) send its requests through a real forward proxy running as its own
  * process (`tests/compliance/e2e/support/forward-proxy.mjs`), except what `NO_PROXY` names and the
@@ -55,8 +55,8 @@ afterAll(async () => {
 
 const targets = async (): Promise<string[]> => (await proxy.log()).map((e) => `${e.method} ${e.target} ${e.outcome}`);
 
-describe(tag(["CLI-AC-010"], "declared proxy, in process (DEC-0902)"), () => {
-  it("[CLI-AC-010] HTTPS_PROXY and HTTP_PROXY: an http: request goes through the proxy, without NODE_USE_ENV_PROXY", async () => {
+describe(tag(["CLI-AC-011"], "declared proxy, in process (DEC-0902)"), () => {
+  it("[CLI-AC-011] HTTPS_PROXY and HTTP_PROXY: an http: request goes through the proxy, without NODE_USE_ENV_PROXY", async () => {
     const env = { HTTPS_PROXY: proxy.url, HTTP_PROXY: proxy.url };
     expect(installDeclaredProxy(env)).toBe(true);
     const res = await fetch("http://upstream.invalid/hello?x=1");
@@ -67,19 +67,19 @@ describe(tag(["CLI-AC-010"], "declared proxy, in process (DEC-0902)"), () => {
     expect(cloudProcessProblems(env)).toEqual([]);
   });
 
-  it("[CLI-AC-010] an https: request is tunnelled through the proxy with CONNECT (a refused host fails the request)", async () => {
+  it("[CLI-AC-011] an https: request is tunnelled through the proxy with CONNECT (a refused host fails the request)", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url });
     await expect(fetch("https://svc.invalid/client/v4/")).rejects.toThrow();
     expect(await targets()).toEqual(["CONNECT svc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] lower-case https_proxy alone is used the same way", async () => {
+  it("[CLI-AC-011] lower-case https_proxy alone is used the same way", async () => {
     installDeclaredProxy({ https_proxy: proxy.url });
     await expect(fetch("https://svc.invalid/")).rejects.toThrow();
     expect(await targets()).toEqual(["CONNECT svc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] NO_PROXY is honoured: a named host goes direct, a host that only ends the same way does not", async () => {
+  it("[CLI-AC-011] NO_PROXY is honoured: a named host goes direct, a host that only ends the same way does not", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, NO_PROXY: "svc.invalid" });
     await expect(fetch("https://svc.invalid/")).rejects.toThrow();
     await expect(fetch("https://api.svc.invalid/")).rejects.toThrow();
@@ -87,7 +87,7 @@ describe(tag(["CLI-AC-010"], "declared proxy, in process (DEC-0902)"), () => {
     expect(await targets()).toEqual(["CONNECT xsvc.invalid:443 refused"]);
   });
 
-  it("[CLI-AC-010] loopback addresses always go direct, with no NO_PROXY (dev and a local smoke keep working)", async () => {
+  it("[CLI-AC-011] loopback addresses always go direct, with no NO_PROXY (dev and a local smoke keep working)", async () => {
     installDeclaredProxy({ HTTPS_PROXY: proxy.url, HTTP_PROXY: proxy.url });
     for (const host of ["127.0.0.1", "localhost"]) {
       const res = await fetch(`http://${host}:${String(upstreamPort)}/local`);

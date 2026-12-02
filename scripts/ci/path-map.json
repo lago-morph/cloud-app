@@ -69,7 +69,7 @@
     },
     {
       "paths": ["tests/compliance/e2e/support/forward-proxy.mjs", "tests/compliance/e2e/support/forward-proxy.ts"],
-      "reads": "the real forward proxy process CLI-AC-010's integration test runs requests through (DEC-0903)",
+      "reads": "the real forward proxy process CLI-AC-011's integration test runs requests through (DEC-0903)",
       "direct": ["packages/framework/test/integration/cli"]
     }
   ],

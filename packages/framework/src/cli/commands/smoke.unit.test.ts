@@ -265,7 +265,7 @@ describe("recorded dev server and deploy output", () => {
 describe("smoke's Vitest workers behind a declared proxy (DEC-0902)", () => {
   const connection = { baseUrl: "https://app-test-1.example.workers.dev" } as unknown as SmokeConnection;
 
-  it("[CLI-AC-010] the workers get the connection and, with HTTPS_PROXY set, NODE_USE_ENV_PROXY=1 (a child process does not share the parent's dispatcher)", () => {
+  it("[CLI-AC-011] the workers get the connection and, with HTTPS_PROXY set, NODE_USE_ENV_PROXY=1 (a child process does not share the parent's dispatcher)", () => {
     expect(smokeWorkerEnvironment(connection, { HTTPS_PROXY: "http://proxy:1" })).toMatchObject({ [SMOKE_CONNECTION_ENV]: JSON.stringify(connection), NODE_USE_ENV_PROXY: "1", NO_PROXY: expect.stringContaining("localhost") });
   });
 
