@@ -1,0 +1,5 @@
+// Browser code value-imports shared code: the same Zod schema the server validates with runs in the
+// browser (passing fixture for `allowed-imports`; CHECK-AC-001, DEC-0840).
+import { noteInput } from "../../shared/schemas";
+
+export const titleProblem = (title: string): string | undefined => noteInput.safeParse({ title }).error?.issues[0]?.message;

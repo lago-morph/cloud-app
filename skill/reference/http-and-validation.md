@@ -8,9 +8,11 @@ Read this when you add or change an API route, validate input, report an error f
 | --- | --- | --- |
 | `src/app.ts` | The one `defineApp` call | `@lago-morph/prototype-framework`, server code |
 | `src/server/**` | Route modules, tables, server helpers | `@lago-morph/prototype-framework`, `hono` (types and `Hono` itself), `zod`, shared and server code |
-| `src/shared/**` | Response and request types, Zod schemas used by both sides | `zod` and other shared code only |
-| `src/client/**` | Browser code | `@lago-morph/prototype-framework/client`, `zod`, browser code, and shared code with `import type` only |
+| `src/shared/**` | Types, Zod schemas, constants and helpers both sides run | `zod` and other shared code only |
+| `src/client/**` | Browser code | `@lago-morph/prototype-framework/client`, `zod`, browser and shared code |
 | `tests/**` | Tests | `@lago-morph/prototype-framework`, `@lago-morph/prototype-framework/testing`, `vitest`, app code |
+
+Shared code is bundled into the browser as well as the server: that is why it imports only `zod` and shared code, which keeps server code out of the browser bundle. Browser and server code never import each other; put what both need in `src/shared` (for example the Zod schema the route validates with, so the page checks input the same way).
 
 Server and shared code are type-checked against ES plus Web APIs only: no Node globals (`Buffer`, `process`), no Cloudflare or AWS types. Use Web APIs instead (`crypto.subtle`, `TextEncoder`, `btoa`/`atob`, `URL`, `ReadableStream`).
 
@@ -74,10 +76,10 @@ API responses are never cached (`Cache-Control: no-store`); you need not set cac
 
 ## Check rules that send you here
 
-- `prototype-framework/allowed-imports`: the import is not allowed in this kind of file (table above). Node built-ins (`node:fs`, `fs`, `crypto`, `buffer`, …), platform SDKs, database drivers, `drizzle-orm/*` subpaths, Hono platform adapters and framework subpaths such as `/targets/*`, `/provision` and `/check` are never allowed. Replace a Node API with its Web API equivalent; replace a platform service with the framework capability (`c.var.sql`, `kv`, `files`, `secrets`, `config`, `log`).
+- `prototype-framework/allowed-imports`: the import is not allowed in this kind of file (table above); the diagnostic says what the boundary protects. Node built-ins (`node:fs`, `fs`, `crypto`, `buffer`, …), platform SDKs, database drivers, `drizzle-orm/*` subpaths, Hono platform adapters and framework subpaths such as `/targets/*`, `/provision` and `/check` are never allowed. Replace a Node API with its Web API equivalent; replace a platform service with the framework capability (`c.var.sql`, `kv`, `files`, `secrets`, `config`, `log`).
 - `prototype-framework/browser-api-only`: browser code used `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, or imported the framework other than `/client`. Use `api`, `uploadFile`, `downloadUrl`.
 - `prototype-framework/app-error-codes`: a `FrameworkError` with a code outside the table above. Pick the row that matches the reason.
-- `prototype-framework/no-raw-html`: a raw-HTML sink in browser code. Build elements and set `textContent`.
+- `prototype-framework/no-raw-html`: a raw-HTML sink in browser code (build elements and set `textContent`), or HTML built in server code without the `html` helper ([pages-and-headers.md](pages-and-headers.md)).
 - Do not disable a rule, add `eslint-disable` or `@ts-…` comments, or edit lint configuration: `verify` ignores and rejects them. If the framework truly leaves no way to do the task, record a `FRAMEWORK-ISSUE.md` entry as the router says.
 
 ## Examples

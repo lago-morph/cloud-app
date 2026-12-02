@@ -38,6 +38,8 @@ These rules govern app agents only; agents implementing the framework fix framew
 
 Amendment (Origin: owner, G3 Q3-05 (a), 2026-12-01, bead ca-cvw.20 · Decision: DEC-0823): the last rule gains one outcome. When the owner, and only the owner, approves an adapted outcome for a blocked requirement, the app agent MUST record it in the entry's *Owner decision* field with the entry's status `adapted`; that requirement then counts as finished with a deviation, and the router's definition of done counts it so, with each deviation listed in the agent's report. The agent MUST never decide an adaptation itself. Without the owner's approval the rule is unchanged. The entry fields above are unchanged; *Owner decision* is an added field.
 
+Amendment (Origin: owner, G3 Q3-11 (a), plan PL-03, 2026-12-01, bead ca-cvw.22 · Decision: DEC-0839): the rule never to insert user text as HTML MUST also say where it applies: in browser code, build elements and set `textContent`; in server code that returns HTML, build it with the framework's `html` helper (HTTP-REQ-008). The rule's sentence itself is unchanged.
+
 #### SKILL-REQ-004 — Tested examples
 Origin: provenance-unclear · Derives from: SYS-REQ-029
 
