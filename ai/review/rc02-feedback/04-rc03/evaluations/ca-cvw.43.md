@@ -135,3 +135,53 @@ Evidence: `describeFetchError` at `fbe12927` returns these strings unchanged:
 ### Tests added by the evaluator (re-evaluation)
 
 `fetch-error.unit.test.ts`, block "describeFetchError: the kept first line and frames carry no unquoted secret (ca-cvw.43 re-evaluation)": four tests. All four are **red at `fbe12927`**, each for the expected reason (the secret is in the output). The other 12 tests in the file pass. After the fix, the re-check covers these four tests, plus one more fault-injection run of DEMO-AC-007 and DEMO-AC-008.
+
+## Third check: `5158e90b` (word-shape allowlist)
+
+- **Evaluator:** the same independent subagent. It did not write the fix.
+- **Verdict: FAIL** (three blocking findings, S-1 to S-3).
+  - What now holds: R-1 to R-3, and all 9 earlier evaluator tests pass. JWTs, base64 blobs with digits, `name=value`, `name:value`, hostnames, look-alikes, control characters and inline-content frames are all gone.
+  - The new category line is a good addition (`connection reset`, `timeout`, `target closed`, `net::ERR_…`).
+  - The word shapes still let through secrets that are letters only or digits only, and `describeRecorded` doesn't filter path segments at all.
+
+### Decision on paths with long opaque segments
+
+**Not acceptable.** Capability URLs put the secret in the path: password reset, invite, magic-link and callback routes. The demo is rebuilt from its specification each round, so its routes can't be assumed (demo.ts header). A path segment is kept only if it is one of these:
+- lowercase route words (`[a-z]` parts of up to 20 characters, at most 4 parts joined by `-` or `_`);
+- a number of up to 4 digits;
+- a UUID.
+
+Anything else becomes `…`, in the message and in `describeRecorded`. UUIDs stay because they are identifiers here, such as the post ID that DEMO-AC-008 correlates with the log. The demo's secret-bearing values are signed tokens (DEMO-REQ-007), not UUIDs. If a future demo uses UUIDs as capabilities, this rule has to be revisited.
+
+### Blocking
+
+**S-1. Opaque path segments are kept, and `describeRecorded` does not filter path segments at all.**
+Evidence: at `5158e90b`, these messages come out unchanged:
+- `route.fetch: socket hang up at /reset/AbCdEfGhIjKlMnOpQrStUvWxYzAbCd` (30 mixed-case letters);
+- `/invite/abcDEFghiJKLmnoPQRstu-vwxYZabcDEF_ghiJKLmno` (base64url without digits: `SEGMENT` allows 5 letter parts of 30 characters each);
+- `/callback/482913` and `/verify/123456789012` (numeric codes up to 12 digits).
+
+`describeRecorded` prints `GET /api/shared/<base64url token> 404` in full. It only drops the query. That is the text the assertion messages show, for the Recorder's path and for the altered-link listing. If a share token were in the path, an altered link would print a token one character away from a valid one.
+*Fix:* apply the segment rule above in `safePath` and in `describeRecorded`. Red tests: "replaces opaque segments of a path in the message…" and "replaces opaque segments of the recorded path too…". They also check that `/api/auth/mock-login` and `/api/posts/<uuid>` are kept, and those checks pass on the current code.
+
+**S-2. Short secrets are kept as message words.**
+- `NUMBER` keeps bare numbers of up to 6 digits: `your code is 482913` and `pin 4821 rejected` come out unchanged.
+- `WORD` keeps any all-caps word of up to 6 letters: `otp QXZRTB accepted` comes out unchanged.
+
+*Fix:* keep a bare number only up to 3 digits. A number with a unit (`30000ms`) can stay. Keep an all-caps word only if it is in a fixed set: the errno set, the HTTP methods, and a few acronyms such as `HTTP`, `TLS`, `DNS`, `URL`, `OK`. Red test: "drops short secrets from the message…". It also checks that `Timeout 30000ms exceeded.` and `read ECONNRESET on DELETE` are kept, and they are on the current code.
+
+**S-3. A random-looking dotted name, `code` and `syscall` are kept.**
+- `IDENTIFIER` keeps `session.AbCdEfGhIjKlMnOpQrStUvWx` (24 random letters).
+- `fields` keeps any `code` of the form `[A-Z0-9_]{1,40}` (`SECRET_ABCDEFGHIJ`) and any `syscall` of up to 12 letters (`Kqzvxmplrtwb`).
+
+*Fix:* each part of a dotted name must be camelCase in which every capital is followed by at least 2 lowercase letters (`^_?[a-z]+(?:[A-Z][a-z]{2,})*$`). That keeps `route.fetch` and `apiRequestContext._wrapApiCall`. Keep a `code` only if it is in the errno set or matches `^(?:UND_)?ERR_[A-Z_]+$` or `^[A-Z]+_ERR$`. Keep a `syscall` only from a fixed set (`connect`, `read`, `write`, `getaddrinfo`, `open`, `close`, `shutdown`). Red test: "drops a random-looking dotted name and keeps only known shapes of code and syscall (S-3)". It also checks that `(code UND_ERR_SOCKET, errno -104, syscall read)` is kept.
+
+### Non-blocking
+
+- **N-9.** Accepted residual risk: lowercase or capitalised words of up to 14 letters (`kqzvxmplrtwbnh`), lowercase route words of up to 20 letters (`deadbeefcafebabe`), and a secret split over several short kept words (`ab cd ef gh`). Real secrets are base64, hex with digits, JWTs or numbers, and all of those are now dropped. A letters-only value of that exact shape in a Playwright or Node network error's first line is not a credible source. Narrowing further would mean a fixed vocabulary of message words. That would be an acceptable alternative design, since the category line already carries the diagnosis.
+- **N-10.** Frame paths keep any directory names (`/tmp/<random>/token-AbCdEf123/a.ts`). They are local file-system paths of the runner, not request data. Acceptable.
+- I did not repeat the fault-injection run. The change only narrows what is kept, and the unit tests check that the DEMO-AC-008 diagnosis line (`route.fetch: socket hang up (ECONNRESET) at /api/posts/<uuid>`, `Timeout 30000ms exceeded.`, the category) survives. The re-check after S-1 to S-3 should repeat it once, because S-1 changes `describeRecorded`.
+
+### Tests added by the evaluator (third check)
+
+`fetch-error.unit.test.ts`, block "describeFetchError and describeRecorded: no opaque path segment or short secret (ca-cvw.43 third check)": four tests. All four are **red at `5158e90b`**, each for the expected reason (the secret is in the output). Every "still kept" assertion in them passes on the current code, so the requirement keeps today's diagnosis. The other 17 tests pass. Typecheck passes.

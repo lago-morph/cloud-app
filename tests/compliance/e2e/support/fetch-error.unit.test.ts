@@ -218,3 +218,51 @@ describe("describeFetchError: the kept first line and frames carry no unquoted s
     expect(text).toContain("at /repo/tests/a.ts:3");
   });
 });
+
+// Added by the ca-cvw.43 third check (ai/review/rc02-feedback/04-rc03/evaluations/ca-cvw.43.md, S-1 to S-3).
+// Paths keep lowercase route words, numbers of up to 4 digits and UUIDs (identifiers such as a
+// post ID, which DEMO-AC-008 correlates with the log); any other segment is opaque and replaced.
+describe("describeFetchError and describeRecorded: no opaque path segment or short secret (ca-cvw.43 third check)", () => {
+  const leaks = (text: string, secrets: readonly string[]): string[] => secrets.filter((s) => text.includes(s));
+  const OPAQUE = ["AbCdEfGhIjKlMnOpQrStUvWxYzAbCd", "abcDEFghiJKLmnoPQRstu", "vwxYZabcDEF", "482913", "123456789012"];
+  const paths = ["/reset/AbCdEfGhIjKlMnOpQrStUvWxYzAbCd", "/invite/abcDEFghiJKLmnoPQRstu-vwxYZabcDEF_ghiJKLmno", "/callback/482913", "/verify/123456789012"];
+
+  it("replaces opaque segments of a path in the message: mixed-case or long letter runs, codes of 5+ digits (S-1)", () => {
+    for (const path of paths) {
+      const text = describeFetchError(new Error(`route.fetch: socket hang up at http://h.example${path}`));
+      expect(leaks(text, OPAQUE), text).toEqual([]);
+    }
+    expect(describeFetchError(new Error("socket hang up at http://h/api/auth/mock-login"))).toContain("at /api/auth/mock-login");
+  });
+
+  it("replaces opaque segments of the recorded path too, and keeps route words and UUIDs (S-1)", () => {
+    for (const path of paths) {
+      const text = describeRecorded({ method: "GET", path: `/api${path}?x=1`, status: 404 });
+      expect(leaks(text, OPAQUE), text).toEqual([]);
+    }
+    expect(describeRecorded({ method: "DELETE", path: "/api/posts/c2b3c09e-276f-489e-a438-d83f49faba59", status: 0 })).toBe("DELETE /api/posts/c2b3c09e-276f-489e-a438-d83f49faba59 0");
+    expect(describeRecorded({ method: "POST", path: "/api/auth/mock-login", status: 200 })).toBe("POST /api/auth/mock-login 200");
+  });
+
+  it("drops short secrets from the message: PINs and one-time codes of 4+ digits, all-caps codes (S-2)", () => {
+    for (const [message, secret] of [
+      ["your code is 482913", "482913"],
+      ["pin 4821 rejected", "4821"],
+      ["otp QXZRTB accepted", "QXZRTB"],
+    ] as const) {
+      expect(describeFetchError(new Error(message)), message).not.toContain(secret);
+    }
+    // Still kept: a timeout with its unit, a known errno, an HTTP method.
+    expect(describeFetchError(new Error("route.fetch: Timeout 30000ms exceeded."))).toContain("route.fetch: Timeout 30000ms exceeded.");
+    expect(describeFetchError(new Error("read ECONNRESET on DELETE"))).toContain("read ECONNRESET on DELETE");
+  });
+
+  it("drops a random-looking dotted name and keeps only known shapes of code and syscall (S-3)", () => {
+    expect(describeFetchError(new Error("bad session.AbCdEfGhIjKlMnOpQrStUvWx here"))).not.toContain("AbCdEfGhIjKlMnOpQrStUvWx");
+    expect(describeFetchError(new Error("apiRequestContext._wrapApiCall: read ECONNRESET"))).toContain("apiRequestContext._wrapApiCall: read ECONNRESET");
+    const error = Object.assign(new Error("x"), { code: "SECRET_ABCDEFGHIJ", syscall: "Kqzvxmplrtwb" });
+    expect(leaks(describeFetchError(error), ["SECRET_ABCDEFGHIJ", "Kqzvxmplrtwb"])).toEqual([]);
+    const known = Object.assign(new Error("x"), { code: "UND_ERR_SOCKET", errno: -104, syscall: "read" });
+    expect(describeFetchError(known)).toContain("(code UND_ERR_SOCKET, errno -104, syscall read)");
+  });
+});
