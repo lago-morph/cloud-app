@@ -438,6 +438,15 @@ describe("generated app secrets on deploy (SEC-REQ-006, PL-11)", () => {
     expect(result, io.err).toMatchObject({ status: 0, stopped: true });
     expect(t.calls).toContain("setSecret notes/test-abc signingKey");
   });
+
+  it("WP-05 evaluator: generated secrets at the PAR-504 and PAR-505 bounds are written with exactly 16 and 256 random bytes", async () => {
+    const t = new FakeTarget();
+    const io = captureIo();
+    const result = await runDeploy(t, request({ generatedSecrets: [{ name: "minKey", bytes: 16 }, { name: "maxKey", bytes: 256 }] }), io);
+    expect(result.status, io.err).toBe(0);
+    expect(Buffer.from(t.secretValues.get("notes/test-abc minKey")!, "base64url")).toHaveLength(16);
+    expect(Buffer.from(t.secretValues.get("notes/test-abc maxKey")!, "base64url")).toHaveLength(256);
+  });
 });
 
 describe("runner-only abort points (compliance.md §2 'Deploy recovery')", () => {

@@ -152,3 +152,23 @@ describe("runLocalSetup (plan-setup-wizard §3.1, §4.3 step 0)", () => {
     expect(r[2]?.result).toBe("applied");
   });
 });
+
+describe("WP-05 evaluator: local setup and frameworkAuthSecret (DEC-0698, DEC-0856, ca-qsy.3)", () => {
+  it("an existing frameworkAuthSecret line is left in place and never named; none is added", async () => {
+    const dir = project({ ".dev.vars": "SECRET_FRAMEWORK_AUTH_SECRET=left-from-0.1\n" });
+    const r = await runLocalSetup(dir, fakes());
+    expect(r[1]).toMatchObject({ result: "applied" });
+    expect(r[1]!.message).not.toContain("frameworkAuthSecret");
+    const text = readFileSync(join(dir, ".dev.vars"), "utf8");
+    expect(readDevVars(text).SECRET_FRAMEWORK_AUTH_SECRET).toBe("left-from-0.1");
+    expect(text.match(/SECRET_FRAMEWORK_AUTH_SECRET/g)).toHaveLength(1);
+  });
+
+  it("generated secrets at the PAR-504 and PAR-505 bounds get exactly 16 and 256 bytes", async () => {
+    const dir = project();
+    await runLocalSetup(dir, fakes({ declaredSecrets: () => Promise.resolve([{ name: "minKey", generate: { bytes: 16 } }, { name: "maxKey", generate: { bytes: 256 } }]) }));
+    const vars = readDevVars(readFileSync(join(dir, ".dev.vars"), "utf8"));
+    expect(Buffer.from(vars.SECRET_MIN_KEY!, "base64url")).toHaveLength(16);
+    expect(Buffer.from(vars.SECRET_MAX_KEY!, "base64url")).toHaveLength(256);
+  });
+});

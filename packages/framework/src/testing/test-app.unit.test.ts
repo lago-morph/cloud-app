@@ -131,6 +131,27 @@ describe("createTestApp", { timeout: 60_000 }, () => {
     expect(await (await given.request("/api/key")).json()).toEqual({ value: "fixed-for-test" });
   });
 
+  it("WP-05 evaluator: generated secrets at 16 and 256 bytes get exactly that many; 15 or 257 is refused as CORE.MISCONFIGURED (PAR-504, PAR-505)", async () => {
+    const bounded = defineApp({
+      name: "testappbounds",
+      config: {},
+      secrets: [{ name: "minKey", generate: { bytes: 16 } }, { name: "maxKey", generate: { bytes: 256 } }],
+      tables: {},
+      routes: (api) => {
+        api.get("/lengths", async (c) =>
+          c.json({ min: Buffer.from(await c.var.secrets.get("minKey"), "base64url").length, max: Buffer.from(await c.var.secrets.get("maxKey"), "base64url").length }),
+        );
+      },
+    });
+    const t = await createTestApp(bounded);
+    apps.push(t);
+    expect(await (await t.request("/api/lengths")).json()).toEqual({ min: 16, max: 256 });
+    for (const bytes of [15, 257]) {
+      const wrong = defineApp({ name: "testappwrong", config: {}, secrets: [{ name: "badKey", generate: { bytes } }], tables: {}, routes: () => undefined });
+      await expect(createTestApp(wrong), String(bytes)).rejects.toMatchObject({ code: "CORE.MISCONFIGURED" });
+    }
+  });
+
   it("returns log entries in order, with the request ID", async () => {
     const t = await open();
     await t.request("/api/log");

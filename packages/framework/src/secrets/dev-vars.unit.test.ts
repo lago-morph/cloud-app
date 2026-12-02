@@ -162,3 +162,14 @@ describe("[SEC-AC-003] writing SECRET_<NAME> into .dev.vars", () => {
     expect(wranglerRead(text)).toEqual({ SECRET_OTHER: "o", SECRET_API_KEY: "v" });
   });
 });
+
+describe("WP-05 evaluator: an existing frameworkAuthSecret in .dev.vars is left in place (DEC-0698, DEC-0856, ca-qsy.3)", () => {
+  it("dev neither rewrites, removes nor reports a frameworkAuthSecret line that is already there", () => {
+    const auth = dummy("auth");
+    const before = `SECRET_FRAMEWORK_AUTH_SECRET=${auth}\n`;
+    const { text, added } = addMissingDevSecrets(before, [{ name: "signingKey", bytes: 32 }]);
+    expect(added).not.toContain("SECRET_FRAMEWORK_AUTH_SECRET");
+    expect(wranglerRead(text).SECRET_FRAMEWORK_AUTH_SECRET).toBe(auth);
+    expect(text.startsWith(before), "the existing line is kept as it was").toBe(true);
+  });
+});

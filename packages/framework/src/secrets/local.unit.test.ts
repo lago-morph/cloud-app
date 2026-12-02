@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readDevVars } from "./dev-vars.js";
-import { ensureDevSecrets, setLocalSecret } from "./local.js";
+import { ensureDevSecrets, listLocalSecrets, setLocalSecret } from "./local.js";
 
 const dummy = (label: string) => `${label}-${crypto.randomUUID()}`;
 let dir: string;
@@ -57,5 +57,21 @@ describe("dev: generating missing development-only framework secrets into .dev.v
     const text = await devVars();
     expect(await ensureDevSecrets(dir, [{ name: "signingKey", bytes: 48 }])).toEqual([]);
     expect(await devVars()).toBe(text);
+  });
+});
+
+describe("WP-05 evaluator: secrets list reads which .dev.vars locations are set, never a value (SEC-REQ-007)", () => {
+  it("no .dev.vars: nothing is set", async () => {
+    expect([...(await listLocalSecrets(dir))]).toEqual([]);
+  });
+
+  it("returns only the locations with a non-empty value; an empty assignment counts as missing; no value is returned", async () => {
+    const a = dummy("a");
+    const t = dummy("t");
+    await writeFile(join(dir, ".dev.vars"), `SECRET_API_KEY=${a}\nSECRET_SIGNING_KEY=\nSECRET_FRAMEWORK_SESSION_KEY='${t}'\n`);
+    const set = await listLocalSecrets(dir);
+    expect([...set].sort()).toEqual(["SECRET_API_KEY", "SECRET_FRAMEWORK_SESSION_KEY"]);
+    expect(JSON.stringify([...set])).not.toContain(a);
+    expect(JSON.stringify([...set])).not.toContain(t);
   });
 });

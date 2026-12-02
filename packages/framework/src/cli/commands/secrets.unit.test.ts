@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { listLocalSecrets } from "../../secrets/local.js";
 import { secretsCommand, type SecretsDeps } from "./secrets.js";
 
 const value = () => `v-${crypto.randomUUID()}`;
@@ -108,5 +112,34 @@ describe("secrets list --target local (PL-12, SEC-REQ-007): status of each secre
     const io = captureIo("/a");
     expect(await secretsCommand(deps())(["list", "--target", "cloudflare", "--stage", "test-x"], io)).toBe(1);
     expect(io.err).toMatch(/secrets list --target cloudflare is not available/);
+  });
+});
+
+describe("WP-05 evaluator: secrets list --target local over a real .dev.vars (SEC-REQ-007, SEC-AC-007 edge cases)", () => {
+  it("lists exactly the declared and generated framework secrets; an empty assignment is missing; a leftover frameworkAuthSecret is not listed; no value is printed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "wp05-list-"));
+    try {
+      const values = { api: value(), session: value(), ticket: value(), auth: value() };
+      writeFileSync(
+        join(dir, ".dev.vars"),
+        `SECRET_API_KEY=${values.api}\nSECRET_SIGNING_KEY=\nSECRET_FRAMEWORK_SESSION_KEY=${values.session}\nSECRET_FRAMEWORK_LOCAL_TICKET_KEY='${values.ticket}'\nSECRET_FRAMEWORK_AUTH_SECRET=${values.auth}\n`,
+      );
+      const io = captureIo(dir);
+      expect(await secretsCommand({ ...deps(), listLocalSecrets })(LIST, io)).toBe(0);
+      const rows = io.out.trimEnd().split("\n").slice(1).map((l) => l.trim().split(/\s+/).slice(0, 2).join(" "));
+      expect(rows).toEqual(["apiKey set", "signingKey missing", "frameworkSessionKey set", "frameworkLocalTicketKey set"]);
+      for (const v of Object.values(values)) expect(io.out + io.err).not.toContain(v);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("secrets set accepts a generated secret's name, which is how it is rotated (SEC §2 Generated secrets)", async () => {
+    const secret = value();
+    const stored: [string, string, string][] = [];
+    const io = captureIo("/apps/one", [`${secret}\n`]);
+    expect(await secretsCommand(deps(stored))(["set", "signingKey", "--target", "local", "--stage", "local"], io)).toBe(0);
+    expect(stored).toEqual([["/apps/one", "signingKey", secret]]);
+    expect(io.out + io.err).not.toContain(secret);
   });
 });
