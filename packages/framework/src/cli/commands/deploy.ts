@@ -6,7 +6,7 @@
  *    from the environment variable `PROTOTYPE_FRAMEWORK_ABORT_AT` (`after-copy` | `after-code`,
  *    DEC-0269), which only the compliance runner sets, so it never appears among the owner's
  *    options.
- * 2. The process must be able to reach the cloud (`NODE_USE_ENV_PROXY=1` behind a proxy).
+ * 2. The process must be able to reach the cloud (behind a proxy, through the declared proxy, DEC-0902).
  * 3. `prepare`: build the deployment (`build --target <t> --stage <s>`, plus the client's static
  *    assets) and read what the core needs from the app: the migration histories, the declared
  *    secrets. Only local files are written.

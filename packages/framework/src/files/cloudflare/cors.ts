@@ -28,7 +28,7 @@ export interface StorageCorsCheck {
   readonly accountId: string;
   readonly bucket: string;
   readonly publicOrigin: string;
-  /** Default the global `fetch` (in Node, run with `NODE_USE_ENV_PROXY=1` behind a proxy). */
+  /** Default the global `fetch` (in the CLI, behind a proxy, through the declared proxy, DEC-0902). */
   readonly fetch?: typeof fetch;
 }
 

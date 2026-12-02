@@ -22,6 +22,8 @@ playwright/.cache/
 # Bundled into the create starter at pack time (packages/create-prototype-app/scripts/bundle.mjs)
 packages/create-prototype-app/template/
 packages/create-prototype-app/skill/
+# The repository's README while a package's prepack names the release in it (PL-37)
+packages/*/.README.repo.md
 *.tgz
 # beads (bd) runtime files
 *.gate.lock*

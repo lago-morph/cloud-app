@@ -24,7 +24,7 @@
   },
   "type": "module",
   "engines": {
-    "node": "22.22.0"
+    "node": ">=22.22.0 <23"
   },
   "exports": {
     ".": {
@@ -38,6 +38,10 @@
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
+    },
+    "./testing/playwright": {
+      "types": "./dist/testing/playwright.d.ts",
+      "default": "./dist/testing/playwright.js"
     },
     "./targets/local": {
       "types": "./dist/targets/local/public.d.ts",
@@ -94,6 +98,14 @@
     "vitest": "5.0.5",
     "wrangler": "4.149.0",
     "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.64.1"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261006.1",
