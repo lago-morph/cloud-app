@@ -4,7 +4,7 @@
  * is a contract stated in docs/components/core.md (CORE-REQ-005).
  */
 export { defineApp } from "./core";
-export type { AppDefinition, AppEnv, AuthMode, ClockService, DefinedApp, DeploymentIdentity, FallbackOptions, RequestVars, Services } from "./core";
+export type { AppDefinition, AppEnv, AuthMode, ClockService, DefinedApp, DeploymentIdentity, FallbackOptions, HeadersOption, RequestVars, Services } from "./core";
 
 export { FrameworkError, AppError, ERROR_CATALOGUE } from "./errors";
 export type { ErrorCode, ErrorResponseBody } from "./errors";

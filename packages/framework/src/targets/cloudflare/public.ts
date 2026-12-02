@@ -21,7 +21,7 @@ import { workerOutputSink } from "../../log/local.js";
 import { r2LogSink } from "../../log/cloudflare/sink.js";
 import { envSecretReader } from "../../secrets/service.js";
 import { FRAMEWORK_SECRETS, type FrameworkSecretName } from "../../secrets/names.js";
-import { workerClientPage, workerLogBucket, workerPublicOrigin, workerSecretValues, workerSql, workerStore, type WorkerHandler } from "./bindings.js";
+import { workerClientPage, workerLogBucket, workerPublicOrigin, workerSecretValues, workerSql, workerStorageOrigin, workerStore, type WorkerHandler } from "./bindings.js";
 import { cloudflareFilesStore } from "../../files/cloudflare/keys.js";
 import { assembleStage } from "../stage.js";
 import { workerTicketIssuer } from "./tickets.js";
@@ -57,6 +57,8 @@ export function createCloudflareWorker<C extends ConfigDeclaration, S extends st
     requiredFrameworkSecrets: required,
     // Unclaimed navigations get index.html from the assets binding (not_found_handling "none", DEC-0831).
     clientPage: (c: RuntimeContext) => workerClientPage(c.env, c.req.raw),
+    // The default security policy allows this account's R2 host, where file transfers go (HTTP-REQ-009).
+    storageOrigin: (c: RuntimeContext) => workerStorageOrigin(c.env),
     // Production stages sign in with Cloudflare through the auth app (plan §4.1, DEC-0667); test
     // stages with the mock only (plan §4.3). `assembleStage` drops either where the app's sign-in
     // mode has no use for it (auth "app" or "none", DEC-0934).

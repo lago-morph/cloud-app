@@ -3,7 +3,7 @@
  * `c.var.session.signIn` (AUTH-REQ-012, DEC-0935). Reason: it is the one place where app data, often
  * from a sign-in form, becomes the framework's signed session, and its checks (PAR-544, PAR-545, the
  * ID's characters, no extra fields, plain objects only: B-1) are hand-written. Runs: 1,000 (PAR-412).
- * Seed: 2026120215 (the WP-15 date and a counter, as F1's seed is). Reviewed list: F8.
+ * Seed: 2026120215 (the WP-15 date and a counter, as F1's seed is). Reviewed list: F9.
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
