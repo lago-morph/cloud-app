@@ -96,4 +96,42 @@ describe("doctor relays app-check output without the secrets it knows (DEC-0964)
     expect(report).not.toContain(token);
     expect(report).not.toContain(token.slice(0, 10));
   });
+
+  // Third check (DEC-0965): further cases.
+  it("masks a multi-line known value (a PEM key in the environment or in .dev.vars) printed as it is, line by line", async () => {
+    const body = ["MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu", "KUpRKfFLfRYC9AIKjbJTWit+CqvjWYzvQwECAwEAAQ"];
+    const pem = ["-----BEGIN PRIVATE KEY-----", ...body, "-----END PRIVATE KEY-----"].join("\n");
+    const fromEnv = await relayed(`could not parse the key:\n${pem}`, { SIGNING_PRIVATE_KEY: pem });
+    for (const line of body) expect(fromEnv, "a line of the environment's key").not.toContain(line);
+    const fromDevVars = await relayedWithRawDevVars(`could not parse the key:\n${pem}`, `SECRET_SIGNING_KEY="${pem.replace(/\n/g, "\\n")}"\n`);
+    for (const line of body) expect(fromDevVars, "a line of the .dev.vars key").not.toContain(line);
+  });
+
+  it("masks percent-encoded userinfo in both forms, a secret that contains another, and .dev.vars values with quotes", async () => {
+    const report = await relayed(
+      ["proxy password p@ss:w0rdXYZ", "raw p%40ss%3Aw0rdXYZ", "outer OuterSecretInnerSecret99 inner InnerSecret99", `quoted ab"cd'efQuoteSecret`].join("\n"),
+      { HTTPS_PROXY: "http://user:p%40ss%3Aw0rdXYZ@proxy.example:3128", OUTER_TOKEN: "OuterSecretInnerSecret99", INNER_TOKEN: "InnerSecret99" },
+      { SECRET_QUOTED: `ab"cd'efQuoteSecret` },
+    );
+    for (const v of ["p@ss:w0rdXYZ", "p%40ss%3Aw0rdXYZ", "OuterSecret", "InnerSecret99", "efQuoteSecret"]) expect(report, `relayed ${v}`).not.toContain(v);
+  });
 });
+
+/** As `relayed`, with `.dev.vars` written as raw text (for values `setDevVar` refuses, such as a line break). */
+async function relayedWithRawDevVars(output: string, devVarsText: string): Promise<string> {
+  const dir = temp("raw");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "relayapp", dependencies: {}, scripts: { "doctor:app": "the-check" } }));
+  writeFileSync(join(dir, ".dev.vars"), devVarsText);
+  const home = temp("home");
+  const deps: DoctorDeps = {
+    env: { CLOUDFLARE_SECRETS_FILE: join(home, "none") },
+    home,
+    nodeVersion: () => "22.22.0",
+    nodeTypeScript: () => true,
+    declaredSecrets: () => Promise.resolve([]),
+    pinnedBrowser: () => ({ kind: "found", installed: true }),
+    isExecutable: () => false,
+    runAppCheck: () => Promise.resolve({ code: 1, output, timedOut: false }),
+  };
+  return readinessReport(await readiness(dir, deps));
+}
