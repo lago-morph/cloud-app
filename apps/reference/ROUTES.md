@@ -54,7 +54,7 @@ Every other path outside `/api` that is not a static file of the client: a navig
 
 ## App-verified sign-in (AUTH-REQ-012, AUTH-REQ-013; E2E-077, E2E-078; DEC-0939)
 
-The committed app signs in with Cloudflare (`src/server/auth-mode.ts`: `"cloudflare"`). E2E-077 and E2E-078 run copies with that file set to `"none"` or `"app"`. These routes exist in every mode; only a copy with `auth: "app"` can sign in (otherwise `signIn` answers 500 `CORE.MISCONFIGURED`). The app keeps its own accounts (a salted PBKDF2 hash per username in KV), its own admin list (KV) and its own lockout (`MAX_FAILURES` = 5 wrong passwords in a row lock the name for `LOCK_MS` = 15 minutes on `c.var.clock`). Every route marked **sign-in** has `signInRoute()`: `Cache-Control: no-store`, and a POST whose `Origin` is not the public origin gets 403 `AUTH.REQUEST_FORGERY` before the handler runs.
+The committed app signs in with Cloudflare (`src/server/auth-mode.ts`: `"cloudflare"`). E2E-077 and E2E-078 run copies with that file set to `"none"` or `"app"`. These routes exist in every mode; only a copy with `auth: "app"` can sign in (otherwise `signIn` answers 500 `CORE.MISCONFIGURED`). The app keeps its own accounts (a salted PBKDF2-SHA256 hash per username, 100,000 iterations), its own admin list (a column) and its own lockout (`MAX_FAILURES` = 5 wrong passwords in a row lock the name, known or not, for `LOCK_MS` = 15 minutes on `c.var.clock`), all in SQL (tables `signinAccounts` and `signinAttempts`). Every route marked **sign-in** has `signInRoute()`: `Cache-Control: no-store`, and a POST whose `Origin` is not the public origin gets 403 `AUTH.REQUEST_FORGERY` before the handler runs.
 
 | Method and path | Access | Does | Response | For |
 | --- | --- | --- | --- | --- |
@@ -157,10 +157,11 @@ A case is `(services: CaseServices, input: unknown) => Promise<unknown>` with `C
 - Case tables: `authors(id, name unique)`, `posts(id, authorId → authors, title, body?, votes = 0, score = 0, done = false, createdAt, rating?, weight?, flag?, seenAt?)` (`?` nullable; `rating` integer, `weight` number, `flag` boolean, `seenAt` timestamp), `tags(id, postId → posts, label)` with unique `(postId, label)` and an index on `label`.
 - `blobs(id, body)`: only for the `SQL.RESULT_TOO_LARGE` route.
 - Migration fixture (v1): `parents(id, name, note?, createdAt)`, `children(id, parentId → parents, label)`.
+- App-verified sign-in: `signinAccounts(id, username unique, salt, hash, displayName?, admin = false)`, `signinAttempts(id, username unique, failures = 0, lockedUntil?)` (`lockedUntil` a timestamp) (migration pair `0001_signin`, DEC-0941).
 
 ## Migration overlays (E2E-010, MIG-AC-003)
 
 The app as committed is version 1. Each overlay under `versions/<name>/` holds the files that replace the app's own when copied over a copy of the app directory: `src/server/evolution.ts` and the complete `migrations/` tree (remove the app's `migrations/` first, then copy). Each was generated with `generate-migration` from the app at version 1.
 
-- `versions/v2/`: adds `children.rank` (integer, default `0`), adds an index on `children(parentId, rank)`, and drops `parents.note` (a drop on a table with child rows). Only MIG §2 supported changes. One new migration pair `0001_v2`.
-- `versions/unique-fail/`: adds a unique constraint on `children.label`; applying it over the data fixture fails (two children are labelled `shared`). One new migration pair `0001_unique_label`.
+- `versions/v2/`: adds `children.rank` (integer, default `0`), adds an index on `children(parentId, rank)`, and drops `parents.note` (a drop on a table with child rows). Only MIG §2 supported changes. One new migration pair `0002_v2` (after `0001_signin`, regenerated in WP-15).
+- `versions/unique-fail/`: adds a unique constraint on `children.label`; applying it over the data fixture fails (two children are labelled `shared`). One new migration pair `0002_unique_label` (after `0001_signin`).

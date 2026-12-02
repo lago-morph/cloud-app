@@ -11,14 +11,14 @@ import { levelRoutes } from "./server/routes/levels";
 import { pageRoutes } from "./server/routes/pages";
 import { refRoutes } from "./server/routes/ref";
 import { signInPages, signInRoutes } from "./server/routes/sign-in";
-import { authors, blobs, posts, tags } from "./server/schema";
+import { authors, blobs, posts, signinAccounts, signinAttempts, tags } from "./server/schema";
 
 /** The compliance reference app (COMPL §2). Its routes are listed in ROUTES.md. */
 export const app = defineApp({
   name: "reference",
   config,
   secrets,
-  tables: { authors, posts, tags, blobs, parents, children },
+  tables: { authors, posts, tags, blobs, parents, children, signinAccounts, signinAttempts },
   auth: AUTH_MODE,
   routes: (api) => {
     refRoutes(api);

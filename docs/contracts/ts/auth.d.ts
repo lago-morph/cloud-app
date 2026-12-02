@@ -41,7 +41,8 @@ export interface SessionService {
   /**
    * Issues the framework's signed session cookie for `user` (the cookie, lifetime PAR-250 and
    * levels of AUTH-REQ-006; stateless, DEC-0028) and makes `c.var.user` that user for the rest of
-   * the request. An invalid `user` (see SignInUser; unknown fields too) is CORE.MISCONFIGURED.
+   * the request. An invalid `user` (see SignInUser; unknown fields too, and anything but a plain
+   * object's own fields) is CORE.MISCONFIGURED.
    */
   signIn(user: SignInUser): Promise<LoggedInUser>;
   /** Clears the session cookie; `c.var.user` is anonymous for the rest of the request. */

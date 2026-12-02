@@ -42,10 +42,23 @@ function refuse(message: string): never {
  */
 export function checkSignInUser(input: unknown): CheckedSignIn {
   if (typeof input !== "object" || input === null || Array.isArray(input)) refuse("the argument must be an object { id, level, displayName? }");
-  const given = input as Record<string, unknown>;
-  for (const key of Object.keys(given)) if (!FIELDS.has(key)) refuse(`unknown field ${JSON.stringify(key)}; only id, level and displayName are allowed`);
-  const { id, level } = given;
-  const displayName = Object.hasOwn(given, "displayName") ? given["displayName"] : null;
+  // A plain object only (B-1): a field inherited from a prototype, or a `__proto__` set by merging
+  // parsed JSON, must never reach the session. Only own data properties are read.
+  const proto: unknown = Object.getPrototypeOf(input);
+  if (proto !== Object.prototype && proto !== null) refuse("the argument must be a plain object { id, level, displayName? }, not one with another prototype");
+  const keys = Reflect.ownKeys(input);
+  for (const key of keys) {
+    if (typeof key !== "string" || !FIELDS.has(key)) refuse(`unknown field ${JSON.stringify(String(key))}; only id, level and displayName are allowed`);
+  }
+  const own = (name: string): unknown => {
+    const descriptor = Object.getOwnPropertyDescriptor(input, name);
+    if (descriptor === undefined) return undefined;
+    if (!("value" in descriptor)) refuse(`${name} must be a plain value, not a getter`);
+    return descriptor.value;
+  };
+  const id = own("id");
+  const level = own("level");
+  const displayName = own("displayName") ?? null;
   if (typeof id !== "string" || id.length === 0 || id.length > SIGN_IN_ID_MAX || !ID_PATTERN.test(id)) {
     refuse(`id must be 1 to ${SIGN_IN_ID_MAX} characters of letters, digits and . _ : @ + -, starting with a letter or digit (PAR-544)`);
   }
@@ -55,6 +68,7 @@ export function checkSignInUser(input: unknown): CheckedSignIn {
       refuse(`displayName must be null or text of at most ${SIGN_IN_DISPLAY_NAME_MAX} characters without control characters (PAR-545)`);
     }
   }
+  // A fresh object holding only the validated fields.
   return { id, level, displayName: typeof displayName === "string" ? displayName : null };
 }
 

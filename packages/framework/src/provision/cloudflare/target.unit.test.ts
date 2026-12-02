@@ -338,6 +338,15 @@ describe("an app whose sign-in mode is app or none uses no auth app (PL-06; AUTH
     expect((await runDeploy(target, request(), captureIo())).status).toBe(0);
     expect(authApp.calls).toEqual([]);
   });
+
+  it(tag("AUTH-AC-017", 'auth "none": deploy generates no session key (nothing reads it); "app" still does'), async () => {
+    const none = setup({ authMode: "none" });
+    expect((await runDeploy(none.target, request(), captureIo())).status).toBe(0);
+    expect(none.cloud.workers.get("notes-test-abc")!.secrets.has("SECRET_FRAMEWORK_SESSION_KEY")).toBe(false);
+    const app = setup({ authMode: "app" });
+    expect((await runDeploy(app.target, request(), captureIo())).status).toBe(0);
+    expect(app.cloud.workers.get("notes-test-abc")!.secrets.has("SECRET_FRAMEWORK_SESSION_KEY")).toBe(true);
+  });
 });
 
 describe("deploy on Cloudflare (PROV-REQ-002 steps 3, 5, 6, 7)", () => {

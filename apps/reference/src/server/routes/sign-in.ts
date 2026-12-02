@@ -1,16 +1,25 @@
-import { AppError, FrameworkError, jsonBody, requireAdmin, signInRoute, z, type LoggedInUser } from "@lago-morph/prototype-framework";
+import { AppError, eq, FrameworkError, jsonBody, newId, requireAdmin, signInRoute, z, type LoggedInUser } from "@lago-morph/prototype-framework";
 import type { Api, Env } from "../env";
+import { signinAccounts, signinAttempts } from "../schema";
 
 /**
  * App-verified sign-in (AUTH-REQ-012, AUTH-REQ-013; ROUTES.md "App-verified sign-in"). The app
- * keeps its own accounts (a salted PBKDF2 hash per username, in KV), its own admin list and its own
- * lockout; the framework issues and keeps the session (`c.var.session`). Only a copy of the app
- * with `auth: "app"` can sign in: under the committed mode, `signIn` answers CORE.MISCONFIGURED.
+ * keeps its own accounts (a salted PBKDF2 hash per username), its own admin list (a column) and its
+ * own lockout, all in SQL; the framework issues and keeps the session (`c.var.session`). Only a copy
+ * of the app with `auth: "app"` can sign in: under the committed mode, `signIn` answers CORE.MISCONFIGURED.
  */
 
-/** PBKDF2 iterations. Kept low so the compliance runs stay fast; a real app uses more (the skill says how many). */
-const ITERATIONS = 10_000;
-/** The app's own lockout: this many failed sign-ins in a row lock the account for LOCK_MS on the app's clock. */
+/**
+ * PBKDF2-SHA256 iterations: 100,000, the most the Workers runtime accepts. OWASP's current guidance
+ * for PBKDF2-HMAC-SHA256 is 600,000, which Workers refuses; do not go lower than this.
+ */
+const ITERATIONS = 100_000;
+/**
+ * The app's own lockout: this many failed sign-ins in a row lock the name for LOCK_MS on the app's
+ * clock. Kept in SQL, not KV: KV is eventually consistent, so parallel guesses could pass the limit.
+ * Keyed by name only, anyone who knows a name can lock its owner out for LOCK_MS; an app that must
+ * prevent that keys the counter by client address and name, or grows the delay instead of locking.
+ */
 export const MAX_FAILURES = 5;
 export const LOCK_MS = 15 * 60 * 1000;
 
@@ -18,14 +27,6 @@ const username = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,31}$/);
 const password = z.string().min(8).max(200);
 const signUpBody = z.object({ username, password, displayName: z.string().min(1).max(100).optional() });
 const signInBody = z.object({ username: z.string().max(64), password: z.string().max(200) });
-
-/** What the app stores per account (in KV, as JSON). */
-const accountRecord = z.object({ salt: z.string(), hash: z.string(), displayName: z.string().nullable() });
-type Account = z.infer<typeof accountRecord>;
-
-/** The app's lockout state per username (in KV, as JSON). */
-const lockRecord = z.object({ failures: z.number(), until: z.number() });
-type Lock = z.infer<typeof lockRecord>;
 
 /** What the sign-in check reads of a request context. */
 type C = { readonly var: Env["Variables"] };
@@ -50,43 +51,44 @@ function sameText(a: string, b: string): boolean {
   return diff === 0;
 }
 
-const accountKey = (name: string) => `ref-account:${name}`;
-const lockKey = (name: string) => `ref-signin-lock:${name}`;
-const adminKey = (name: string) => `ref-admin:${name}`;
+/** A salt and hash to compare against when the account does not exist, so an unknown name costs as much as a wrong password. */
+const DUMMY = { salt: "reference-dummy-salt", hash: "", displayName: null, admin: false };
 
-/** A hash to compare against when the account does not exist, so an unknown name costs as much as a wrong password. */
-const DUMMY: Account = { salt: "reference-dummy-salt", hash: "", displayName: null };
+/** Records one more failure for `name` (known or not); the limit locks it for LOCK_MS. */
+async function recordFailure(c: C, name: string, now: number): Promise<void> {
+  const [row] = await c.var.sql.select().from(signinAttempts).where(eq(signinAttempts.username, name));
+  const failures = (row?.failures ?? 0) + 1;
+  const next = failures >= MAX_FAILURES ? { failures: 0, lockedUntil: now + LOCK_MS } : { failures, lockedUntil: null };
+  if (row === undefined) await c.var.sql.insert(signinAttempts).values({ id: newId(), username: name, ...next });
+  else await c.var.sql.update(signinAttempts).set(next).where(eq(signinAttempts.id, row.id));
+}
 
 /**
  * Checks the credentials, applying the app's lockout, then signs in with the level from the app's
- * admin list. Throws AppError 401 for a wrong name or password (one message for both) and 429 while locked.
+ * admin column. Throws AppError 401 for a wrong name or password (one message for both) and 429 while locked.
  */
 async function verifyAndSignIn(c: C, name: string, secret: string): Promise<LoggedInUser> {
   const now = c.var.clock.now();
-  const lockText = await c.var.kv.get(lockKey(name));
-  const lock: Lock = lockText === null ? { failures: 0, until: 0 } : lockRecord.parse(JSON.parse(lockText));
-  if (lock.until > now) throw new AppError(429, { message: "too many failed sign-ins; try again later" });
-  const stored = await c.var.kv.get(accountKey(name));
-  const account = stored === null ? DUMMY : accountRecord.parse(JSON.parse(stored));
+  const [attempts] = await c.var.sql.select().from(signinAttempts).where(eq(signinAttempts.username, name));
+  if (attempts !== undefined && attempts.lockedUntil !== null && attempts.lockedUntil > now) throw new AppError(429, { message: "too many failed sign-ins; try again later" });
+  const [stored] = await c.var.sql.select().from(signinAccounts).where(eq(signinAccounts.username, name));
+  const account = stored ?? DUMMY;
   const computed = await hash(secret, account.salt);
-  if (stored === null || !sameText(computed, account.hash)) {
-    const failures = lock.failures + 1;
-    const next: Lock = failures >= MAX_FAILURES ? { failures: 0, until: now + LOCK_MS } : { failures, until: 0 };
-    await c.var.kv.put(lockKey(name), JSON.stringify(next));
+  if (stored === undefined || !sameText(computed, account.hash)) {
+    await recordFailure(c, name, now);
     throw new AppError(401, { message: "wrong username or password" });
   }
-  await c.var.kv.delete(lockKey(name));
-  const isAdmin = (await c.var.kv.get(adminKey(name))) !== null;
-  return c.var.session.signIn({ id: name, level: isAdmin ? "admin" : "user", displayName: account.displayName });
+  if (attempts !== undefined) await c.var.sql.delete(signinAttempts).where(eq(signinAttempts.id, attempts.id));
+  return c.var.session.signIn({ id: name, level: account.admin ? "admin" : "user", displayName: account.displayName });
 }
 
 export function signInRoutes(api: Api): void {
   api.post("/ref/accounts", signInRoute(), jsonBody(signUpBody), async (c) => {
     const body = c.req.valid("json");
-    if ((await c.var.kv.get(accountKey(body.username))) !== null) throw new FrameworkError("HTTP.CONFLICT", "that username is taken");
+    const taken = await c.var.sql.select().from(signinAccounts).where(eq(signinAccounts.username, body.username));
+    if (taken.length > 0) throw new FrameworkError("HTTP.CONFLICT", "that username is taken");
     const salt = toBase64Url(crypto.getRandomValues(new Uint8Array(16)));
-    const account: Account = { salt, hash: await hash(body.password, salt), displayName: body.displayName ?? null };
-    await c.var.kv.put(accountKey(body.username), JSON.stringify(account));
+    await c.var.sql.insert(signinAccounts).values({ id: newId(), username: body.username, salt, hash: await hash(body.password, salt), displayName: body.displayName ?? null, admin: false });
     return c.json({ username: body.username }, 201);
   });
 
@@ -101,7 +103,7 @@ export function signInRoutes(api: Api): void {
   });
 
   api.post("/ref/admins", requireAdmin(), jsonBody(z.object({ username })), async (c) => {
-    await c.var.kv.put(adminKey(c.req.valid("json").username), "1");
+    await c.var.sql.update(signinAccounts).set({ admin: true }).where(eq(signinAccounts.username, c.req.valid("json").username));
     return c.body(null, 204);
   });
 }

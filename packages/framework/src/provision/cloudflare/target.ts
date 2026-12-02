@@ -178,7 +178,8 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
   async function ensureFrameworkSecrets(stage: Stage, placement: SigningPlacement): Promise<void> {
     const set = (await listSetSecrets(api, accountId, stage)) ?? new Set<string>();
     // No frameworkAuthSecret: retired with the password provider; a stage's existing one is left in place (DEC-0698, DEC-0856).
-    if (!set.has(FRAMEWORK_SECRETS.sessionKey)) await setSecret(api, accountId, stage, FRAMEWORK_SECRETS.sessionKey, randomKey());
+    // No session key for an app with no sign-in: nothing reads it (DEC-0937, WP-15 evaluation N-5).
+    if ((options.authMode ?? "cloudflare") !== "none" && !set.has(FRAMEWORK_SECRETS.sessionKey)) await setSecret(api, accountId, stage, FRAMEWORK_SECRETS.sessionKey, randomKey());
     // Bound from Secrets Store by the upload itself (DEC-0729); otherwise the Worker-secret fallback.
     if (placement.kind === "secrets-store") return;
     // Written on every deploy, so a stage with a legacy per-stage token, or one deployed before the
