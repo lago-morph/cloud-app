@@ -4,7 +4,7 @@ Diagnosis for 0.2.0-rc03, reported by WP-04 (PR #221: 5 tests) and WP-02 (PR #22
 
 ## Full lane
 
-- **Status:** awaiting review
+- **Status:** reviewed — accepted
 
 ### Symptom
 
@@ -111,4 +111,23 @@ For `listing` and `sql/guard`: none; run the unit layer when the host is not sat
 
 ### Review
 
-<written by the reviewer, who did not find this cause: `accepted` or `rejected`, with reasons>
+Reviewer: root-cause reviewer subagent (did not diagnose this failure or write the code), 2026-12-01.
+
+**Verdict: accepted.**
+
+Mock-oauth2 (5 tests): proven, and I confirmed it independently.
+
+- Host Node: `v22.22.1`, `process.features.typescript` false, `node_use_amaro` false, `dpkg` `nodejs 22.22.1+dfsg+~cs22.19.15-1ubuntu1`. CI pins `node-version: 22.22.0` (`ci.yml` lines 42, 67, 109).
+- `node --input-type=module -e "await import('<worktree>/tests/support/mock-oauth2/global-setup.ts')"` gives `ERR_UNKNOWN_FILE_EXTENSION` (E3).
+- Spawn code: `global-setup.unit.test.ts:95,109` and `launcher.unit.test.ts:142–162`. `process.execPath` imports the `.ts` files. `child.stdout.once("data")` has no exit race. In the launcher test, a 20 s poll is followed by `kill("SIGTERM")`. This matches E2 and E4.
+- On host Node, at load 25, in this review's worktree (`npm ci`, origin branch `26dd54d3`): 5 failed and 19 passed. The failures are the same 5 tests, with the same durations of about 20 s and 30 s each and the same `expected null to be 'SIGTERM'`. The run took 9.5 s of user CPU in 124 s of wall time.
+- **Decisive experiment (new):** I ran the same worktree, the same command and the same moment's load under the official image `node:22.22.0-bookworm` (`process.features.typescript` = `strip`) through Docker. Nothing was installed on the host. Result: **24/24 passed in 3.5 s**. The only variable changed was the Node build. That proves links 1 and 5, and rules out load and the code under test for these 5.
+
+`listing` and `sql/guard` (2): the handling is correct under failure-diagnosis.md. A failure that passes when re-run alone is a load problem of the run, to be noted and not diagnosed. I re-ran both alone at load 13.7 with swap 7.7 of 8 GiB used: 19/19 passed in 18.4 s. CI's `Unit tests (all)` step succeeded in run 46764183074 attempt 1. One caution: the sentence saying that paging stalls PGlite and `npx` start-up is a plausible mechanism, not a proven one. No experiment reproduced the failure under memory pressure. Read it as a note on the run's conditions, and never cite it as a root cause.
+
+Fix: neither option changes product code.
+
+- **Option 1** (official Node 22.22.0 locally) is an environment decision for the owner. Installs need approval. Running the unit layer in the official `node:22.22.0` Docker image, as above, needs no host install.
+- **Option 2** (race the child's `exit` against the wait, and surface its stderr) strengthens the tests and does not weaken them. If taken, it goes through red/green as the Verification plan says, and is listed as `strengthened` under rule 8.
+
+Nothing in this record blocks rc03. Local failures of these 5 tests on host Node are explained, and are not regressions.
