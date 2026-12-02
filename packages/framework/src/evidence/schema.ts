@@ -53,7 +53,7 @@ export const EVIDENCE_SCHEMA = {
   },
 } as const;
 
-type Schema = { readonly [keyword: string]: unknown };
+export type Schema = { readonly [keyword: string]: unknown };
 
 const ANNOTATIONS = new Set(["$schema", "$id", "title", "description"]);
 const KNOWN = new Set([...ANNOTATIONS, "type", "required", "additionalProperties", "properties", "items", "enum", "format", "if", "then"]);
@@ -80,6 +80,9 @@ function check(schema: Schema, value: unknown, path: string, errors: string[]): 
       break;
     case "string":
       if (typeof value !== "string") errors.push(`${at}: must be a string`);
+      break;
+    case "boolean":
+      if (typeof value !== "boolean") errors.push(`${at}: must be a boolean`);
       break;
     case "integer":
       if (typeof value !== "number" || !Number.isInteger(value)) errors.push(`${at}: must be an integer`);
@@ -121,5 +124,15 @@ function check(schema: Schema, value: unknown, path: string, errors: string[]): 
 export function validateEvidence(value: unknown): string[] {
   const errors: string[] = [];
   check(EVIDENCE_SCHEMA, value, "", errors);
+  return errors;
+}
+
+/**
+ * The violations of `value` against another embedded contract schema that uses only the keywords
+ * above, `boolean` included (the command outcome, `cli/outcome-schema.ts`); empty when valid.
+ */
+export function validateAgainstSchema(schema: Schema, value: unknown): string[] {
+  const errors: string[] = [];
+  check(schema, value, "", errors);
   return errors;
 }
