@@ -1,6 +1,6 @@
 # HTTP and validation
 
-Read this when you add or change an API route, validate input, report an error from a route, write browser code that calls the API, or a `verify` diagnostic names this file (`allowed-imports`, `browser-api-only`, `app-error-codes`, `no-raw-html`).
+Read this when you add or change an API route, validate input, report an error (or your own error body) from a route, write browser code that calls the API, or a `verify` diagnostic names this file (`allowed-imports`, `browser-api-only`, `app-error-codes`, `no-raw-html`).
 
 ## Where code goes
 
@@ -51,7 +51,7 @@ Never change state in a `GET` route. State-changing requests (`POST`, `PUT`, `PA
 
 ## Reporting errors
 
-Every error response is `{ "error": { "code", "message", "requestId" } }` with the code's status. When your code refuses a request, throw `FrameworkError` with exactly one of these codes:
+By default an error response is `{ "error": { "code", "message", "requestId" } }` with the code's status. When your code refuses a request, throw `FrameworkError` with exactly one of these codes:
 
 | Reason | Code | Status |
 | --- | --- | --- |
@@ -62,6 +62,10 @@ Every error response is `{ "error": { "code", "message", "requestId" } }` with t
 
 `throw new FrameworkError("HTTP.NOT_FOUND", "note not found")`. Your message is returned to the browser for these codes, so never put private data or secret values in it. Never throw `SQL.*`, `KV.*`, `FILES.*`, `SEC.*` or `CFG.*` yourself: those come from the framework (`app-error-codes`). A uniqueness violation, for example, reaches the caller as 409 `SQL.CONFLICT` without any code of yours.
 
+### Your own status and body
+
+When the caller needs another status (a 502 when an outside service fails, a 413, a 422) or a body in your own format, throw `AppError` from `@lago-morph/prototype-framework`: `throw new AppError(502, { message: "billing is down, try again later" })`. The status is any integer from 400 to 599; the body is a JSON object, sent as it is. The framework adds `requestId` when the body has none, sets `no-store`, replaces secret values with `[redacted]`, and logs a 5xx with the request ID. The body reaches the browser, so put only what the user may see in it; `{ message }` (third argument) goes only to the log. Use the four codes above when one fits.
+
 Any other thrown value becomes 500 `CORE.INTERNAL`: the response carries only the code's meaning, and the details (method, route, error name, message, stack) go to the log with the request ID ([log.md](log.md)). Each code's meaning is in the framework's error catalogue (`ERROR_CATALOGUE`, exported from `@lago-morph/prototype-framework`).
 
 API responses are never cached (`Cache-Control: no-store`); you need not set caching headers.
@@ -69,7 +73,7 @@ API responses are never cached (`Cache-Control: no-store`); you need not set cac
 ## Browser code
 
 - Call the API only with `api<T>(path, { method, body, query })` from `@lago-morph/prototype-framework/client`. `path` is relative to `/api` (`api<NoteList>("/notes")`). `body` is sent as JSON. Never use `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource` (`browser-api-only`), and never import `@lago-morph/prototype-framework` or `/testing` from browser code.
-- A failed call throws `ApiError` with `code`, `status` and `requestId`. `HTTP.NETWORK_ERROR` means no framework response arrived (`requestId` is null). Show the request ID to the user: it is what the owner looks up in the log.
+- A failed call throws `ApiError` with `code`, `status`, `requestId` and `body` (the response body: parsed JSON, else text). An `AppError` response is `HTTP.APP_ERROR`: read your fields from `body`. `HTTP.NETWORK_ERROR` means no response from the app arrived (`requestId` is null). Show the request ID to the user: it is what the owner looks up in the log.
 - Session helpers: `getCurrentUser()`, `login(returnTo?)`, `logout()` ([current-user.md](current-user.md)). File helpers: `uploadFile`, `downloadUrl` ([files.md](files.md)).
 - **Never insert user text as HTML.** Create elements with `document.createElement` and set `textContent`. Never write `innerHTML` or `outerHTML`, and never call `insertAdjacentHTML`, `document.write`, `createContextualFragment`, `setHTMLUnsafe` or use `dangerouslySetInnerHTML` (`no-raw-html`).
 - `index.html` loads the client with an absolute URL: `<script type="module" src="/src/client/main.ts"></script>`. Any path outside `/api` returns this page, so the client can route deep links itself.
@@ -78,7 +82,7 @@ API responses are never cached (`Cache-Control: no-store`); you need not set cac
 
 - `prototype-framework/allowed-imports`: the import is not allowed in this kind of file (table above); the diagnostic says what the boundary protects. Node built-ins (`node:fs`, `fs`, `crypto`, `buffer`, …), platform SDKs, database drivers, `drizzle-orm/*` subpaths, Hono platform adapters and framework subpaths such as `/targets/*`, `/provision` and `/check` are never allowed. Replace a Node API with its Web API equivalent; replace a platform service with the framework capability (`c.var.sql`, `kv`, `files`, `secrets`, `config`, `log`).
 - `prototype-framework/browser-api-only`: browser code used `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, or imported the framework other than `/client`. Use `api`, `uploadFile`, `downloadUrl`.
-- `prototype-framework/app-error-codes`: a `FrameworkError` with a code outside the table above. Pick the row that matches the reason.
+- `prototype-framework/app-error-codes`: a `FrameworkError` with a code outside the table above, or an `AppError` status outside 400–599. Pick the row that matches the reason, or use `AppError`.
 - `prototype-framework/no-raw-html`: a raw-HTML sink in browser code (build elements and set `textContent`), or HTML built in server code without the `html` helper ([pages-and-headers.md](pages-and-headers.md)).
 - Do not disable a rule, add `eslint-disable` or `@ts-…` comments, or edit lint configuration: `verify` ignores and rejects them. If the framework truly leaves no way to do the task, record a `FRAMEWORK-ISSUE.md` entry as the router says.
 
@@ -90,4 +94,4 @@ API responses are never cached (`Cache-Control: no-store`); you need not set cac
 
 ## Stopping condition
 
-Stop reading when your route has a guard (or is deliberately open), validates its input, throws only the four codes above, returns a shared type, has a test, and `npm run verify` passes. For storage inside the route, read only the reference for that capability.
+Stop reading when your route has a guard (or is deliberately open), validates its input, throws only the four codes above or `AppError`, returns a shared type, has a test, and `npm run verify` passes. For storage inside the route, read only the reference for that capability.

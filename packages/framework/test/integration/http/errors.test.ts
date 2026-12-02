@@ -102,6 +102,49 @@ describe("HTTP-AC-002 error format", () => {
   });
 });
 
+describe("HTTP-AC-009 app errors (in-process)", () => {
+  it(tag("HTTP-AC-009", "AppError(502, body) answers 502 with exactly that body plus the request's requestId, JSON and no-store"), async () => {
+    app = await createRefApp();
+    const res = await app.request("/api/throw/app-error");
+    expect(res.status).toBe(502);
+    expect(res.headers.get("content-type") ?? "").toMatch(/^application\/json/);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({ message: "bt1 upstream unavailable", retryAfter: 30, requestId: expect.any(String) });
+    expect(String(body["requestId"])).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it(tag("HTTP-AC-009", "a body with its own requestId keeps it"), async () => {
+    app = await createRefApp();
+    const res = await app.request("/api/throw/app-error-own-id");
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ requestId: "bt1-chosen", fields: ["title"] });
+  });
+
+  it(tag("HTTP-AC-009", "a known secret value anywhere in the body (value or key) is not echoed"), async () => {
+    const secret = uniqueValue("bt1secret");
+    app = await createRefApp({ secrets: { apiKey: secret } });
+    const res = await app.request("/api/throw/app-error-secret");
+    expect(res.status).toBe(400);
+    const raw = await res.text();
+    expect(raw).not.toContain(secret);
+    expect(JSON.parse(raw)).toEqual({ message: "bt1 refused [redacted]", "k-[redacted]": ["[redacted]"], requestId: expect.any(String) });
+  });
+
+  it(tag("HTTP-AC-009", "the 502 leaves exactly one error entry naming AppError 502 with its log message; a 4xx none"), async () => {
+    app = await createRefApp();
+    const res = await app.request("/api/throw/app-error");
+    const { requestId } = (await res.json()) as { requestId: string };
+    const entries = app.logs().filter((e: LogEntry) => e.severity === "error");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.requestId).toBe(requestId);
+    expect(entries[0]!.component).toBe("HTTP");
+    expect(entries[0]!.message).toMatch(new RegExp(`^GET ${escapeRe("/api/throw/app-error")} failed with AppError 502\\nAppError: bt1 upstream failed\\n`));
+    await app.request("/api/throw/app-error-own-id");
+    expect(app.logs().filter((e: LogEntry) => e.severity === "error")).toHaveLength(1);
+  });
+});
+
 describe("HTTP-AC-003 validated input", () => {
   it(tag("HTTP-AC-003", "a body of PAR-200 + 1 bytes is rejected with 413 before the handler runs"), async () => {
     app = await createRefApp();

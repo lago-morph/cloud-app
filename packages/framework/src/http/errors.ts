@@ -5,8 +5,9 @@ import type { Context, ErrorHandler, NotFoundHandler } from "hono";
 import { matchedRoutes } from "hono/route";
 import { TrieRouter } from "hono/router/trie-router";
 import type { RouterRoute } from "hono/types";
-import { errorCode, errorStatus } from "../core/error-handler.js";
-import { ERROR_CATALOGUE, FrameworkError, type ErrorCode, type ErrorResponseBody } from "../core/errors.js";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { appErrorBody, errorCode, errorStatus } from "../core/error-handler.js";
+import { AppError, ERROR_CATALOGUE, FrameworkError, type ErrorCode, type ErrorResponseBody } from "../core/errors.js";
 import { logFailure } from "../log/failures.js";
 import type { LogService } from "../log/public.js";
 
@@ -26,6 +27,17 @@ export function redact(text: string, secrets: Iterable<string>): string {
   return values.reduce((out, value) => out.split(value).join("[redacted]"), text);
 }
 
+/** A JSON value with `redact` applied to every string in it, object keys included. */
+export function redactJson(value: unknown, secrets: readonly string[]): unknown {
+  if (secrets.every((s) => s === "")) return value;
+  if (typeof value === "string") return redact(value, secrets);
+  if (Array.isArray(value)) return value.map((v: unknown) => redactJson(v, secrets));
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [redact(k, secrets), redactJson(v, secrets)]));
+  }
+  return value;
+}
+
 /**
  * The route path for log entries: the pattern of the matched route (`/api/notes/:id`), so path
  * values such as IDs or tokens are not logged; the plain path (never the query) when no route
@@ -38,14 +50,14 @@ export function routePath(c: Context): string {
 
 /**
  * The HTTP-REQ-007 entry goes through LOG's `logFailure`, so an error an adapter already logged
- * is not logged twice. The writer handed to it is a plain wrapper (LOG adds no method and path
+ * is not logged twice in the same request (its scope is the request's writer, DEC-0850). The writer handed to it is a plain wrapper (LOG adds no method and path
  * for it), which prefixes the method and route path and redacts known secret values.
  */
 function logServerError(c: Context, thrown: unknown, secrets: readonly string[]): void {
   const log = c.get("log") as LogService | undefined;
   if (log === undefined) return;
   const prefix = `${c.req.method} ${routePath(c)} `;
-  logFailure({ write: (component, severity, message) => log.write(component, severity, redact(prefix + message, secrets)) }, thrown);
+  logFailure({ write: (component, severity, message) => log.write(component, severity, redact(prefix + message, secrets)) }, thrown, log);
 }
 
 /**
@@ -53,12 +65,20 @@ function logServerError(c: Context, thrown: unknown, secrets: readonly string[])
  * catalogue status, anything else 500 `CORE.INTERNAL`. Responses with status below 500 keep
  * a `FrameworkError`'s own message; 500 and above give only the catalogue meaning, so
  * provider text and wiring details never leave the server. Known secret values are redacted.
+ * An `AppError` answers with its own status and JSON body, `requestId` added when absent, secret
+ * values redacted in every string, and 5xx logged like any server error (DEC-0846, DEC-0847).
  */
 export function createErrorHandler(options: { readonly secretValues?: SecretValues } = {}): ErrorHandler {
   return (thrown, c) => {
+    const secrets = [...(options.secretValues?.(c) ?? [])];
+    if (thrown instanceof AppError) {
+      if (thrown.status >= 500) logServerError(c, thrown, secrets);
+      const body = redactJson(appErrorBody(thrown, (c.get("requestId") as string | undefined) ?? ""), secrets);
+      c.header("Cache-Control", "no-store");
+      return c.json(body, thrown.status as ContentfulStatusCode);
+    }
     const code = errorCode(thrown);
     const status = errorStatus(code);
-    const secrets = [...(options.secretValues?.(c) ?? [])];
     if (status >= 500) logServerError(c, thrown, secrets);
     const own = status < 500 && thrown instanceof FrameworkError && thrown.message !== "" ? thrown.message : undefined;
     return errorResponse(c, code, own === undefined ? undefined : redact(own, secrets));

@@ -24,7 +24,7 @@ App name, stage, target, and the test-stage flag MUST be fixed when a deployment
 #### CORE-REQ-004 — Single error catalogue
 Origin: owner-approved · Derives from: SYS-REQ-010
 
-`errors.d.ts` MUST be the single source of error codes. Every framework failure surfaced to app code, browser helpers, or HTTP MUST carry a catalogue code. Uncaught errors that are not `FrameworkError` MUST surface as `CORE.INTERNAL`, with details only in the log.
+`errors.d.ts` MUST be the single source of error codes. Every framework failure surfaced to app code, browser helpers, or HTTP MUST carry a catalogue code. Uncaught errors that are not `FrameworkError` MUST surface as `CORE.INTERNAL`, with details only in the log. (Amended by DEC-0846: an `AppError` thrown by app code is answered with its own status and body, CORE-REQ-007; every other value that is not a `FrameworkError` still surfaces as `CORE.INTERNAL`.)
 
 #### CORE-REQ-005 — Public export list
 Origin: owner-approved · Derives from: SYS-REQ-004, SYS-REQ-006
@@ -59,6 +59,8 @@ When app code rejects a request for one of the reasons below, it MUST throw `Fra
 
 App code MUST NOT throw codes owned by capability components (`SQL.*`, `KV.*`, `FILES.*`, `SEC.*`, `CFG.*`).
 
+Amendment for v0.2.0 (Origin: owner-approved · Decision: DEC-0846): when the response needs another status or a body of the app's own, app code MAY throw `AppError(status, body)` instead, with an integer status from 400 to 599 and a body that is a JSON object (errors.d.ts). Such an error is not a framework failure and carries no catalogue code (CORE-REQ-004); HTTP-REQ-002 says how it is answered. A literal status outside 400–599 fails `verify` (`app-error-codes`).
+
 ## 2. Design
 
 **Hono.** An app is a Hono application (DEC-0023). `defineApp` returns a definition, not a running app; each target runtime builds the Hono app, mounts `routes` under `/api`, and installs framework middleware in this order: request ID → log writer → error handler → deployment and services → current user → request forgery check → app routes. The log writer is created right after the request ID, before any other service, so every later failure can be logged. Adapters defer binding and environment-variable checks to the first request and raise `CORE.MISCONFIGURED` there, instead of throwing at module load.
@@ -69,7 +71,7 @@ App code MUST NOT throw codes owned by capability components (`SQL.*`, `KV.*`, `
 
 **Deployment identity** is embedded by the build (CLI) from the app definition and the stage configuration. App names use lowercase letters and digits only, with no hyphens, up to PAR-290 characters, so a `<app>-<stage>-` prefix belongs to exactly one app; the build rejects any other app name. Stage names use lowercase letters, digits, and hyphens, up to PAR-291 characters. The test-stage flag is true exactly when the stage name starts with `test-` (PROV-REQ-005); it is computed by the build, not read from configuration or a command-line flag. A name that breaks a rule fails with `CORE.MISCONFIGURED` and a message naming the app-name or stage-name rule (DEC-0118).
 
-**Errors.** `FrameworkError` carries a code; the HTTP error handler (HTTP) maps the code to its catalogue status. Any other thrown value becomes `CORE.INTERNAL`; the original error is written to the log with the request ID and never returned.
+**Errors.** `FrameworkError` carries a code; the HTTP error handler (HTTP) maps the code to its catalogue status. `AppError` carries the app's own status and JSON body, which the handler returns as they are, plus `requestId` (DEC-0846). Any other thrown value becomes `CORE.INTERNAL`; the original error is written to the log with the request ID and never returned.
 
 **Testing.** `createTestApp` runs app code in the test runner's Node process against fresh local storage (Miniflare-backed D1 and R2, or PGlite for the Postgres dialect; SQL §2), with migrations applied and the authentication mock installed. Because it shares the runner's process, the runner's fake timers also govern framework time checks such as session and ticket expiry. A test app does not join Wrangler's local dev registry, so test apps in different processes never interact. It echoes every framework `error` log entry to stderr as it is written, and `logs()` returns the entries written so far. The `unavailable` option makes the named capabilities fail with their `*.UNAVAILABLE` codes, and `TestApp.setUnavailable` replaces that set mid-test, from the next operation on, for the test app and every one made from it with `as` (DEC-0537), so a test can store a file and then make a later files operation fail. The dialect is fixed per test process: `verify` runs the suite once per supported dialect, each in its own process (CLI), so dialect-specific tables built at import are never shared between dialects. `connectTestStage` gives the same `TestApp` shape for the deployed test stage that `smoke` (CLI) runs against.
 

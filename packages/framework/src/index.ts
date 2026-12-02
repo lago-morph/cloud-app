@@ -5,7 +5,7 @@
 export { defineApp } from "./core/public.js";
 export type { AppDefinition, AppEnv, DefinedApp, DeploymentIdentity, RequestVars, Services } from "./core/public.js";
 
-export { FrameworkError, ERROR_CATALOGUE } from "./core/public.js";
+export { FrameworkError, AppError, ERROR_CATALOGUE } from "./core/public.js";
 export type { ErrorCode, ErrorResponseBody } from "./core/public.js";
 
 export { html, jsonBody, queryParams, z } from "./http/public.js";

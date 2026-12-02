@@ -457,7 +457,7 @@ export function devFixtureFiles(options: { readonly name?: string; readonly gree
   return {
     ...baseAppFiles(name),
     "src/app.ts": appModule({
-      imports: `import { defineApp, configInteger, configString } from "${PACKAGE_NAME}";`,
+      imports: `import { AppError, defineApp, configInteger, configString } from "${PACKAGE_NAME}";`,
       definition: `{
   name: ${JSON.stringify(name)},
   config: { greeting: configString(), limit: configInteger({ default: 5 }) },
@@ -471,6 +471,9 @@ export function devFixtureFiles(options: { readonly name?: string; readonly gree
     });
     api.get("/throw/plain", () => {
       throw new Error("bt1 dev plain failure");
+    });
+    api.get("/throw/app", () => {
+      throw new AppError(502, { message: "bt1 upstream unavailable", retryAfter: 30 });
     });
     api.get("/secret", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
     api.get("/throw/secret", async (c) => {
