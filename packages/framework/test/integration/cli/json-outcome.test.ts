@@ -10,6 +10,7 @@
  * Fake-API runs: no criterion tag (plan-v0.2.0 §7a.1.4).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tag } from "../../../../../tests/support/tags.js";
 import { captureIo } from "../../../src/cli/io.test-support.js";
 import { runCommand, type CommandTable } from "../../../src/cli/main.js";
 import { parseOutcome } from "../../../src/cli/outcome.test-support.js";
@@ -159,7 +160,7 @@ describe("--json outcomes on the Cloudflare target with local D1 (CLI-REQ-009)",
 });
 
 describe("--json through the package binary on the local target (CLI-REQ-009, CLI-REQ-004)", { timeout: 300_000 }, () => {
-  it("secrets set and list: the process's stdout is exactly one object, the human lines are on its stderr, and the value read from standard input is in neither", async () => {
+  it(tag("CLI-AC-013", "secrets set and list: the process's stdout is exactly one object, the human lines are on its stderr, and the value read from standard input is in neither"), async () => {
     const app = await makeTempApp(devFixtureFiles({ name: "wp17jsonapp" }));
     try {
       const value = uniqueValue("wp17jsonsecret");

@@ -8192,3 +8192,74 @@ Origin: ai-proposed · Status: accepted · Affects: `docs/acceptance/e2e-scenari
 - **Tests changed** (rule 8): none; the spec file gains one test and its header names E2E-041.
 - **To reverse:** retire E2E-041 and remove its test.
 Item: v0.2.0-rc03 WP-06, bead ca-cvw.25.
+
+### DEC-0950 — `--json`: one outcome object on standard output, human text on standard error
+Origin: owner-approved (plan PL-13, approved at G3; pairs P-17 r2, P-05 r3) · Status: accepted · Affects: CLI-REQ-009 (new), `docs/contracts/schemas/command-outcome.schema.json` (new), `packages/framework/src/cli/outcome.ts`, `cli/outcome-schema.ts` (new), `cli/io.ts` (`report`), `cli/main.ts`, `cli/commands/{deploy,remove,smoke,secrets,verify,smoke-cloud,secrets-cloud}.ts`, `provision/core/{deploy,remove}.ts`, `secrets/list-command.ts`, `evidence/schema.ts` (`validateAgainstSchema`)
+
+- **Choice:** a flag, not a result file (the plan offered either): `--json` on `deploy`, `remove`, `smoke`, `probe`, `secrets` (both subcommands) and `verify`. `probe` takes it because it shares `smoke`'s runner (DEC-0912 "For WP-17"). The dispatch owns it (`runCommand`): it strips `--json` from the arguments, hands the command an io whose standard output goes to standard error and whose `report` collects details, and prints one line `JSON.stringify(outcome)` on the real standard output when the command ends, also after a usage error (`status` `usage-error`, reason `usage`) or a thrown error (`status` `failed`, reason `failed`). So a script always gets exactly one object and never parses prose. Other commands get `--json` as an ordinary argument (their usual usage error).
+- **Shape:** `schema` (`prototype-framework/command-outcome/1`), `command`, `status`, `exitCode`, then what the command knows (`target`, `stage`, `step`, `reason`, `message`, `missingSecrets`, `resources`, `publicOrigin`, `stopped`, `generatedSecrets`, `evidence`, `logLocation`, `tests`, `leftovers`, `backup`, `secrets`, `secret`, `failedSteps`). The schema forbids unknown fields and requires `reason` whenever `status` is not `ok`. It is embedded in the package; a unit test keeps it equal to the contract file and checks every object the unit and integration tests see against it, with the evidence schema's own validator (extended with `boolean`).
+- **No secret value:** fields hold names, resource names, paths, counts, codes and the messages also printed on standard error (CLI-REQ-004). `secrets list` reports `set`/`missing` and whose the secret is; `secrets set` the name and location; `deploy` the generated secrets' names. Tests compare both streams with the generated value, the value given on standard input, the session key and the API token.
+- **Considered:** printing JSON lines as the command runs (a stream of events): a script would have to know every event to find the outcome; one object at the end is what P-17 r2 and P-05 r3 ask for.
+- **Tests:** unit `cli/outcome.unit.test.ts` (dispatch, schema equality, reasons and commands equal the schema's enums), each command's unit file (`--json` describe blocks), integration `test/integration/cli/json-outcome.test.ts` (fake Cloudflare API and local D1 through the dispatch; the package binary on the local target, CLI-AC-013), e2e E2E-085 (DEC-0956).
+- **To reverse:** remove the `json` flag from the command table and the `report` calls; the human output is unchanged without `--json`.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36 (pairs P-17 `ca-qsy.2.2.28`, P-05 `ca-qsy.2.2.16`).
+
+### DEC-0951 — Stable reason codes, and `missing-secrets` with names
+Origin: owner-approved (plan PL-13; SK-09) · Status: accepted · Affects: CLI-REQ-009, `packages/framework/src/cli/outcome.ts` (`REASONS`), `provision/core/deploy.ts` (`DeployFailure.reason`, `missingSecrets`), `provision/core/remove.ts` (`RemoveResult.reason`, `message`)
+
+- **Codes:** `usage`, `failed`, `proxy-bypass` for any of the six; `deploy`: `build-failed`, `missing-secrets`, `missing-prerequisites`, `migration-failed`, `health-check-failed`, `step-failed`; `remove`: `backup-failed`, `leftovers`, `step-failed`; `smoke`/`probe`: `not-test-stage`, `no-repository`, `uncommitted-changes`, `no-dev-server`, `not-deployed`, `tests-failed`, `no-tests`, `evidence-failed`; `secrets`: `unavailable`; `verify`: `checks-failed`. A code is never renamed or given another meaning; new ones may be added (the schema's enum grows).
+- **`missing-secrets`:** when the only missing prerequisites in deploy's step 1 are owner secrets, or the first deploy's deferred check after step 5 finds some missing; `missingSecrets` lists them in declaration order. When other prerequisites are missing too, the reason is `missing-prerequisites` and `missingSecrets` still names the secrets, so a script can set them and see the rest. Generated secrets are never missing (DEC-0854). `secrets list`'s `missingSecrets` are the owner's missing secrets only (generated ones are written for them).
+- **The PROV core** sets the reason (`DeployFailure.reason`, required; a step's default: `migrate` → `migration-failed`, `health` → `health-check-failed`, otherwise `step-failed`; the runner-only abort points are `step-failed`), so the CLI does not parse messages.
+- **Tests changed** (rule 8, `behaviour-changed`, this decision): `provision/core/stop-start.unit.test.ts` "a stop that fails while the app still exists…", "a backup listing that cannot be read…" and "a failed backup…" compare `runRemove`'s whole result, which gains `reason` (and `message`).
+- **To reverse:** drop the fields; the codes are additive.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
+
+### DEC-0952 — `deploy` prints every resource of the stage
+Origin: owner-approved (plan PL-32, approved at G3; pair P-17 r1, r4) · Status: accepted · Affects: CLI-REQ-010 (new), PROV §2 "Publishing the result", `packages/framework/src/provision/core/operations.ts` (`DeployedCode.resources`, `NamedResource`), `provision/core/deploy.ts`, `provision/cloudflare/target.ts`, `provision/core/fake-target.ts`
+
+- **Choice:** `deployCode` returns the stage's resources by kind and name, as the owner finds them in the dashboard (on Cloudflare `Worker <app>-<stage>`, `R2 bucket <app>-<stage>-files`, `D1 database <app>-<stage>-db-<n>`, the database the code runs against), and the core prints them after the public origin, on a started and on a kept-stopped stage: `resources: Worker notes-test-abc, R2 bucket notes-test-abc-files, D1 database notes-test-abc-db-1`. Every resource, created by this deploy or kept from an earlier one: what the owner needs next (the Worker's name to attach a domain, SRC-37) does not depend on which run created it. Custom domains join the list when WP-16 attaches them. Every praised message is kept unchanged.
+- **Tests changed** (rule 8, `behaviour-changed`, this decision): `provision/cloudflare/target.unit.test.ts` "a first deploy: step 3 deploys only the bucket…" compares `runDeploy`'s whole result, which gains `resources`, and now also checks the printed line.
+- **To reverse:** drop `resources` from `DeployedCode` and the line.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
+
+### DEC-0953 — The evidence record's absolute path is printed; its location is unchanged
+Origin: owner (G3 Q3-18 (a)); plan PL-32 · Status: accepted · Affects: CLI-REQ-010, `packages/framework/src/cli/commands/smoke.ts` (shared with `probe`, DEC-0912)
+
+- **Choice:** `smoke` and `probe` print `<name>: evidence: <absolute path>` instead of the path relative to the repository root, and report it as `evidence` with `--json`. The record stays at `validation/<target>/<runId>.json` in the repository holding the app (Q3-18 (a): not moved to the app root, so no behaviour change for scripts that read `validation/`).
+- **Tests changed** (rule 8, `behaviour-changed`, G3 Q3-18 (a)): `cli/commands/smoke.unit.test.ts` "writes a schema-valid evidence record…" and `cli/commands/probe.unit.test.ts` "writes a schema-valid evidence record naming the probe command…" expect the absolute path.
+- **To reverse:** print `relative(root, recordPath)` again.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
+
+### DEC-0954 — Foreign output: SST's lines labelled, Node's experimental proxy-agent warning off in Node children
+Origin: owner-approved (plan PL-33, approved at G3; pair P-17 r3) · Status: accepted · Affects: CLI-REQ-010, `packages/framework/src/cli/child-output.ts` (new), `cli/proxy.ts` (`childProxyEnvironment`), `cli/dev/runtime.ts` (`wranglerEnvironment`), `provision/cloudflare/environment.ts` (`sstEnvironment`), `provision/cloudflare/sst.ts` (`runSst`)
+
+- **Found:** the "experimental-proxy-agent warning printed twice" is Node's `[UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental`, printed by every Node process started with `NODE_USE_ENV_PROXY=1` and a declared proxy (checked on `node:22.22.0`): SST's Node providers, smoke's and probe's Vitest workers (each), and Wrangler under `dev` when the owner still sets the variable. The CLI's own process installs undici 7.29.1's agent (DEC-0902), which prints no such warning.
+- **Choice:** those children get `--disable-warning=UNDICI-EHPA` appended to their `NODE_OPTIONS` (the owner's own options kept; added once). It turns off that one warning only: other warnings, deprecations included, still show. Not `NODE_NO_WARNINGS=1`, which hides every warning. The children's other output is the framework's to show or not: SST's is captured and only the end of a failed run is quoted, now each line prefixed `[sst] `; Wrangler's lines under `dev` were already `[wrangler] …` (its proxy banner included, so it does not read as being about the app).
+- **Tests changed** (rule 8, `behaviour-changed`, this decision): `cli/proxy.unit.test.ts` "[CLI-AC-011] with a declared proxy a Node child…" and `provision/cloudflare/environment.unit.test.ts` "SST gets the token variable…" compare the whole environment, which gains `NODE_OPTIONS` (the latter's title says so).
+- **Tests:** unit `cli/child-output.unit.test.ts`, `sst.unit.test.ts`, `dev/runtime.unit.test.ts`; integration CLI-AC-014 `test/integration/cli/child-output.test.ts` (a real Node child prints the warning without the settings and not with each of the three environments; a real failing process run as SST).
+- **To reverse:** drop the `NODE_OPTIONS` entries and the prefix.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
+
+### DEC-0955 — Install-time deprecations: the remaining ones are drizzle-kit's
+Origin: ai-proposed (plan PL-33 r5: "update or override deprecated transitive packages, record any that remain") · Status: accepted · Affects: CLI-REQ-010, `docs/components/cli.md` §2
+
+- **Audit** (`npm ci` of the workspace on `node:22.22.0`, 2026-12-02): the only deprecation notices are `@esbuild-kit/esm-loader@2.6.5` and `@esbuild-kit/core-utils@3.3.2` ("Merged into tsx"), both through `drizzle-kit@0.31.11` (PAR-103), a dependency of the framework, so a created app's `npm install` prints them too. The latest `drizzle-kit` release (0.31.11, npm `latest`) still depends on `@esbuild-kit/esm-loader`; only its 1.0 betas do not.
+- **Choice:** keep them, recorded here and in cli.md. Not overridden: npm `overrides` apply only in the installing project's root (an app, not the framework package), and replacing a loader drizzle-kit declares with a stub would ship a package the framework does not test. Not updated to a `drizzle-kit` beta (PAR-103 pins released versions). Revisit when a released `drizzle-kit` drops `@esbuild-kit`.
+- **To reverse:** not applicable (nothing changed).
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
+
+### DEC-0956 — New E2E scenario E2E-085, scripting the cloud commands from `--json`
+Origin: ai-proposed · Status: accepted · Affects: `docs/acceptance/e2e-scenarios.md` (E2E-085), `tests/compliance/e2e/E2E-085-json-outcomes.spec.ts` (new), `tests/compliance/e2e/support/process.ts` and `tests/compliance/criteria/core/support/processes.ts` (results gain `stdout`, additive), `tests/compliance/harness/catalogue.unit.test.ts`, `tests/compliance/tools/traceability.unit.test.ts`
+
+- **Choice:** E2E-085 (Where: Local, cloud) reads every outcome from standard output alone: locally `secrets set`/`list` and `smoke --target local` under `dev` on a git copy of the template (the evidence path absolute and under the copy's `validation/local/`), with a usage mistake and a dirty tree as expected errors; on a new test stage, a first deploy of a reference copy stopped by its missing `apiKey` (reason `missing-secrets`, name), the scripted deploy reading the Worker, bucket and database names, and `remove --json`. The cloud test also carries CLI-AC-013's tag (its cloud part).
+- **Tests changed** (rule 8, `behaviour-changed`, this decision and DEC-0950, DEC-0954): the catalogue's counts (27 scenarios, 151 criteria) and the traceability report's 178 rows (CLI-AC-013, CLI-AC-014, E2E-085).
+- **Not run here:** the cloud part (no cloud credentials in this session); it runs in the release's cloud pass.
+- **To reverse:** retire E2E-085 and delete its spec.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
+
+### DEC-0957 — The skill teaches `--json`, the output lines and the tool prefixes in reference files
+Origin: owner-approved (plan SK-09, SK-11, SK-17; G3 Q3-20 (a)) · Status: accepted · Affects: `skill/reference/deploying.md`, `skill/reference/secrets.md`, `skill/reference/troubleshooting.md`
+
+- **Choice:** `deploying.md` shows the new output lines (resources, absolute evidence path) and a "Scripting with `--json`" section with the reason codes; `secrets.md` says to act on `missing-secrets` and its names, never on deploy's prose; `troubleshooting.md` says lines prefixed `[sst]`/`[wrangler]` come from those tools, and points at the reason codes. `skill/SKILL.md` (router, near its budget) is unchanged.
+- **To reverse:** remove the sections.
+Item: v0.2.0-rc03 WP-17, bead ca-cvw.36.
