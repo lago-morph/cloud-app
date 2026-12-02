@@ -42,7 +42,7 @@ export interface FallbackOptions {
 /**
  * Headers on the app's responses by path (HTTP-REQ-009, DEC-0927). Each key is a path
  * pattern (an exact path such as `/help`, or a prefix ending in `/*`; `/*` is every path);
- * each value sets headers on matching responses (Worker responses, the client page and
+ * each value sets headers on matching responses (route responses, errors, the client page and
  * static files), `null` removing a framework default. Matching patterns apply in the order
  * written; a later one wins. A header a route sets itself always wins. Only the security
  * headers listed in http.md §2 "Security headers" may be set; others are refused at build
