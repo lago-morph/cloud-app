@@ -76,14 +76,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** keep calls to outside services behind a small function of your own and test the rest; a test that needs the real service runs only where it is reachable.
 - **Status:** not planned for 0.2.0.
 
-## LIM-12 No production check from outside
-
-<!-- limit: LIM-12 · removed-by: WP-12 · decisions: DEC-0910..DEC-0917 -->
-
-- **Cannot:** check a production stage with the framework: `smoke` runs only against `test-` stages.
-- **Instead:** smoke-test a `test-` stage; the owner checks production by hand.
-- **Status:** planned for 0.2.0.
-
 ## LIM-13 No description of a stage's contract
 
 <!-- limit: LIM-13 · removed-by: WP-19 · decisions: DEC-0966..DEC-0973 -->

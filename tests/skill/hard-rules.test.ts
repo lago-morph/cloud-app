@@ -81,6 +81,12 @@ const RULES: readonly Rule[] = [
       /\bnever\b[^.;]*\b(?:decide|choose|approve)\w*\b[^.;]*\badapt\w*\b[^.;]*\byourself\b/i,
     ],
   },
+  // SKILL-REQ-003 amendment (G3 Q3-15 (a), PL-30, SK-01 rule 4, DEC-0913): rule 4 is unchanged, and
+  // says in the same item that a production probe is not the smoke test, so it changes no claim.
+  {
+    name: "claim a cloud only after the smoke test; a production probe is not the smoke test",
+    clauses: [/\bclaim\w*\b[^.]*\bworks?\b[^.]*\bcloud\b/i, /\bsmoke test\b[^.]*\bpass\w*\b[^.]*\bdeployed\b[^.]*\bstage\b/i, /\bprobe\b[^.]*\bproduction\b[^.]*\bnot\b[^.]*\bsmoke test\b|\bproduction\b[^.]*\bprobe\b[^.]*\bnot\b[^.]*\bsmoke test\b|\bprobe\b[^.]*\bof production\b[^.]*\bnot\b[^.]*\bsmoke test\b/i],
+  },
 ];
 
 /**

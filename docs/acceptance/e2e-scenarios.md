@@ -282,6 +282,24 @@ Expected errors:
 Edge cases: an unknown `/api` path still answers the framework's 404 `ErrorResponse`.
 
 Pass: each HTTP response is 502 with exactly the route's body plus that request's own `requestId`, JSON, and `Cache-Control: no-store`; `api()` throws `ApiError` with code `HTTP.APP_ERROR`, status 502, the body (with its `requestId`) as `body` and that ID as `requestId`; the 422 keeps the app's `requestId`, and `api()` reports it as the request ID; the framework error is still `HTTP.NOT_FOUND` with its `ErrorResponse` as `body`; the unknown path is a schema-valid 404 `ErrorResponse`.
+#### E2E-065 — Observe a stage from outside with `probe`
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local
+Origin: ai-proposed
+
+On a copy of the template under `dev` (a git repository of its own, so the evidence record names a commit), run `npm run probe -- --target local` (PL-30, DEC-0910, DEC-0914):
+1. with the template's own probe test;
+2. with a probe test added that expects an answer the app does not give;
+3. with a probe test added that sends `POST` to an app route, and another that sends a `cookie` header.
+
+Expected errors: a probe run with no committed tree (tracked files changed) stops before any test runs, names the files, and writes no record.
+
+Pass:
+- step 1 exits 0, its record validates against `evidence.schema.json`, names the command `probe --target local --stage local`, and every result is a passed `probe: …` result;
+- step 2 exits 1 and its record has that test's result `failed`, the others `passed`;
+- step 3 exits 1, and each added test fails with the client's refusal naming its method or header; the refusal is made before anything is sent (the client's integration tests show it against a port where nothing listens).
+
+The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
 
 ## Retired scenarios
 
