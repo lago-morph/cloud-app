@@ -1,6 +1,6 @@
 import { AppError, FrameworkError, jsonBody, queryParams, z } from "@lago-morph/prototype-framework";
 import type { ConfigValues } from "../../shared/types";
-import { sha256Hex } from "../encoding";
+import { fromBase64, sha256Hex } from "../encoding";
 import type { Api } from "../env";
 import { SCHEMA_VERSION } from "../evolution";
 
@@ -73,6 +73,12 @@ export function refRoutes(api: Api): void {
   });
 
   api.get("/ref/secret", async (c) => c.json({ sha256: await sha256Hex(await c.var.secrets.get("apiKey")) }));
+
+  // The generated secret's length in bytes (its value is base64url) and its digest, never its value.
+  api.get("/ref/generated-secret", async (c) => {
+    const value = await c.var.secrets.get("signingKey");
+    return c.json({ bytes: fromBase64(value.replace(/-/g, "+").replace(/_/g, "/")).length, sha256: await sha256Hex(value) });
+  });
 
   api.get("/ref/schema-version", (c) => c.json({ version: SCHEMA_VERSION }));
 

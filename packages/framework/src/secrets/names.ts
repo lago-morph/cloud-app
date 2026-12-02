@@ -4,6 +4,7 @@
  */
 import { FrameworkError } from "../core/errors.js";
 import type { LocalFrameworkSecretName } from "./local-names.js";
+import type { SecretDeclaration } from "./public.js";
 
 /** Reserved prefix of framework-internal secret names; app declarations cannot use it. */
 export const FRAMEWORK_SECRET_PREFIX = "framework";
@@ -18,8 +19,9 @@ export const FRAMEWORK_SECRETS = Object.freeze({
   /** AUTH's session signing key (PAR-253); generated per stage by the CLI when absent. */
   sessionKey: "frameworkSessionKey",
   /**
-   * PWD's signing secret (the credential library's `secret`; PAR-253: 32 random bytes,
-   * base64url), generated per stage by the CLI when absent, like the session key (DEC-0509).
+   * PWD's signing secret (DEC-0509). Retired with the password provider (DEC-0698): nothing reads
+   * it and the CLI no longer generates it (DEC-0856); the name stays, so `secrets set` still
+   * accepts it, and an existing Worker secret is left in place.
    */
   authSecret: "frameworkAuthSecret",
   /** FILES' R2 signing credential (S3 credentials) on Cloudflare: the account's, set on every stage by deploy (DEC-0550). */
@@ -38,14 +40,49 @@ export function isReservedSecretName(name: string): boolean {
 /** Logical names are lowerCamelCase (secrets.md §2), the same rule as CFG keys. */
 const SECRET_NAME = /^[a-z][a-zA-Z0-9]*$/;
 
+/** PAR-504, PAR-505: the length a generated secret may declare, in random bytes. */
+export const MIN_GENERATED_SECRET_BYTES = 16;
+export const MAX_GENERATED_SECRET_BYTES = 256;
+
+/** A declared generated secret: its name and length (SEC-REQ-006). */
+export interface GeneratedSecretSpec {
+  readonly name: string;
+  readonly bytes: number;
+}
+
+const isObject = (d: unknown): d is Record<string, unknown> => typeof d === "object" && d !== null;
+const isGenerated = (d: unknown): d is { name: string; generate: Record<string, unknown> } => isObject(d) && typeof d.name === "string" && isObject(d.generate);
+
+/** The names a declaration list declares, in order (entries that are neither form are skipped). */
+export function declaredSecretNames(declarations: readonly SecretDeclaration[]): string[] {
+  return declarations.flatMap((d) => (typeof d === "string" ? [d] : isGenerated(d) ? [d.name] : []));
+}
+
+/** The generated entries of a declaration list, in order. */
+export function generatedSecrets(declarations: readonly SecretDeclaration[]): GeneratedSecretSpec[] {
+  return declarations.flatMap((d) => (typeof d !== "string" && isGenerated(d) ? [{ name: d.name, bytes: d.generate.bytes as number }] : []));
+}
+
 /**
- * Build-time check of the app's declared secret names. Throws CORE.MISCONFIGURED listing every
- * problem, like CFG's build checks; never called at declaration time (defineApp never throws).
+ * Build-time check of the app's secret declarations: names, and each generated entry's length.
+ * Throws CORE.MISCONFIGURED listing every problem, like CFG's build checks; never called at
+ * declaration time (defineApp never throws). No message repeats an entry that is not a name.
  */
-export function checkSecretDeclarations(names: readonly string[]): void {
+export function checkSecretDeclarations(declarations: readonly SecretDeclaration[]): void {
   const problems: string[] = [];
   const seen = new Set<string>();
-  for (const name of names) {
+  for (const [index, declaration] of declarations.entries()) {
+    if (typeof declaration !== "string" && !isGenerated(declaration)) {
+      problems.push(`secret entry ${index + 1} is neither a name nor { name, generate: { bytes } }`);
+      continue;
+    }
+    const name = typeof declaration === "string" ? declaration : declaration.name;
+    if (typeof declaration !== "string") {
+      const bytes = declaration.generate.bytes;
+      if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes < MIN_GENERATED_SECRET_BYTES || bytes > MAX_GENERATED_SECRET_BYTES) {
+        problems.push(`secret "${name}" must generate a whole number of bytes from ${MIN_GENERATED_SECRET_BYTES} to ${MAX_GENERATED_SECRET_BYTES}`);
+      }
+    }
     if (seen.has(name)) {
       problems.push(`secret "${name}" is declared more than once`);
       continue;

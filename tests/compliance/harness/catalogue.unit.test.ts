@@ -137,7 +137,8 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19.
     // Then plus E2E-065 (probe, DEC-0914): 20. Then plus E2E-025 (pages outside /api, DEC-0833): 21.
     // Then plus E2E-033 (app error bodies, DEC-0849): 22. Then plus E2E-049 (test controls, DEC-0882): 23.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(23);
+    // Then plus E2E-037 (generated secrets, DEC-0857): 24.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(24);
     expect(ids).toContain("E2E-033");
     expect(ids).toContain("E2E-020");
     expect(ids).toContain("E2E-025");
@@ -155,7 +156,8 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus CLI-AC-010 (probe, DEC-0914): 142.
     // Then plus HTTP-AC-009 (app errors, DEC-0846): 143.
     // Then plus CORE-AC-009 (the app's clock) and CORE-AC-010 (local test controls, DEC-0878, DEC-0879): 145.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(145);
+    // Then plus SEC-AC-006 (generated secrets, DEC-0854) and SEC-AC-007 (secrets list, DEC-0855): 147.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(147);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");

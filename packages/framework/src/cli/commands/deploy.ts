@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { buildApp, COMPATIBILITY_DATE, type BuildOptions, type BuildResult } from "../../build/build.js";
 import type { Target } from "../../core/identity.js";
 import type { Histories } from "../../mig/apply.js";
+import type { GeneratedSecretSpec } from "../../secrets/names.js";
 import { readHistory } from "../../mig/history.js";
 import { FRAMEWORK_MIGRATIONS_DIR } from "../../mig/migrations-dir.js";
 import { filesBucketName } from "../../provision/cloudflare/names.js";
@@ -46,8 +47,10 @@ export interface PreparedDeploy {
   /** The app's name (`defineApp`). */
   readonly app: string;
   readonly migrations: Histories;
-  /** The app's declared secret names. */
+  /** The app's declared secret names the owner sets (generated ones excluded). */
   readonly requiredSecrets: readonly string[];
+  /** The app's declared generated secrets, which deploy writes when absent (SEC-REQ-006). */
+  readonly generatedSecrets?: readonly GeneratedSecretSpec[];
   /** The built code, handed to the target's operations as is. */
   readonly code: unknown;
 }
@@ -89,6 +92,7 @@ export function deployCommand(deps: DeployDeps): Command {
         stage: { app: prepared.app, stage },
         migrations: prepared.migrations,
         requiredSecrets: prepared.requiredSecrets,
+        ...(prepared.generatedSecrets === undefined || prepared.generatedSecrets.length === 0 ? {} : { generatedSecrets: prepared.generatedSecrets }),
         ...(abortAt === undefined ? {} : { abortAt }),
         ...(start ? { start: true } : {}),
       },
@@ -107,7 +111,7 @@ export function deployCommand(deps: DeployDeps): Command {
 
 export interface PrepareDeps {
   /** The build pipeline (`buildApp`). */
-  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle">>;
+  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle"> & Partial<Pick<BuildResult, "generatedSecrets">>>;
   /** Builds the client's static assets into `outDir`; undefined when the app has no client. */
   buildClient(appDir: string, outDir: string): Promise<string | undefined>;
   /** The package's framework migration histories (`FRAMEWORK_MIGRATIONS_DIR`). */
@@ -121,6 +125,7 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
   return async (appDir, target, stage) => {
     if (target !== "cloudflare") throw new Error(`deploy has no provisioning for target ${target}`);
     const built = await deps.build({ appDir, target, stage });
+    const generated = built.generatedSecrets ?? [];
     const assetsDirectory = await deps.buildClient(appDir, join(built.outDir, "client"));
     const app = built.deployment.app;
     const accountId = deps.accountId ?? "";
@@ -137,7 +142,8 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
         framework: readHistory(deps.frameworkMigrationsDir, "sqlite", "framework"),
         app: readHistory(join(appDir, "migrations"), "sqlite", "app"),
       },
-      requiredSecrets: built.resolved.secrets.map((s) => s.name),
+      requiredSecrets: built.resolved.secrets.map((s) => s.name).filter((name) => !generated.some((g) => g.name === name)),
+      generatedSecrets: generated,
       code,
     };
   };
