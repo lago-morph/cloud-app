@@ -64,3 +64,70 @@ describe("describeRecorded", () => {
     expect(describeRecorded({ method: "GET", path: "/api/posts?x=QUERYSECRET", status: 200 })).toBe("GET /api/posts 200");
   });
 });
+
+// Added by the ca-cvw.43 evaluation (ai/review/rc02-feedback/04-rc03/evaluations/ca-cvw.43.md).
+// Each test is the shape of a real or plausible error text; none of its secrets may survive.
+describe("describeFetchError: redaction cannot be bypassed (ca-cvw.43 evaluation)", () => {
+  const dim = (line: string): string => `\u001b[2m${line}\u001b[22m`;
+  const leaks = (text: string, secrets: readonly string[]): string[] => secrets.filter((s) => text.includes(s));
+
+  it("redacts the cookie and authorization lines when Playwright colours its call log (B-1)", () => {
+    // The test runner colours the call log line by line. Seen in a local DEMO-AC-008 run with
+    // route.fetch() made to throw: the session cookie reached the assertion message.
+    const message = [
+      "route.fetch: Timeout 1ms exceeded.",
+      "Call log:",
+      dim("  - → DELETE http://127.0.0.1:5173/api/posts/abc"),
+      dim("    - user-agent: prototype-framework-compliance/0.1.0"),
+      dim("    - cookie: session_local=SESSIONSECRET"),
+      dim("    - authorization: Bearer BEARERSECRET"),
+    ].join("\n");
+    const error = Object.assign(new Error(message), { name: "TimeoutError" });
+    expect(leaks(describeFetchError(error), ["SESSIONSECRET", "BEARERSECRET"])).toEqual([]);
+  });
+
+  it("redacts the value of every request and response header line, whatever its name (B-2)", () => {
+    // Playwright lists every header the page sent. The demo is rebuilt from its specification,
+    // so a CSRF or custom auth header can carry a secret under any name.
+    const error = new Error(
+      [
+        "route.fetch: socket hang up (ECONNRESET)",
+        "Call log:",
+        "  - → POST http://127.0.0.1:5173/api/posts",
+        "    - x-csrf: CSRFSECRET",
+        "    - x-xsrf-protection: XSRFSECRET",
+        "    - cf-access-jwt-assertion: JWTSECRET",
+        "  - ← 200 OK",
+        "    - x-request-auth: RESPONSESECRET",
+      ].join("\n"),
+    );
+    expect(leaks(describeFetchError(error), ["CSRFSECRET", "XSRFSECRET", "JWTSECRET", "RESPONSESECRET"])).toEqual([]);
+  });
+
+  it("drops the whole query string even when a value holds ( ) or a quote (B-3)", () => {
+    const error = new Error("socket hang up at http://h.example/api/shared?token=ab(PARENSECRET)cd and /api/shared?token=x'QUOTESECRET");
+    expect(leaks(describeFetchError(error), ["PARENSECRET", "QUOTESECRET"])).toEqual([]);
+    expect(describeRecorded({ method: "GET", path: "/api/shared?token=ab(PARENSECRET)", status: 404 })).toBe("GET /api/shared 404");
+  });
+
+  it("drops a fragment and the userinfo of a URL without a scheme (B-3)", () => {
+    const error = new Error("navigated to /callback#access_token=FRAGSECRET via //user:PASSSECRET@proxy.example:8080/x");
+    expect(leaks(describeFetchError(error), ["FRAGSECRET", "PASSSECRET"])).toEqual([]);
+  });
+
+  it("redacts credentials written inline rather than one per line (B-4)", () => {
+    const cause = new Error(`request failed: headers: { cookie: '__Host-session=INLINECOOKIE', authorization: 'Token INLINETOKEN' } {"set-cookie":"JSONCOOKIE"}`);
+    const error = new Error("fetch failed", { cause });
+    expect(leaks(describeFetchError(error), ["INLINECOOKIE", "INLINETOKEN", "JSONCOOKIE"])).toEqual([]);
+  });
+
+  it("is not fooled by case variants, and keeps the diagnosis", () => {
+    const error = new Error(
+      ["READ ECONNRESET at HTTPS://USER:UPSECRET@H.EXAMPLE/Api/X?Code=CODESECRET", "Call log:", "  - COOKIE: COOKIESECRET", "  - Authorization: BASIC BASICSECRET", "  - Proxy-Authorization: PROXYSECRET"].join("\n"),
+    );
+    const text = describeFetchError(error);
+    expect(leaks(text, ["UPSECRET", "CODESECRET", "COOKIESECRET", "BASICSECRET", "PROXYSECRET"])).toEqual([]);
+    expect(text).toContain("READ ECONNRESET");
+    expect(text).toContain("/Api/X");
+  });
+});
