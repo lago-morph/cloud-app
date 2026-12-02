@@ -203,7 +203,15 @@ export class FakeTarget implements TargetOperations {
     if (!s.resources.some((r) => r.kind === "runtime")) s.resources.push({ kind: "runtime", id: `${key(input.stage)}/runtime` });
     s.secrets ??= new Set();
     s.code = { database: input.database.name };
-    return { publicOrigin: fakeOrigin(input.stage) };
+    const name = `${input.stage.app}-${input.stage.stage}`;
+    return {
+      publicOrigin: fakeOrigin(input.stage),
+      resources: [
+        { kind: "runtime", name },
+        { kind: "bucket", name: `${name}-files` },
+        { kind: "database", name: input.database.name },
+      ],
+    };
   }
 
   async setSecret(stage: Stage, name: string, value: string): Promise<void> {

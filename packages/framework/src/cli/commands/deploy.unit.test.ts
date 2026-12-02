@@ -4,6 +4,8 @@ import { FakeTarget } from "../../provision/core/fake-target.js";
 import type { TargetOperations } from "../../provision/core/operations.js";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
+import { jsonMode } from "../outcome.js";
+import { parseOutcome } from "../outcome.test-support.js";
 import { ABORT_AT_VARIABLE, deployCommand, type DeployDeps, type PreparedDeploy } from "./deploy.js";
 
 const migration = (id: string): Migration => ({ id, name: id.split("/")[1] ?? id, file: `/apps/notes/migrations/sqlite/${id}.sql`, text: "", checksum: "0", statements: [] });
@@ -159,5 +161,76 @@ describe("deploy (CLI-REQ-001, PROV-REQ-002, CLI-REQ-003)", () => {
     const io = captureIo();
     await deployCommand(h.deps)(ARGS, io);
     expect(io.out).not.toMatch(/callback|sign-in page|sender address/);
+  });
+});
+
+/** `deploy --json` as the dispatch runs it: human text to stderr, one outcome object on stdout. */
+async function deployJson(h: Harness, args: readonly string[] = ARGS): Promise<{ code: number; out: string; err: string; outcome: Record<string, unknown> }> {
+  const io = captureIo("/apps/notes");
+  const json = jsonMode(io);
+  const code = await deployCommand(h.deps)(args, json.io);
+  json.emit("deploy", code);
+  return { code, out: io.out, err: io.err, outcome: parseOutcome(io.out) };
+}
+
+describe("deploy --json (CLI-REQ-009, PL-13; DEC-0950, DEC-0951)", () => {
+  it("success: status ok with the target, stage, public origin and every resource; the human lines go to stderr", async () => {
+    const r = await deployJson(harness());
+    expect(r.code).toBe(0);
+    expect(r.outcome).toEqual({
+      schema: "prototype-framework/command-outcome/1",
+      command: "deploy",
+      status: "ok",
+      exitCode: 0,
+      target: "cloudflare",
+      stage: "test-abc",
+      publicOrigin: "https://notes-test-abc.fake.example",
+      resources: [
+        { kind: "runtime", name: "notes-test-abc" },
+        { kind: "bucket", name: "notes-test-abc-files" },
+        { kind: "database", name: "notes-test-abc-db-1" },
+      ],
+    });
+    expect(r.err).toContain("public origin: https://notes-test-abc.fake.example");
+  });
+
+  it("a missing owner secret on a deployed stage: reason missing-secrets at step preflight, with the names", async () => {
+    const fake = new FakeTarget();
+    fake.stageState({ app: "notes", stage: "test-abc" }).secrets = new Set(["apiKey"]);
+    const r = await deployJson(harness({ fake, prepared: { requiredSecrets: ["apiKey", "mailKey", "smsKey"] } }));
+    expect(r.code).toBe(1);
+    expect(r.outcome).toMatchObject({ status: "failed", exitCode: 1, step: "preflight", reason: "missing-secrets", missingSecrets: ["mailKey", "smsKey"] });
+    expect(r.err).toContain("secret mailKey is not set");
+  });
+
+  it("a first deploy missing an owner secret: reason missing-secrets at step code, with the name", async () => {
+    const r = await deployJson(harness({ prepared: { requiredSecrets: ["apiKey"] } }));
+    expect(r.outcome).toMatchObject({ status: "failed", step: "code", reason: "missing-secrets", missingSecrets: ["apiKey"] });
+  });
+
+  it("a build failure: step build, reason build-failed, the message", async () => {
+    const r = await deployJson(harness({ prepareError: new Error("src/app.ts: type error") }));
+    expect(r.outcome).toMatchObject({ status: "failed", step: "build", reason: "build-failed", message: "src/app.ts: type error" });
+  });
+
+  it("a process that would bypass the declared proxy: reason proxy-bypass", async () => {
+    const r = await deployJson(harness({ env: { HTTPS_PROXY: "http://proxy:1" } }));
+    expect(r.outcome).toMatchObject({ status: "failed", reason: "proxy-bypass" });
+  });
+
+  it("a failing migration: step migrate, reason migration-failed", async () => {
+    const fake = new FakeTarget();
+    fake.failingMigrations.set("app/0000_init", new Error("near SELEC: syntax error"));
+    const r = await deployJson(harness({ fake }));
+    expect(r.outcome).toMatchObject({ status: "failed", step: "migrate", reason: "migration-failed", message: "migration app/0000_init failed" });
+  });
+
+  it("never prints a secret value: generated secrets by name only, in the object and the human text (CLI-REQ-004)", async () => {
+    const h = harness({ prepared: { generatedSecrets: [{ name: "signingKey", bytes: 32 }] } });
+    const r = await deployJson(h);
+    const value = h.fake.secretValues.get("notes/test-abc signingKey") ?? "";
+    expect(value).not.toBe("");
+    expect(r.outcome.generatedSecrets).toEqual(["signingKey"]);
+    expect(r.out + r.err).not.toContain(value);
   });
 });

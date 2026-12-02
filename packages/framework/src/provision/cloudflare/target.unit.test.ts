@@ -321,7 +321,16 @@ describe("deploy on Cloudflare (PROV-REQ-002 steps 3, 5, 6, 7)", () => {
     const io = captureIo();
     const result = await runDeploy(target, request(), io);
     expect(io.err).toBe("");
-    expect(result).toEqual({ status: 0, publicOrigin: "https://notes-test-abc.example.workers.dev" });
+    expect(result).toEqual({
+      status: 0,
+      publicOrigin: "https://notes-test-abc.example.workers.dev",
+      resources: [
+        { kind: "Worker", name: "notes-test-abc" },
+        { kind: "R2 bucket", name: "notes-test-abc-files" },
+        { kind: "D1 database", name: "notes-test-abc-db-1" },
+      ],
+    });
+    expect(io.out).toContain("resources: Worker notes-test-abc, R2 bucket notes-test-abc-files, D1 database notes-test-abc-db-1");
     // Step 3 of a first deploy is untargeted on a bucket-only program: SST 4.17.2 resolves
     // `--target` in the stage's previous state only (root cause 2026-10-23-pass1, R1).
     expect(cloud.sstRuns).toEqual(["install --stage test-abc", "deploy --stage test-abc", "deploy --stage test-abc"]);

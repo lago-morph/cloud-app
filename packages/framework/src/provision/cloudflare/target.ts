@@ -281,7 +281,15 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       await ensureFrameworkSecrets(input.stage, placement);
       // The return URL is registered once the Worker that answers it exists, before step 6 starts it (DEC-0725).
       if (production(input.stage)) await authApp.register(workerName(input.stage), `${worker.publicOrigin}${AUTH_CALLBACK_PATH}`);
-      return { publicOrigin: worker.publicOrigin };
+      // Every resource of the stage, by the names the owner finds in the dashboard (PL-32, DEC-0952).
+      return {
+        publicOrigin: worker.publicOrigin,
+        resources: [
+          { kind: "Worker", name: workerName(input.stage) },
+          { kind: "R2 bucket", name: filesBucketName(input.stage) },
+          { kind: "D1 database", name: input.database.name },
+        ],
+      };
     },
 
     setSecret: (stage, name, value) => setSecret(api, accountId, stage, name, value),
