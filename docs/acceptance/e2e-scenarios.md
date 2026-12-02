@@ -300,6 +300,21 @@ Pass:
 
 The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
 
+#### E2E-073 — Security headers on every response, adjustable by path
+Verifies: SYS-REQ-006, SYS-REQ-008
+Where: Local, cloud
+Origin: ai-proposed
+
+Against the reference app, whose `headers` option adds `X-Robots-Tag: noindex` on `/*` and replaces the referrer policy on `/status` (`apps/reference/ROUTES.md` "Headers"), on each target, with HTTP requests and, for what only a browser shows, a browser (HTTP-REQ-009, DEC-0926..DEC-0931):
+1. Request `/` (the shell), the first script the shell loads (a static file), an API route (with and without a query), the client page for a deep link, and `HEAD /`.
+2. Request `/forbidden-page` (403), an unknown `/api` path, an unknown file and `/api/ref/throw-plain` (500).
+3. Request `/status`, `/status/`, `/statusx` and the redirect `/old-status`.
+4. In a browser, open a deep link, sign in with the mock, upload a small image, let its preview load, and download it.
+
+Expected errors: the 403, 404 and 500 responses carry the same headers as successful ones.
+
+Pass: every response in steps 1–3 carries `Content-Security-Policy-Report-Only` with the default policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Robots-Tag: noindex`, and neither `Content-Security-Policy` nor `X-Frame-Options` (both off until enforcement, DEC-0926); `/status` alone has `Referrer-Policy: no-referrer`; in step 4 the browser reports no content security policy violation (on Cloudflare the upload and preview use the account's R2 host).
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

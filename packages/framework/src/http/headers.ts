@@ -17,12 +17,12 @@ import { matchesPathPattern } from "./fallback.js";
 export const DEFAULT_CSP_ENFORCED = false;
 
 /**
- * The default policy: the app's own origin only; `connect-src` also allows the account's R2 host,
- * where the framework's own file transfers go (FILES tickets, `uploadFile`); `data:` images; no
- * plugins; no framing (`frame-ancestors 'none'`).
+ * The default policy: the app's own origin only, plus the account's R2 host for what the
+ * framework's own file transfers load (FILES tickets: `uploadFile` connects there, a download URL
+ * may be an image or media source); `data:` images; no plugins; no framing (`frame-ancestors 'none'`).
  */
 export const DEFAULT_CONTENT_SECURITY_POLICY =
-  "default-src 'self'; connect-src 'self' https://*.r2.cloudflarestorage.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'self'; connect-src 'self' https://*.r2.cloudflarestorage.com; img-src 'self' data: https://*.r2.cloudflarestorage.com; media-src 'self' https://*.r2.cloudflarestorage.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /** Cloudflare's `_headers` limit is 100 rules; the default rule takes one (PAR-540). */
 export const MAX_HEADER_PATTERNS = 99;

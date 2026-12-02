@@ -38,6 +38,15 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 
 Every other path outside `/api` that is not a static file of the client: a navigation (`GET`/`HEAD`, `Accept: text/html`, no file extension) gets the client page `index.html`; anything else gets 404 `HTTP.NOT_FOUND` (the default `fallback`).
 
+## Headers (`headers` option)
+
+Every response (API and page routes, errors, the client page, static files) carries the framework's default security headers (HTTP-REQ-009), with the app's `headers` option on top (HTTP-AC-009, HTTP-AC-010, E2E-073, DEC-0927):
+
+| Path pattern | Headers |
+| --- | --- |
+| `/*` | `X-Robots-Tag: noindex` |
+| `/status` | `Referrer-Policy: no-referrer` (replaces the default `strict-origin-when-cross-origin`) |
+
 ## Access levels
 
 | Method and path | Access | Response | For |

@@ -40,7 +40,7 @@ export interface FallbackOptions {
 }
 
 /**
- * Headers on the app's responses by path (HTTP-REQ-011, DEC-0927). Each key is a path
+ * Headers on the app's responses by path (HTTP-REQ-009, DEC-0927). Each key is a path
  * pattern (an exact path such as `/help`, or a prefix ending in `/*`; `/*` is every path);
  * each value sets headers on matching responses (Worker responses, the client page and
  * static files), `null` removing a framework default. Matching patterns apply in the order
@@ -110,7 +110,7 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
    */
   readonly fallback?: FallbackOptions | false;
   /**
-   * Adjusts the framework's default security headers, or adds others, by path (HTTP-REQ-011,
+   * Adjusts the framework's default security headers, or adds others, by path (HTTP-REQ-009,
    * DEC-0927). Validated at build: unknown or forbidden headers (such as `Set-Cookie`) are
    * refused with `CORE.MISCONFIGURED`.
    */

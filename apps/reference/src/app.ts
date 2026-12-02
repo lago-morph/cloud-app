@@ -29,6 +29,11 @@ export const app = defineApp({
   pages: (app) => {
     pageRoutes(app);
   },
+  // Headers on every response by path, the shell and static files included (ROUTES.md "Headers").
+  headers: {
+    "/*": { "X-Robots-Tag": "noindex" },
+    "/status": { "Referrer-Policy": "no-referrer" },
+  },
 });
 
 export default app;

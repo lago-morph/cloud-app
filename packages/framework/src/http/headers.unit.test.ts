@@ -53,6 +53,9 @@ describe("defaultSecurityHeaders", () => {
     expect(CSP).toContain("frame-ancestors 'none'");
     expect(CSP).toContain("object-src 'none'");
     expect(CSP).toMatch(/connect-src 'self' https:\/\/\*\.r2\.cloudflarestorage\.com/);
+    // Download tickets shown in the page (an <img> preview, a <video>) load from the same host.
+    expect(CSP).toMatch(/img-src 'self' data: https:\/\/\*\.r2\.cloudflarestorage\.com/);
+    expect(CSP).toMatch(/media-src 'self' https:\/\/\*\.r2\.cloudflarestorage\.com/);
     expect(CSP).not.toMatch(/unsafe-inline|unsafe-eval/);
   });
 

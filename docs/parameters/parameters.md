@@ -23,6 +23,7 @@ Categories (see [CONVENTIONS.md §5](../CONVENTIONS.md)):
 | PAR-200 | Maximum JSON request body | 1,000,000 bytes | ai-proposed | Used by HTTP-REQ-003. Must stay below PAR-201 and PAR-202. |
 | PAR-201 | AWS Lambda request payload limit | 6 MB, less for binary bodies, which are base64-encoded | platform | AWS Lambda quotas. Why large files bypass the API (DEC-0058). Deferred (branch `aws`). |
 | PAR-202 | Cloudflare Workers request body limit | 100 MB (Free and Pro plans) | platform | Cloudflare Workers limits. |
+| PAR-540 | Path patterns in `defineApp`'s `headers` option | at most 99 | platform | Cloudflare's `_headers` file takes at most 100 rules; the framework's default rule is one of them (HTTP-REQ-009, DEC-0927). |
 
 ## SQL and migrations
 
