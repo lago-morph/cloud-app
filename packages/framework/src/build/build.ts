@@ -3,8 +3,9 @@
  * config.md §2 "Delivery"; CORE-REQ-002, CORE-REQ-003, CORE-REQ-006, PROV-REQ-005). The CLI
  * (B-17) calls `buildApp`. Steps:
  * 1. load the app definition from `src/app.ts`;
- * 2. check the declared secret names (SEC) and fix the deployment identity (CORE name rules,
- *    test-stage flag from the stage name);
+ * 2. check the declared secret names (SEC), where the app's routes live (no route inside a
+ *    reserved prefix, no page route under `/api`, DEC-0831), and fix the deployment identity
+ *    (CORE name rules, test-stage flag from the stage name);
  * 3. resolve the stage's committed values file (CFG) and write it as the generated
  *    configuration module (DEC-0063);
  * 4. generate the target entry point: it imports the app module, the configuration module and
@@ -25,6 +26,7 @@ import { nodeFileReader, resolveStageConfig } from "../config/files.js";
 import { generateConfigModule } from "../config/embed.js";
 import type { ResolvedConfig } from "../config/resolve.js";
 import { checkSecretDeclarations, declaredSecretNames, generatedSecrets, type GeneratedSecretSpec } from "../secrets/names.js";
+import { checkAppRoutes } from "../core/routes.js";
 import { BINDINGS } from "../targets/cloudflare/bindings.js";
 import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
 import { bundleWorker } from "./bundle.js";
@@ -142,6 +144,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const { defined, exportName } = await loadAppModule(appDir);
   const definition = defined.definition;
   checkSecretDeclarations(definition.secrets);
+  checkAppRoutes(definition);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
   const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets) }, nodeFileReader(appDir));
 
