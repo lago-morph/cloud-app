@@ -121,6 +121,7 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     healthChecks,
     secretValues: options.secretValues,
     ...(defined.definition.fallback === undefined ? {} : { fallback: defined.definition.fallback }),
+    ...(defined.definition.headers === undefined ? {} : { headers: defined.definition.headers }),
     ...(options.clientPage === undefined ? {} : { clientPage: options.clientPage }),
   });
   const auth = createAuthParts({

@@ -1,0 +1,178 @@
+/**
+ * Default security headers and the app's `headers` option (HTTP-REQ-011, http.md §2 "Security
+ * headers"; plan PL-04, PL-05; DEC-0926, DEC-0927, DEC-0928). One computation serves every place a
+ * response leaves: the Worker's root middleware (`runtime.ts`), the Cloudflare `_headers` file the
+ * build writes for static assets and the shell, and `dev`'s client server.
+ * Workers-compatible: no Node APIs.
+ */
+import { FrameworkError } from "../core/errors.js";
+import type { HeadersOption } from "../core/public.js";
+import { matchesPathPattern } from "./fallback.js";
+
+/**
+ * THE SWITCH (DEC-0926, owner G3 Q3-16 (b)): `false` sends the default policy as
+ * `Content-Security-Policy-Report-Only` and no `X-Frame-Options`; `true` enforces both. 0.2.0-rc03
+ * ships `false`; a later 0.2.0 candidate turns it on, before the final.
+ */
+export const DEFAULT_CSP_ENFORCED = false;
+
+/**
+ * The default policy: the app's own origin only; `connect-src` also allows the account's R2 host,
+ * where the framework's own file transfers go (FILES tickets, `uploadFile`); `data:` images; no
+ * plugins; no framing (`frame-ancestors 'none'`).
+ */
+export const DEFAULT_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; connect-src 'self' https://*.r2.cloudflarestorage.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+/** Cloudflare's `_headers` limit is 100 rules; the default rule takes one (PAR-540). */
+export const MAX_HEADER_PATTERNS = 99;
+
+/** Cloudflare's `_headers` limit on one line, indentation included. */
+const MAX_LINE = 2000;
+
+const CSP = "content-security-policy";
+const CSP_REPORT_ONLY = "content-security-policy-report-only";
+
+/** The headers the `headers` option may set or remove, in their written form. */
+export const ADJUSTABLE_HEADERS: readonly string[] = Object.freeze([
+  "Content-Security-Policy",
+  "Content-Security-Policy-Report-Only",
+  "X-Frame-Options",
+  "X-Content-Type-Options",
+  "Referrer-Policy",
+  "Permissions-Policy",
+  "Strict-Transport-Security",
+  "Cross-Origin-Opener-Policy",
+  "Cross-Origin-Embedder-Policy",
+  "Cross-Origin-Resource-Policy",
+  "X-Robots-Tag",
+]);
+
+const CANONICAL = new Map(ADJUSTABLE_HEADERS.map((name) => [name.toLowerCase(), name]));
+
+/** Headers the option refuses by name, with the reason. */
+const FORBIDDEN: readonly [RegExp, string][] = [
+  [/^set-cookie$/, "the framework's session is the only cookie it sets on pages and files"],
+  [/^cache-control$/, "the framework sets caching itself (HTTP-REQ-005 on API responses, Cloudflare's default on files)"],
+  [/^(content-type|content-length|content-encoding|transfer-encoding|location|vary|etag)$/, "it describes the response body or its routing, which the route or the file decides"],
+  [/^access-control-/, "the client and the API share one origin; the framework sends no CORS headers (DEC-0006)"],
+];
+
+function misconfigured(message: string): FrameworkError {
+  return new FrameworkError("CORE.MISCONFIGURED", `defineApp's headers option: ${message}`);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** An exact path, or a prefix ending in `/*`; written as Cloudflare's `_headers` reads it literally. */
+function validPattern(pattern: string): boolean {
+  if (!pattern.startsWith("/")) return false;
+  const body = pattern.endsWith("/*") ? pattern.slice(0, -1) : pattern;
+  return !/[*:?#\s]/.test(body) && !/[\u0000-\u001f\u007f]/.test(body);
+}
+
+/**
+ * Refuses (`CORE.MISCONFIGURED`) an option the framework cannot apply the same way everywhere:
+ * not an object of objects, a malformed pattern, more than PAR-540 patterns, a forbidden or unknown
+ * header, the same header twice, a value that is not a non-empty single-line string or `null`, or a
+ * `_headers` line over 2,000 characters.
+ */
+export function checkHeadersOption(option: unknown): void {
+  if (option === undefined) return;
+  if (!isRecord(option)) throw misconfigured("headers must be an object of path patterns, each an object of header names to values");
+  const patterns = Object.keys(option);
+  if (patterns.length > MAX_HEADER_PATTERNS) {
+    throw misconfigured(`${String(patterns.length)} path patterns; at most ${String(MAX_HEADER_PATTERNS)} (PAR-540, Cloudflare's limit of 100 header rules less the framework's default rule)`);
+  }
+  for (const pattern of patterns) {
+    if (!validPattern(pattern)) {
+      throw misconfigured(`path pattern ${JSON.stringify(pattern)} is malformed: write an exact path (/help) or a prefix ending in /* (/docs/*), without spaces, ":", "?", "#" or another "*"`);
+    }
+    const entries = option[pattern];
+    if (!isRecord(entries)) throw misconfigured(`headers for ${JSON.stringify(pattern)} must be an object of header names to values`);
+    const seen = new Set<string>();
+    for (const [name, value] of Object.entries(entries)) {
+      const lower = name.toLowerCase();
+      const forbidden = FORBIDDEN.find(([re]) => re.test(lower));
+      if (forbidden) throw misconfigured(`${name} (for ${JSON.stringify(pattern)}) may not be set: ${forbidden[1]}`);
+      const canonical = CANONICAL.get(lower);
+      if (canonical === undefined) throw misconfigured(`${name} (for ${JSON.stringify(pattern)}) is unknown; the option sets only ${ADJUSTABLE_HEADERS.join(", ")}`);
+      if (seen.has(lower)) throw misconfigured(`${canonical} is given twice for ${JSON.stringify(pattern)}`);
+      seen.add(lower);
+      if (value === null) continue;
+      if (typeof value !== "string" || value.trim() === "" || /[\u0000-\u001f\u007f]/.test(value)) {
+        throw misconfigured(`${canonical} for ${JSON.stringify(pattern)} must be a non-empty single-line string, or null to remove the default`);
+      }
+      if (`  ${canonical}: ${value}`.length > MAX_LINE) throw misconfigured(`${canonical} for ${JSON.stringify(pattern)} is longer than Cloudflare's 2,000 characters per header line`);
+    }
+  }
+}
+
+/** The framework's default set, by lower-case name, for the switch's position. */
+export function defaultSecurityHeaders(enforced: boolean = DEFAULT_CSP_ENFORCED): Readonly<Record<string, string>> {
+  return enforced
+    ? { [CSP]: DEFAULT_CONTENT_SECURITY_POLICY, "x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }
+    : { [CSP_REPORT_ONLY]: DEFAULT_CONTENT_SECURITY_POLICY, "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" };
+}
+
+/** The default headers a `Content-Security-Policy` entry of the app replaces (the policy under either name). */
+function replacedBy(lower: string, enforced: boolean): readonly string[] {
+  if (lower === CSP) return enforced ? [CSP] : [CSP_REPORT_ONLY, CSP];
+  return [lower];
+}
+
+/**
+ * The headers for a response at `path`: the defaults, then each matching pattern of the option in
+ * its order (a later one wins): a value sets the header, `null` removes it. The app's
+ * `Content-Security-Policy` replaces the default policy, report-only or not. Lower-case names.
+ */
+export function headersForPath(path: string, option: HeadersOption | undefined, enforced: boolean = DEFAULT_CSP_ENFORCED): Record<string, string> {
+  const result: Record<string, string> = { ...defaultSecurityHeaders(enforced) };
+  for (const [pattern, entries] of Object.entries(option ?? {})) {
+    if (!matchesPathPattern(path, pattern)) continue;
+    for (const [name, value] of Object.entries(entries)) {
+      const lower = name.toLowerCase();
+      for (const replaced of replacedBy(lower, enforced)) delete result[replaced];
+      if (value !== null) result[lower] = value;
+    }
+  }
+  return result;
+}
+
+/**
+ * Adds each header the response does not already carry: a header the route set wins, and a policy
+ * the route set under either name keeps the computed policy headers off the response.
+ */
+export function applySecurityHeaders(target: Headers, headers: Readonly<Record<string, string>>): void {
+  const routePolicy = target.has(CSP) || target.has(CSP_REPORT_ONLY);
+  for (const [name, value] of Object.entries(headers)) {
+    if (routePolicy && (name === CSP || name === CSP_REPORT_ONLY)) continue;
+    if (!target.has(name)) target.set(name, value);
+  }
+}
+
+function written(lower: string): string {
+  return CANONICAL.get(lower) ?? lower;
+}
+
+/**
+ * Cloudflare's `_headers` file for the static assets and the shell: the defaults on `/*`, then one
+ * rule per pattern in the option's order, each detaching (`! Name`) what it changes before setting
+ * it, because Cloudflare joins repeated headers with a comma and applies rules in file order.
+ */
+export function headersFile(option: HeadersOption | undefined, enforced: boolean = DEFAULT_CSP_ENFORCED): string {
+  const lines = ["# Generated by the framework build (HTTP-REQ-011). Do not edit; set headers with defineApp's headers option.", "/*"];
+  for (const [name, value] of Object.entries(defaultSecurityHeaders(enforced))) lines.push(`  ${written(name)}: ${value}`);
+  for (const [pattern, entries] of Object.entries(option ?? {})) {
+    const rule: string[] = [];
+    for (const [name, value] of Object.entries(entries)) {
+      const lower = name.toLowerCase();
+      for (const replaced of replacedBy(lower, enforced)) rule.push(`  ! ${written(replaced)}`);
+      if (value !== null) rule.push(`  ${written(lower)}: ${value}`);
+    }
+    if (rule.length > 0) lines.push(pattern, ...rule);
+  }
+  return `${lines.join("\n")}\n`;
+}
