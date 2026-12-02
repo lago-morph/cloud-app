@@ -8164,3 +8164,31 @@ Origin: ai-proposed (plan PL-34 acceptance: "a real proxy process, not a mock"; 
 - **Tests changed** (rule 8): none (new scenario and tests).
 - **To reverse:** retire E2E-061 (Retired scenarios row), delete the spec and the two support files, drop the path-map entry.
 Item: v0.2.0-rc03 WP-11, bead ca-cvw.30.
+
+### DEC-0862 — `test`: a subset run with `verify`'s test runner, one dialect by default
+Origin: owner-approved (plan PL-22, approved at G3; pair P-11) · Status: accepted · Builds on: DEC-0133, DEC-0208 · Affects: CLI-REQ-001, CLI-REQ-008 (new), `packages/framework/src/cli/commands/test.ts` (new), `cli/verify/tests.ts`, `cli/verify/test-runner-child.ts`, `cli/main.ts`, `cli/wiring.ts`, `apps/template/package.json` (`test` script), `skill/SKILL.md` (rule 3, task map), `skill/reference/testing.md`, `skill/reference/local-development.md`
+
+- **Choice:** a new command `test [files…] [-t <name>] [--dialect sqlite|postgres|both]` (the plan's first form; not `verify -- <files>`, so `verify` keeps one meaning and no arguments). It runs through `verify`'s own child and `testRunnerOptions`, so the include (PAR-116), the 60 s test and hook timeouts (DEC-0208), the dialect variable (DEC-0133) and the unread app configuration are the same by construction. Default dialect: SQLite only (the faster one, no PGlite start-up); `--dialect both` is SQLite then Postgres. The template gains `"test": "prototype-framework test"`, so `npm test -- <file>` works.
+- **Selection:** named files and folders must lie under `tests/`; a file must be `*.test.ts`; a missing path, an invalid `-t` pattern or an unknown option exits 2 before anything runs, and an unknown option is never echoed (CLI-REQ-004). The child picks exactly the named files from those the include glob finds, rather than passing them as Vitest filters, which match case-insensitive substrings (`tests/note.test.ts` would also pick `tests/sub/tests/note.test.ts`). With `-t`, the tests it leaves out are counted as skipped but not listed. A run where no test passed fails ("no test matched").
+- **Not changed:** `verify` (all tests, both dialects, no setup, no arguments). The output's last line says a subset run is not `verify`, and hard rule 3 says so.
+- **Tests:** unit (`commands/test.unit.test.ts`; `verify/tests.unit.test.ts` selection and options), integration CLI-AC-012 (`test/integration/cli/test-command.test.ts`, fixture apps on real SQLite and PGlite), e2e E2E-041 (DEC-0864), CLI-AC-001 runs `test` in both forms, `main.unit.test.ts` registers it.
+- **To reverse:** remove the command, its binding, the template script and the skill lines.
+Item: v0.2.0-rc03 WP-06, bead ca-cvw.25 (pair P-11, `ca-qsy.2.2.22`).
+
+### DEC-0863 — Cause-first test failure output: the test's own error first, teardown in one line, full text in a log
+Origin: owner-approved (plan PL-23, approved at G3; pair P-11) · Status: accepted · Affects: CLI-REQ-008, `packages/framework/src/cli/verify/cause-first-runner.ts` (new), `cli/verify/tests.ts`, `cli/verify/test-runner-child.ts`, `cli/commands/verify.ts` (`formatTestRun`, `testRunProblem`), `skill/reference/testing.md`
+
+- **How the cause is known:** the child runs Vitest with a custom runner, the default `TestRunner` plus `onTaskFinished`, which Vitest calls after the test's body (or its timeout) and before its afterEach hooks, onTestFinished callbacks and fixture cleanup. It stores the test's error count then in `task.meta.ownErrors`; the summary splits the errors there. No error text is parsed. Without the record (or when the test raised none itself, so an afterEach error is the cause) every error counts as the test's own.
+- **Output, in `verify` and `test`:** a failed test prints its own errors, then `+ N more errors after this failure (teardown); full text in <log>`. A suite's or file's own hook error raised after a failure among that suite's or file's tests (an afterAll) becomes one line `+ N more errors outside the tests after a failure (teardown in <files>); full text in <log>`; it still fails the run but is not counted as a failure of its own. A hook error with no failed test in its own suite (a beforeAll, whose tests are skipped) stays a cause and is printed in full, even when a sibling suite failed (WP-06 evaluation B-1). Unhandled errors are never collapsed, because Vitest records no time for them: they are printed in full after the tests, naming the test that was running when Vitest knows it (evaluation N-2). An error outside the tests with no failure before it is still printed in full (it is the cause). The log is `.framework/test-logs/<dialect>.log` in the app (already git-ignored), rewritten on each run with every error's full text and stack, in run order; its path has no time in it, so two runs still print the same text.
+- **Considered:** taking the first error as the cause (wrong for soft assertions, which raise several errors of the test's own); parsing stack traces for hook names (fragile across Vitest versions).
+- **Tests:** unit (`verify.unit.test.ts`, `verify/tests.unit.test.ts`), integration CLI-AC-012 (a timeout with afterEach, onTestFinished and afterAll errors), e2e E2E-041.
+- **To reverse:** drop the runner option and the split; the summary then prints every error under the test as before.
+Item: v0.2.0-rc03 WP-06, bead ca-cvw.25 (pair P-11).
+
+### DEC-0864 — New E2E scenario E2E-041, a fast test loop in a new app
+Origin: ai-proposed · Status: accepted · Affects: `docs/acceptance/e2e-scenarios.md` (E2E-041), `tests/compliance/e2e/E2E-001-E2E-003.spec.ts`
+
+- **Choice:** E2E-041 covers the `test` flow end to end in E2E-001's scaffolded app, with no network: one file and one named test on SQLite only, a failing test with failing teardown shown cause first, and the two expected errors (missing file, unknown option). It runs in E2E-001's spec file so the starter and framework are packed and installed once; the prefix, folder and `--dialect both` cases are CLI-AC-012's. `verify` is unchanged, so the scenario does not run it again (E2E-001 and CLI-AC-002 do).
+- **Tests changed** (rule 8): none; the spec file gains one test and its header names E2E-041.
+- **To reverse:** retire E2E-041 and remove its test.
+Item: v0.2.0-rc03 WP-06, bead ca-cvw.25.

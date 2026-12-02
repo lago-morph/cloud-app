@@ -51,6 +51,7 @@ Run them in the app directory, as `npm run <command>` (flags after `--`) or `npm
 | --- | --- |
 | `dev` | Applies pending migrations to the local database, generates missing local framework keys into `.dev.vars`, and serves the app at the printed `http://localhost:<port>/` |
 | `verify` | Type checks, portability rules, migration checker, then your tests on SQLite and on Postgres. Must pass before you call work done |
+| `test [files…] [-t <name>] [--dialect sqlite\|postgres\|both]` | Runs only those test files (or `tests/` folders) and tests, as `verify` runs them, on SQLite unless `--dialect` says otherwise: `npm test -- tests/notes.test.ts`. For the edit-test loop; never replaces `verify` ([testing.md](testing.md)) |
 | `generate-migration` | Writes the next migration pair from your tables ([sql-and-migrations.md](sql-and-migrations.md)) |
 | `smoke --target local` | Runs `tests/smoke/**` against the running `dev` server ([testing.md](testing.md)) |
 | `secrets set <name> --target local --stage local` | Sets a local secret from standard input ([secrets.md](secrets.md)) |

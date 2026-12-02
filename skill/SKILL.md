@@ -15,7 +15,7 @@ Read this page, then only the references your task needs (task map below).
 
 1. **Use only the framework's public exports**: `@lago-morph/prototype-framework` in server code, `/client` in browser code, `/testing` in tests, plus `hono` and `zod`. No platform SDKs, database drivers, Node built-ins or other framework subpaths.
 2. **Never insert user text as HTML.** In browser code, build elements and set `textContent`; no `innerHTML` or other raw-HTML sinks. In server code that returns HTML, build it with the framework's `html` helper.
-3. **Pass `npm run verify` before declaring any work done**, including its e2e-api tests, and `npm run test:e2e:ui` when a page changed. Never skip or weaken a test, and never disable, suppress or weaken a check (`eslint-disable`, `@ts-ignore`, `any`, `as` casts, editing lint configuration).
+3. **Pass `npm run verify` before declaring any work done**, including its e2e-api tests, and `npm run test:e2e:ui` when a page changed; a subset run (`npm test -- <file>`) never replaces it. Never skip or weaken a test, and never disable, suppress or weaken a check (`eslint-disable`, `@ts-ignore`, `any`, `as` casts, editing lint configuration).
 4. **Claim an app works on a cloud only after its smoke test has passed on a deployed stage there** (`smoke --target <t> --stage test-…`). Local success says nothing about a cloud. A `probe` of production is not a smoke test.
 5. **Never change framework version pins**: the exact versions of `@lago-morph/prototype-framework`, `hono`, `zod`, `typescript`, `vite`, `vitest`, `@vitest/browser-playwright`, `@playwright/test` and `fast-check` in the app's `package.json`.
 6. **Never work around the framework.** If you suspect a framework defect (a contract or reference that does not hold, a check that rejects code the references allow, a capability that is missing for the task), add an entry to `FRAMEWORK-ISSUE.md` at the app's root instead of patching, copying or bypassing framework code. Each entry states:
@@ -64,7 +64,7 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Add a per-stage setting | [configuration.md](reference/configuration.md) |
 | Use an API key; a generated key; which secrets are set; sign or verify data | [secrets.md](reference/secrets.md) |
 | Record what happened | [log.md](reference/log.md) |
-| Test (TDD, in-process, e2e, smoke, fuzz); a test or check fails; a test must change | [testing.md](reference/testing.md) and the file it names |
+| Test (TDD, in-process, subset runs, e2e, smoke, fuzz); a test or check fails; a test must change | [testing.md](reference/testing.md) and the file it names |
 | Check a production stage from outside | [testing/probe.md](reference/testing/probe.md) |
 | Deploy, run the smoke test on a cloud, remove a stage | [deploying.md](reference/deploying.md) |
 | Diagnose a failing request or deploy; a `verify` diagnostic | [troubleshooting.md](reference/troubleshooting.md), and the reference the diagnostic names |

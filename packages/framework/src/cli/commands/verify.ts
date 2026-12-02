@@ -34,15 +34,25 @@ export interface TestCase {
   /** Suite names and the test name, joined with " > ". */
   readonly name: string;
   readonly state: "passed" | "failed" | "skipped";
+  /** The test's own errors (its body, its timeout): the cause, printed first (PL-23). */
   readonly errors: readonly string[];
+  /** How many errors came after the test's own failure (afterEach hooks, cleanup): one line, full text in the log. */
+  readonly teardownErrors?: number;
 }
 
 export interface TestRun {
   readonly tests: readonly TestCase[];
-  /** Files that failed to load or run outside any test. */
-  readonly fileErrors: readonly { readonly file: string; readonly message: string }[];
+  /**
+   * Files that failed to load or run outside any test. `afterFailure`: raised by a suite or file
+   * hook after a test of that suite or file failed, so teardown, collapsed into one line.
+   * `unhandled`: an unhandled error (Vitest gives no time for it, so it is never collapsed), with the
+   * test that was running when Vitest knows it.
+   */
+  readonly fileErrors: readonly { readonly file: string; readonly message: string; readonly afterFailure?: boolean; readonly unhandled?: { readonly test?: string } }[];
   /** The test runner itself failed. */
   readonly error?: string;
+  /** App-relative path of the run's full error text (DEC-0863). */
+  readonly log?: string;
 }
 
 export interface VerifyDeps {
@@ -78,33 +88,56 @@ function indent(text: string, prefix: string): string {
     .join("\n");
 }
 
-/** Failing and skipped tests in file and name order, each failure's errors indented below it. */
-export function formatTestRun(run: TestRun): string {
+const errorsWord = (n: number): string => `${String(n)} more error${n === 1 ? "" : "s"}`;
+
+/**
+ * Failing and skipped tests in file and name order, each failure's own errors (the cause)
+ * indented below it; the errors after a failure (teardown) are counted in one line each, with
+ * the log that holds their full text (PL-23, DEC-0863). `skipped: false` leaves the skipped tests
+ * out (a `test -t` run, where every test the name leaves out is skipped).
+ */
+export function formatTestRun(run: TestRun, options: { readonly skipped?: boolean } = {}): string {
   const lines: string[] = [];
-  for (const e of [...run.fileErrors].sort((a, b) => byText(a.file, b.file) || byText(a.message, b.message))) {
+  const where = `full text in ${run.log ?? "the test runner's output (no log was written)"}`;
+  const causes = run.fileErrors.filter((e) => e.afterFailure !== true && e.unhandled === undefined);
+  const unhandled = run.fileErrors.filter((e) => e.afterFailure !== true && e.unhandled !== undefined);
+  const teardown = run.fileErrors.filter((e) => e.afterFailure === true);
+  for (const e of [...causes].sort((a, b) => byText(a.file, b.file) || byText(a.message, b.message))) {
     lines.push(`  FAIL  ${e.file} (the file did not run)`, indent(e.message, "        "));
   }
   // Passing tests are only counted: a line naming a file reads as a problem with that file.
-  const tests = run.tests.filter((t) => t.state !== "passed").sort((a, b) => byText(a.file, b.file) || byText(a.name, b.name));
+  const tests = run.tests.filter((t) => t.state === "failed" || (t.state === "skipped" && options.skipped !== false)).sort((a, b) => byText(a.file, b.file) || byText(a.name, b.name));
   for (const t of tests) {
-    lines.push(`  ${t.state === "passed" ? "pass" : t.state === "failed" ? "FAIL" : "skip"}  ${t.file} > ${t.name}`);
+    lines.push(`  ${t.state === "failed" ? "FAIL" : "skip"}  ${t.file} > ${t.name}`);
     for (const e of t.errors) lines.push(indent(e, "        "));
+    if ((t.teardownErrors ?? 0) > 0) lines.push(`        + ${errorsWord(t.teardownErrors ?? 0)} after this failure (teardown); ${where}`);
+  }
+  // Unhandled errors after the tests, in full: when they happened is not known, so they may be the cause.
+  for (const e of [...unhandled].sort((a, b) => byText(a.file, b.file) || byText(a.unhandled?.test ?? "", b.unhandled?.test ?? "") || byText(a.message, b.message))) {
+    const during = e.unhandled?.test === undefined ? "" : ` while ${JSON.stringify(e.unhandled.test)} ran`;
+    lines.push(`  ERROR  ${e.file} (an unhandled error${during})`, indent(e.message, "        "));
+  }
+  if (teardown.length > 0) {
+    const files = [...new Set(teardown.map((e) => e.file))].sort(byText).join(", ");
+    lines.push(`  + ${errorsWord(teardown.length)} outside the tests after a failure (teardown in ${files}); ${where}`);
   }
   if (run.error !== undefined) lines.push(indent(run.error, "  "));
   return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
 }
 
-function testCounts(run: TestRun): string {
+export function testCounts(run: TestRun): string {
   const count = (s: TestCase["state"]) => run.tests.filter((t) => t.state === s).length;
   return `${String(count("passed"))} passed, ${String(count("failed"))} failed, ${String(count("skipped"))} skipped`;
 }
 
-/** Why a test run fails `verify`, or undefined when it passes. */
-export function testRunProblem(run: TestRun): string | undefined {
+/** Why a test run fails `verify` (or `test`, with its own `noTests` text), or undefined when it passes. */
+export function testRunProblem(run: TestRun, noTests = "no tests ran (zero tests: verify needs at least one passing test)"): string | undefined {
   if (run.error !== undefined) return "the test runner failed";
   const failedTests = run.tests.filter((t) => t.state === "failed").length;
-  if (run.fileErrors.length > 0 || failedTests > 0) return `${String(failedTests + run.fileErrors.length)} failed`;
-  if (!run.tests.some((t) => t.state === "passed")) return "no tests ran (zero tests: verify needs at least one passing test)";
+  // Errors after a failure (teardown) fail the run but are not counted as failures of their own.
+  const fileCauses = run.fileErrors.filter((e) => e.afterFailure !== true).length;
+  if (run.fileErrors.length > 0 || failedTests > 0) return `${String(Math.max(1, failedTests + fileCauses))} failed`;
+  if (!run.tests.some((t) => t.state === "passed")) return noTests;
   return undefined;
 }
 
