@@ -31,6 +31,7 @@ import type { LogService } from "../log/public.js";
 import { adapterOf } from "../sql/handle.js";
 import type { PortableDb } from "../sql/types.js";
 import { frameworkTables } from "../mig/framework.js";
+import type { AuthMode } from "../core/public.js";
 
 type Env = RuntimeEnv["Bindings"];
 
@@ -123,6 +124,14 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     },
   ];
 
+  // AUTH-REQ-011 (DEC-0934): the mock only where people sign in at all, a login provider only for
+  // Cloudflare sign-in. An unknown mode is installed as "none" here and refused by the assembler's
+  // wiring check on the first request, before any of it runs.
+  const rawMode = (defined.definition as { readonly auth?: unknown }).auth;
+  const mode: AuthMode = rawMode === undefined ? "cloudflare" : rawMode === "cloudflare" || rawMode === "app" || rawMode === "none" ? rawMode : "none";
+  const mock = mode === "none" ? undefined : options.mock;
+  const provider = mode === "cloudflare" ? options.provider : undefined;
+
   const http = createHttpParts({
     healthChecks,
     secretValues: options.secretValues,
@@ -131,11 +140,12 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
   });
   const auth = createAuthParts({
     deployment,
+    mode,
     publicOrigin: options.publicOrigin,
     framework: resolved.email === undefined ? {} : { email: resolved.email },
     secret: (c, name) => frameworkSecrets(c.env, c.var.log).get(name as FrameworkSecretName),
-    ...(options.provider === undefined ? {} : { provider: options.provider }),
-    ...(options.mock === undefined ? {} : { mock: options.mock }),
+    ...(provider === undefined ? {} : { provider }),
+    ...(mock === undefined ? {} : { mock }),
     ...(options.cookies === undefined ? {} : { cookies: options.cookies }),
     ...(options.clock === undefined ? {} : { now: options.clock.now }),
     ...(options.clock?.sleep === undefined ? {} : { sleep: options.clock.sleep }),

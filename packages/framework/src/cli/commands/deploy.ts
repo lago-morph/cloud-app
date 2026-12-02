@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { buildApp, COMPATIBILITY_DATE, type BuildOptions, type BuildResult } from "../../build/build.js";
 import type { Target } from "../../core/identity.js";
+import type { AuthMode } from "../../core/public.js";
 import type { Histories } from "../../mig/apply.js";
 import { readHistory } from "../../mig/history.js";
 import { FRAMEWORK_MIGRATIONS_DIR } from "../../mig/migrations-dir.js";
@@ -50,12 +51,14 @@ export interface PreparedDeploy {
   readonly requiredSecrets: readonly string[];
   /** The built code, handed to the target's operations as is. */
   readonly code: unknown;
+  /** The app's sign-in mode, handed to the target's operations: only `"cloudflare"` uses the auth app (DEC-0937). Default `"cloudflare"`. */
+  readonly authMode?: AuthMode;
 }
 
 export interface DeployDeps {
   readonly env: ProcessEnvironment;
   prepare(appDir: string, target: Target, stage: string): Promise<PreparedDeploy>;
-  operations(input: { readonly appDir: string; readonly target: Target; readonly code?: unknown }): TargetOperations;
+  operations(input: { readonly appDir: string; readonly target: Target; readonly code?: unknown; readonly authMode?: AuthMode }): TargetOperations;
   recordDeployOutput(appDir: string, target: Target, stage: string, publicOrigin: string): void;
 }
 
@@ -82,7 +85,7 @@ export function deployCommand(deps: DeployDeps): Command {
       return EXIT.failed;
     }
 
-    const ops = deps.operations({ appDir: io.cwd, target, code: prepared.code });
+    const ops = deps.operations({ appDir: io.cwd, target, code: prepared.code, ...(prepared.authMode === undefined ? {} : { authMode: prepared.authMode }) });
     const result = await runDeploy(
       ops,
       {
@@ -107,7 +110,7 @@ export function deployCommand(deps: DeployDeps): Command {
 
 export interface PrepareDeps {
   /** The build pipeline (`buildApp`). */
-  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle">>;
+  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle"> & Partial<Pick<BuildResult, "authMode">>>;
   /** Builds the client's static assets into `outDir`; undefined when the app has no client. */
   buildClient(appDir: string, outDir: string): Promise<string | undefined>;
   /** The package's framework migration histories (`FRAMEWORK_MIGRATIONS_DIR`). */
@@ -139,6 +142,7 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
       },
       requiredSecrets: built.resolved.secrets.map((s) => s.name),
       code,
+      authMode: built.authMode ?? "cloudflare",
     };
   };
 }

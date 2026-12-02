@@ -50,6 +50,15 @@ describe("deploy (CLI-REQ-001, PROV-REQ-002, CLI-REQ-003)", () => {
     expect(h.fake.answering({ app: "notes", stage: "test-abc" })).toBe("notes-test-abc-db-1");
   });
 
+  it("hands the prepared sign-in mode to the target's operations (DEC-0937)", async () => {
+    const seen: unknown[] = [];
+    const h = harness({ prepared: { authMode: "none" } });
+    const operations = h.deps.operations;
+    const deps: DeployDeps = { ...h.deps, operations: (input) => (seen.push(input.authMode), operations(input)) };
+    expect(await deployCommand(deps)(ARGS, captureIo("/apps/notes"))).toBe(0);
+    expect(seen).toEqual(["none"]);
+  });
+
   it("is refused for target local (deploy is for clouds), before anything is built", async () => {
     const h = harness();
     await expect(deployCommand(h.deps)(["--target", "local", "--stage", "local"], captureIo())).rejects.toThrow(UsageError);

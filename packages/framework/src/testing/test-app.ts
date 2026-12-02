@@ -16,6 +16,7 @@ import type { Hono } from "hono";
 import type { RuntimeEnv } from "../core/assemble.js";
 import { createDeployment } from "../core/identity.js";
 import type { DefinedApp } from "../core/public.js";
+import { authModeOf } from "../core/routes.js";
 import type { ConfigDeclaration } from "../config/public.js";
 import { resolveConfig, type ResolvedConfig } from "../config/resolve.js";
 import { parseStageConfig } from "../config/schema.js";
@@ -231,8 +232,10 @@ interface Shared {
   readonly fetch: (request: Request) => Promise<Response>;
   readonly fixed: WeakMap<Request, CurrentUser>;
   readonly logs: () => readonly LogEntry[];
-  /** The app has no authentication mock (the stub or the auth-app provider): `as` throws. */
-  readonly noMock: "stub" | "auth-app" | undefined;
+  /** The app has no authentication mock (the stub, the auth-app provider, or no sign-in at all): `as` throws. */
+  readonly noMock: "stub" | "auth-app" | "none" | undefined;
+  /** Auth "app": the session cookie the app's `signIn` sets (and `signOut` clears) is kept, as a browser keeps it (DEC-0938). */
+  readonly keepsAppSessions: boolean;
   readonly stub: boolean;
   /** Present with `authAppLoginProvider`: the fake auth app, through `testAuthApp` (DEC-0734). */
   readonly authApp: TestAuthApp | undefined;
@@ -279,13 +282,14 @@ function testApp(shared: Shared, user: CurrentUser | undefined): TestApp {
       // response cookie is sent on later requests. A kept session
       // follows its role refreshes: re-issued or cleared by the response, as in a browser (DEC-0673).
       const response = await shared.fetch(request);
-      if (shared.session !== undefined && !(init.headers !== undefined && new Headers(init.headers).has("cookie"))) {
+      if ((shared.session !== undefined || shared.keepsAppSessions) && !(init.headers !== undefined && new Headers(init.headers).has("cookie"))) {
         const next = cookiePairs(response).get(LOCAL_COOKIES.session);
         if (next !== undefined) shared.session = next === "" ? undefined : `${LOCAL_COOKIES.session}=${next}`;
       }
       return response;
     },
     as(next) {
+      if (shared.noMock === "none") throw new Error('as() needs the authentication mock; an app with auth "none" has no sign-in, so every request is anonymous');
       if (shared.noMock !== undefined) throw new Error(`as() needs the authentication mock; this test app uses the ${shared.noMock} login provider`);
       return testApp(shared, next);
     },
@@ -378,6 +382,12 @@ export async function createTestAppWithInternals<C extends ConfigDeclaration, S 
   if (authAppLogin && stub) throw new Error("authAppLoginProvider cannot be combined with stubLoginProvider");
   if (authAppLogin && options.user !== undefined) throw new Error("the user option needs the authentication mock; it cannot be combined with authAppLoginProvider");
   if (stub && options.user !== undefined) throw new Error("the user option needs the authentication mock; it cannot be combined with stubLoginProvider");
+  // AUTH-REQ-011 (DEC-0934): the stub and the fake auth app are Cloudflare sign-in; an app without sign-in has no mock either.
+  const authMode = authModeOf(defined.definition);
+  if (authMode !== "cloudflare" && (stub || authAppLogin)) {
+    throw new Error(`${stub ? "stubLoginProvider" : "authAppLoginProvider"} tests Cloudflare sign-in; this app's auth is "${authMode}"`);
+  }
+  if (authMode === "none" && options.user !== undefined) throw new Error('the user option needs the authentication mock; an app with auth "none" has no sign-in, so every request is anonymous');
 
   const dialect = processDialect();
   // Outside the dev registry; guarded by "createTestApp and the dev registry" in test-app.unit.test.ts.
@@ -476,7 +486,8 @@ export async function createTestAppWithInternals<C extends ConfigDeclaration, S 
     fetch: async (request) => hono.fetch(request, env, executionCtx),
     fixed,
     logs: () => memory.entries(),
-    noMock: stub ? "stub" : authApp !== undefined ? "auth-app" : undefined,
+    noMock: stub ? "stub" : authApp !== undefined ? "auth-app" : authMode === "none" ? "none" : undefined,
+    keepsAppSessions: authMode === "app",
     stub,
     authApp: authApp === undefined ? undefined : testAuthApp(authApp),
     authAppId,

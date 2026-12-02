@@ -63,6 +63,15 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     });
   });
 
+  it("hands the app's sign-in mode from the build to the target (AUTH-REQ-011, DEC-0937); the default is cloudflare", async () => {
+    expect((await prepareDeploy(prepareDeps())(appDir(), "cloudflare", "prod")).authMode).toBe("cloudflare");
+    for (const authMode of ["app", "none"] as const) {
+      const base = prepareDeps();
+      const deps = prepareDeps({ build: async (o) => ({ ...(await base.build(o)), authMode }) });
+      expect((await prepareDeploy(deps)(appDir(), "cloudflare", "prod")).authMode).toBe(authMode);
+    }
+  });
+
   it("an app without a client (no index.html) deploys without static assets", async () => {
     const prepared = await prepareDeploy(prepareDeps({ buildClient: async () => undefined }))(appDir(), "cloudflare", "test-abc");
     expect((prepared.code as WorkerCode).assetsDirectory).toBeUndefined();

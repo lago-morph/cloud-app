@@ -57,7 +57,8 @@ export function createCloudflareWorker<C extends ConfigDeclaration, S extends st
     // Unclaimed navigations get index.html from the assets binding (not_found_handling "none", DEC-0831).
     clientPage: (c: RuntimeContext) => workerClientPage(c.env, c.req.raw),
     // Production stages sign in with Cloudflare through the auth app (plan §4.1, DEC-0667); test
-    // stages with the mock only (plan §4.3).
+    // stages with the mock only (plan §4.3). `assembleStage` drops either where the app's sign-in
+    // mode has no use for it (auth "app" or "none", DEC-0934).
     ...(resolved.deployment.isTestStage ? {} : { provider: workerAuthAppProvider(resolved.deployment) }),
     ...(options.mock === undefined ? {} : { mock: options.mock() }),
   });

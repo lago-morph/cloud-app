@@ -118,6 +118,20 @@ describe("buildApp --target cloudflare", () => {
     expect(result.modules.some((m) => m.endsWith("auth/mock.ts"))).toBe(false);
   });
 
+  it(tag("AUTH-AC-016", 'build part: a test stage of an app with auth "none" has no mock module and no mock-login route; "app" keeps the mock'), async () => {
+    const withAuth = (auth: string) => fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace("tables: { notes },", `tables: { notes }, auth: ${JSON.stringify(auth)},`) });
+    const none = await buildApp(options(withAuth("none"), "cloudflare", "test-b16"));
+    expect(readFileSync(none.bundle, "utf8")).not.toContain("mock-login");
+    expect(none.modules.some((m) => m.endsWith("auth/mock.ts"))).toBe(false);
+    const app = await buildApp(options(withAuth("app"), "cloudflare", "test-b16"));
+    expect(readFileSync(app.bundle, "utf8")).toContain("mock-login");
+  });
+
+  it(tag("AUTH-AC-016", "build part: an auth value other than cloudflare, app or none fails the build with CORE.MISCONFIGURED"), async () => {
+    const dir = fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace("tables: { notes },", 'tables: { notes }, auth: "password" as never,') });
+    await expect(buildApp(options(dir, "cloudflare", "test-b16"))).rejects.toThrow(/auth must be "cloudflare", "app" or "none"/);
+  });
+
   it(tag("CFG-AC-002", "build part: a production stage without its own values file fails naming the file, even with test.json present"), async () => {
     const dir = fixture({});
     await expect(buildApp(options(dir, "cloudflare", "prodcheck"))).rejects.toThrow(/config\/cloudflare\/prodcheck\.json/);

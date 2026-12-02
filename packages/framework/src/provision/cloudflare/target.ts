@@ -58,6 +58,7 @@ import { join } from "node:path";
 import { secretLocation } from "../../config/secret-locations.js";
 import { FRAMEWORK_SECRETS } from "../../secrets/names.js";
 import type { DeployedCode, DeployInput, HealthOutcome, Stage, StageDatabase, StageResource, StageResources, TargetOperations } from "../core/operations.js";
+import type { AuthMode } from "../../core/public.js";
 import { accountSubdomain, createSharedResources, inspectSharedResources, type SharedResourceOptions } from "./account.js";
 import { describeFailure, succeeded, type CloudflareApi, type CloudflareBytesApi } from "./api.js";
 import { backupStage, IN_FLIGHT_DRAIN_MS, listStageBackups } from "./backup.js";
@@ -110,6 +111,12 @@ export interface CloudflareTargetOptions {
   readonly frameworkVersion?: string;
   /** A production stage's link to the account's auth app (DEC-0725); default `cloudflareAuthAppLink` over `api`. */
   readonly authApp?: AuthAppLink;
+  /**
+   * The app's sign-in mode (`deploy` passes the build's, DEC-0937); default `"cloudflare"`. Only
+   * `"cloudflare"` uses the auth app: with `"app"` or `"none"` a production stage gets no `AUTH`
+   * binding, no auth-app preflight and no return URL, and deploy clears one an earlier deploy registered.
+   */
+  readonly authMode?: AuthMode;
   readonly healthTimeoutMs?: number;
   /** Where `setup-account` runs, shown to a run that finds the setup lock held (default the host name; DEC-0819). */
   readonly lockHolder?: string;
@@ -132,10 +139,14 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
   const authApp = options.authApp ?? cloudflareAuthAppLink(api, accountId);
   /** Production stages sign in through the auth app; test stages use the mock only (plan §4.3, DEC-0667). */
   const production = (stage: Stage) => !stage.stage.startsWith("test-");
+  /** Only an app with Cloudflare sign-in uses the auth app (AUTH-REQ-011, DEC-0937). */
+  const cloudflareSignIn = (options.authMode ?? "cloudflare") === "cloudflare";
+  /** A production stage of an app with Cloudflare sign-in: the auth app's binding, preflight and return URL. */
+  const signsInWithAuthApp = (stage: Stage) => production(stage) && cloudflareSignIn;
   /** The stage Worker as SST declares it: on a production stage with the auth app's binding and origin (DEC-0667). */
   async function workerInput(input: DeployInput, database: StageDatabase, code: WorkerCode) {
     const subdomain = await accountSubdomain(api, accountId);
-    const authAppSettings = production(input.stage) ? { authApp: { service: AUTH_APP_SCRIPT, origin: appOrigin("signin", subdomain) } } : {};
+    const authAppSettings = signsInWithAuthApp(input.stage) ? { authApp: { service: AUTH_APP_SCRIPT, origin: appOrigin("signin", subdomain) } } : {};
     return { publicOrigin: publicOrigin(input.stage, subdomain), database, code, ...authAppSettings };
   }
   const sstRun = (stage: Stage) => ({ dir, env: options.env, stage });
@@ -202,7 +213,7 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       const verify = await api("GET", `/accounts/${accountId}/tokens/verify`);
       if (!succeeded(verify)) return [`CLOUDFLARE_API_TOKEN is not usable: ${describeFailure(verify)}`];
       // PROV-REQ-002 step 1, a production stage's sign-in prerequisite: the auth app and its registry (DEC-0725).
-      return production(stage) ? await authApp.problems() : [];
+      return signsInWithAuthApp(stage) ? await authApp.problems() : [];
     },
 
     inspectAccount: () => inspectSharedResources(api, accountId),
@@ -281,7 +292,9 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       await runSst(sst, sstRun(input.stage), "deploy");
       await ensureFrameworkSecrets(input.stage, placement);
       // The return URL is registered once the Worker that answers it exists, before step 6 starts it (DEC-0725).
-      if (production(input.stage)) await authApp.register(workerName(input.stage), `${worker.publicOrigin}${AUTH_CALLBACK_PATH}`);
+      if (signsInWithAuthApp(input.stage)) await authApp.register(workerName(input.stage), `${worker.publicOrigin}${AUTH_CALLBACK_PATH}`);
+      // An app without Cloudflare sign-in keeps no return URL: one from an earlier deploy goes (none without an auth app).
+      else if (production(input.stage)) await authApp.unregister(workerName(input.stage));
       return { publicOrigin: worker.publicOrigin };
     },
 

@@ -8,6 +8,7 @@
  * branch `aws`). A target never falls through to another target's factory.
  */
 import type { Target } from "../../core/identity.js";
+import type { AuthMode } from "../../core/public.js";
 import { bucketCorsPolicy, checkStorageCors } from "../../files/cloudflare/cors.js";
 import { createCloudflareApi, createCloudflareBytesApi } from "../../provision/cloudflare/api.js";
 import { fetchTransfer } from "../../provision/cloudflare/d1/native-copy.js";
@@ -37,6 +38,8 @@ export interface OperationsInput {
   readonly target: Target;
   /** `deploy` only: the built code, as the target's `prepare` made it. */
   readonly code?: unknown;
+  /** `deploy` only: the app's sign-in mode (DEC-0937); default `"cloudflare"`. */
+  readonly authMode?: AuthMode;
 }
 
 /** Builds the operations of one command run. */
@@ -50,7 +53,7 @@ export type CloudTarget = Exclude<Target, "local">;
 /** The cloud target's PROV operations from the process environment (Cloudflare: D-03 with D-04's databases and D-02's CORS parts). */
 export const cloudflareOperations: OperationsFactory =
   (options) =>
-  ({ appDir, target, code }) => {
+  ({ appDir, target, code, authMode }) => {
     if (target !== "cloudflare") throw new Error(`cloudflareOperations builds only Cloudflare's operations, not target ${target}'s`);
     const env = options.env;
     if (options.requireCredentials) {
@@ -77,6 +80,7 @@ export const cloudflareOperations: OperationsFactory =
         storagePreflight: ({ accountId: account, bucket, origin }) => checkStorageCors({ accountId: account, bucket, publicOrigin: origin, ...withFetch }),
       },
       ...(code === undefined ? {} : { code: code as WorkerCode }),
+      ...(authMode === undefined ? {} : { authMode }),
       // setup-account records this release's account setup version (DEC-0577, PAR-332).
       setupVersion: ACCOUNT_SETUP_VERSION,
       ...withFetch,
