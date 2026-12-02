@@ -98,7 +98,7 @@ export interface CloudflareTargetOptions {
   /** The built Worker; required by `deployCode` only (the CLI builds before deploy). */
   readonly code?: WorkerCode;
   readonly sst?: SstExec;
-  /** For the health check (needs `NODE_USE_ENV_PROXY=1` in the sandbox). */
+  /** For the health check (behind a proxy, through the declared proxy the CLI installed, DEC-0902). */
   readonly fetch?: typeof fetch;
   /** A new generated framework key: the session key (PAR-253: 32 random bytes, base64url). */
   readonly randomKey?: () => string;

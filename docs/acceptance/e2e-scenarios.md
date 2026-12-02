@@ -355,6 +355,22 @@ Pass:
 - locally, the app's clock shows each set and step; the session is still signed in just before its lifetime and anonymous just past it; after a reset the app reads no fixture rows, files or KV entry and its clock is real time again; after the seeded reset it reads exactly the seeded rows;
 - on a test stage, the helper refuses the stage's URL before sending anything, the stage answers every control request 404, and its clock is real time.
 
+#### E2E-061 — A cloud command behind a declared proxy
+Verifies: SYS-REQ-023, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+Behind an HTTPS proxy, a cloud command uses the proxy with nothing extra set (DEC-0902, CLI-REQ-007; pair P-18). Locally, with no network: a real forward proxy runs as its own process and is the only way to `api.cloudflare.com`, which it tunnels to a local stand-in for the Cloudflare API (a throwaway certificate for that host, trusted through `NODE_EXTRA_CA_CERTS`) that answers every request as Cloudflare answers an invalid token.
+1. Run the package binary's `setup-account --target cloudflare` in an empty folder with a token and an account ID, `HTTPS_PROXY` naming the proxy, and no `NODE_USE_ENV_PROXY`.
+2. Again with lower-case `https_proxy` and a `NO_PROXY` entry that only ends like the API's host (`i.cloudflare.com`).
+3. Again with `HTTPS_PROXY` and the old `NODE_USE_ENV_PROXY=1` together.
+
+Expected error: a proxy that refuses the API's host.
+
+Pass:
+- in steps 1–3 the proxy tunnelled `api.cloudflare.com:443` and the stand-in received the command's requests with the token as a bearer token; the command reports the API's answer and exits 1; its output never names `NODE_USE_ENV_PROXY` and never holds the token;
+- with the refusing proxy the command exits 1, names no proxy variable to set, the proxy logged the refused host, and the stand-in received nothing.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).
