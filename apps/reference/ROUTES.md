@@ -1,6 +1,6 @@
 # Reference app routes
 
-The compliance reference app (`apps/reference`, app name `reference`, COMPL §2). Compliance tests (C-T1…C-T4, and the cloud runs in D) address it only through the routes below. Every path is under `/api`. Unless a route says otherwise:
+The compliance reference app (`apps/reference`, app name `reference`, COMPL §2). Compliance tests (C-T1…C-T4, and the cloud runs in D) address it only through the routes below. Every path is under `/api` except the page routes ("Page routes" below, DEC-0831). Unless a route says otherwise:
 
 - request and response bodies are JSON;
 - a route marked **user** needs a logged-in user (`requireUser()`; anonymous → 401 `AUTH.UNAUTHENTICATED`), **admin** needs an admin (`requireAdmin()`; user → 403 `AUTH.FORBIDDEN`); unmarked routes are open to anyone;
@@ -13,7 +13,7 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 
 | Method and path | Access | Does | Response | For |
 | --- | --- | --- | --- | --- |
-| `GET /ref/deployment` | | Returns `c.var.deployment` unchanged | `{ deployment: { app, stage } }` | CORE-AC-003 |
+| `GET /ref/deployment` | | Returns `c.var.deployment` unchanged | `{ deployment: { app, stage, publicOrigin } }` | CORE-AC-003 |
 | `GET /ref/request-id` | | Returns `c.var.requestId` | `{ requestId }` | HTTP-AC-002, LOG-AC-002 |
 | `GET /ref/throw-plain` | | Throws `new Error("reference plain error")` | 500 `CORE.INTERNAL` | CORE-AC-004, HTTP-AC-007, LOG-AC-002, LOG-AC-005, E2E-011, E2E-013 |
 | `GET /ref/throw-secret` | | Reads secret `apiKey` and throws a plain `Error` whose message contains its value | 500 `CORE.INTERNAL` (value redacted) | HTTP-AC-002, SEC-AC-002 |
@@ -29,6 +29,17 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 | `GET /ref/secret` | | Reads secret `apiKey`; never returns it | `{ sha256 }` (lowercase hex SHA-256 of the UTF-8 value) | SEC-AC-001, SEC-AC-005, MIG-AC-006 |
 | `GET /ref/schema-version` | | Version of the migration fixture compiled in | `{ version: "v1" }` (`"v2"`, `"unique-fail"` with an overlay applied) | E2E-010, MIG-AC-003 |
 | `GET /ref/me` | | Returns `c.var.user` unchanged (anonymous: `{ level }`; user/admin: `{ level, id, displayName }`) | `{ user }` | AUTH-AC-001, HTTP-AC-005, E2E-005 |
+
+## Page routes (outside `/api`, registered with `pages`)
+
+| Method and path | Access | Does | Response | For |
+| --- | --- | --- | --- | --- |
+| `GET /status` | | A fixed path outside `/api` | `{ status: "ok", publicOrigin }` (`c.var.deployment.publicOrigin`) | HTTP-AC-001, E2E-025 |
+| `GET /old-status` | | Redirects | 301, `Location: /status` | HTTP-AC-001, E2E-025 |
+| `GET /forbidden-page` | | A page with its own error status | 403, an HTML body | HTTP-AC-001, E2E-025 |
+| `POST /signout-form` | | A form post outside `/api` | 303, `Location: /`; with a session, the forgery check applies | E2E-025 |
+
+Every other path outside `/api` that is not a static file of the client: a navigation (`GET`/`HEAD`, `Accept: text/html`, no file extension) gets the client page `index.html`; anything else gets 404 `HTTP.NOT_FOUND` (the default `fallback`).
 
 ## Access levels
 

@@ -133,6 +133,13 @@ describe("buildApp --target cloudflare", () => {
     await expect(buildApp(options(dir, "cloudflare", "test-b16"))).rejects.toThrow(/app-name rule/);
   });
 
+  it("refuses a page route under /api and an API route inside a reserved prefix, naming the route (DEC-0831)", async () => {
+    const page = fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace("routes: (api) => {", 'pages: (p) => { p.get("/api/page", (c) => c.text("x")); },\n  routes: (api) => {') });
+    await expect(buildApp(options(page, "cloudflare", "test-b16"))).rejects.toThrow(/page route GET \/api\/page is under \/api/);
+    const reserved = fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace('api.get("/hello"', 'api.get("/auth/extra", (c) => c.text("x"));\n    api.get("/hello"') });
+    await expect(buildApp(options(reserved, "local", "local"))).rejects.toThrow(/GET \/api\/auth\/extra is inside \/api\/auth\//);
+  });
+
   it("fails when the app declares a reserved secret name", async () => {
     const dir = fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace('["apiKey"]', '["frameworkThing"]') });
     await expect(buildApp(options(dir, "cloudflare", "test-b16"))).rejects.toThrow(/reserved/);

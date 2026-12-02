@@ -59,7 +59,7 @@ describe("the SST app built from the app definition (PROV-REQ-001; cloudflare.md
     const worker = components[1]!;
     expect(worker.args.handler).toBe(code.bundle);
     expect(worker.args.url).toBe(true);
-    expect(worker.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "single-page-application", runWorkerFirst: ["/api", "/api/*"] });
+    expect(worker.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "none", runWorkerFirst: ["/api", "/api/*"] });
     expect(worker.args.environment).toEqual({ FRAMEWORK_DEPLOYMENT: "notes/test-abc", FRAMEWORK_PUBLIC_ORIGIN: "https://notes-test-abc.example.workers.dev" });
     expect(worker.transformed.scriptName).toBe("notes-test-abc");
     expect(worker.transformed.compatibilityDate).toBe("2026-10-01");
@@ -80,10 +80,10 @@ describe("the SST app built from the app definition (PROV-REQ-001; cloudflare.md
     expect(() => sstProgram({ stage, worker: { ...worker, code: { ...code, logBucketBinding: "SECRET_LOGS" } } })).toThrow(/SECRET_LOGS/);
   });
 
-  it("serves the built client as static assets with D-01's settings: entry-page fallback, the Worker first for /api and /api/* (CF-REQ-001; D-06-1)", async () => {
+  it("serves the built client as static assets with D-01's settings: no asset-layer fallback (unmatched paths reach the Worker, DEC-0831), the Worker first for /api and /api/* (CF-REQ-001; D-06-1)", async () => {
     const { config, components } = evaluate(sstProgram(full));
     await config.run();
-    expect(components[1]!.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "single-page-application", runWorkerFirst: ["/api", "/api/*"] });
+    expect(components[1]!.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "none", runWorkerFirst: ["/api", "/api/*"] });
     const { assetsDirectory: _client, ...withoutClient } = code;
     const noClient = evaluate(sstProgram({ stage, worker: { ...worker, code: withoutClient } }));
     await noClient.config.run();

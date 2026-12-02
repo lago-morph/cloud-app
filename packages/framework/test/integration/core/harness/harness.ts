@@ -486,6 +486,15 @@ export function devFixtureFiles(options: { readonly name?: string; readonly gree
     });
     api.get("/whoami", (c) => c.json(c.var.user));
   },
+  // Page routes outside /api (DEC-0831): a fixed path, a redirect, a page with its own status,
+  // and what the Worker sees as its origin and URL (DEC-0830).
+  pages: (app) => {
+    app.get("/healthz", (c) => c.text("page ok"));
+    app.get("/old-page", (c) => c.redirect("/healthz", 301));
+    app.get("/forbidden-page", (c) => c.html("<p>forbidden page</p>", 403));
+    app.get("/where", (c) => c.json({ publicOrigin: c.var.deployment.publicOrigin, url: c.req.url }));
+    app.post("/form", (c) => c.redirect("/healthz", 303));
+  },
 }`,
     }),
     "config/local.json": stageConfig({ greeting: options.greeting ?? "hello from local" }),
