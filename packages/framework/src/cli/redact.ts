@@ -17,6 +17,8 @@ const known = new Set<string>();
 
 /** Variable names whose values are secrets. */
 const SECRET_NAME = /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_KEY|PRIVATE_KEY|ACCESS_KEY)/i;
+/** Names that say where a secret is (a file, a folder, a URL), not the secret itself: their values are printed on purpose. */
+const LOCATION_NAME = /(_FILE|_PATH|_DIR|_URL|_HOME)$/i;
 const PROXY_NAME = /^(HTTPS?_PROXY|ALL_PROXY)$/i;
 const USERINFO = /^[a-z][a-z0-9+.-]*:\/\/([^@/?#\s]*)@/i;
 
@@ -34,7 +36,7 @@ export function secretValuesOf(env: Readonly<Record<string, string | undefined>>
   for (const [name, raw] of Object.entries(env)) {
     const value = raw?.trim();
     if (value === undefined || value === "") continue;
-    if (SECRET_NAME.test(name) && value.length >= MIN_LENGTH) out.push(value);
+    if (SECRET_NAME.test(name) && !LOCATION_NAME.test(name) && value.length >= MIN_LENGTH) out.push(value);
     if (PROXY_NAME.test(name)) {
       const userinfo = USERINFO.exec(value)?.[1];
       if (userinfo === undefined || userinfo === "") continue;

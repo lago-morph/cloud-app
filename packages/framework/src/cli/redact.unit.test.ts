@@ -14,12 +14,17 @@ describe("secretValuesOf (DEC-0957)", () => {
       PATH: "/usr/bin:/bin",
       CLOUDFLARE_ACCOUNT_ID: "acc-0123456789",
       SHORT_TOKEN: "abc",
+      CLOUDFLARE_SECRETS_FILE: "/home/owner/.secrets/cloudflare",
+      TOKEN_DIR: "/home/owner/tokens",
       HTTPS_PROXY: "http://owner:pa%40ss-word-1@proxy.example:3128",
     });
     expect(values).toEqual(expect.arrayContaining(["tok-0123456789abcdef", "s3cr3t-value-long", "hunter2hunter2", "pa%40ss-word-1", "pa@ss-word-1"]));
     expect(values).not.toContain("/usr/bin:/bin");
     expect(values).not.toContain("acc-0123456789");
     expect(values).not.toContain("abc");
+    // A variable that names where a secret is (a file, a folder) is not itself a secret: its path is printed on purpose (setup).
+    expect(values).not.toContain("/home/owner/.secrets/cloudflare");
+    expect(values).not.toContain("/home/owner/tokens");
   });
 });
 
