@@ -14,7 +14,7 @@ Read this page, then only the references your task needs (task map below).
 ## Hard rules
 
 1. **Use only the framework's public exports**: `@lago-morph/prototype-framework` in server code, `/client` in browser code, `/testing` in tests, plus `hono` and `zod`. No platform SDKs, database drivers, Node built-ins or other framework subpaths.
-2. **Never insert user text as HTML.** Build elements and set `textContent`; no `innerHTML` or other raw-HTML sinks.
+2. **Never insert user text as HTML.** In browser code, build elements and set `textContent`; no `innerHTML` or other raw-HTML sinks. In server code that returns HTML, build it with the framework's `html` helper.
 3. **Pass `npm run verify` before declaring any work done**, including its e2e-api tests, and `npm run test:e2e:ui` when a page changed. Never skip or weaken a test, and never disable, suppress or weaken a check (`eslint-disable`, `@ts-ignore`, `any`, `as` casts, editing lint configuration).
 4. **Claim an app works on a cloud only after its smoke test has passed on a deployed stage there** (`smoke --target <t> --stage test-…`). Local success says nothing about a cloud.
 5. **Never change framework version pins**: the exact versions of `@lago-morph/prototype-framework`, `hono`, `zod`, `typescript`, `vite`, `vitest`, `@vitest/browser-playwright`, `@playwright/test` and `fast-check` in the app's `package.json`.
@@ -40,7 +40,6 @@ Check your requirements against these before you build; each entry in [limits.md
 - LIM-06 No scheduled jobs.
 - LIM-07 No custom domains.
 - LIM-08 App code can't read its public address.
-- LIM-09 Browser code imports shared code for types only.
 - LIM-10 No app clock or test-state control in e2e.
 - LIM-11 No fakes for outside services.
 - LIM-12 No production check.

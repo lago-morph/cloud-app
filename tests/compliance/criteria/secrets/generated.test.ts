@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { client, createClient, tag } from "../../harness/index.js";
 import { requireCloudD1 } from "../_cloud/d1.js";
 import { cli, readDevVars, scratchCopy, startDev, type DevSession } from "../core/support/processes.js";
-import { isLocal, REFERENCE_DIR, runDeployment } from "../core/support/repo.js";
+import { isLocal, REFERENCE_DIR, runDeployment, sha256Hex } from "../core/support/repo.js";
 
 interface GeneratedView {
   readonly bytes: number;
@@ -119,6 +119,9 @@ describe("SEC: generated secrets and secret status", () => {
         const deploy = await cli(["deploy", "--target", run.target, "--stage", run.stage], { cwd: REFERENCE_DIR, timeoutMs: 1_200_000 });
         expect(deploy.status, deploy.output.slice(-3000)).toBe(0);
         expect(deploy.output, "the redeploy generates nothing").not.toContain("generated secret signingKey");
+        // The value is known only by its digest: no base64url token in the output may hash to it.
+        const tokens = deploy.output.match(/[A-Za-z0-9_-]{20,}/g) ?? [];
+        expect(tokens.some((token) => sha256Hex(token) === first.sha256), "the deploy output contains the generated value").toBe(false);
         expect(await generated(origin), "never regenerated").toEqual(first);
       },
       1_500_000,

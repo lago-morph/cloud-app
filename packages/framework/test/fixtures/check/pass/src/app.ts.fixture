@@ -17,6 +17,7 @@ import { metrics, noteTags, tags } from "./server/pass/schema-extra";
 import { example, notebooks, notes } from "./server/pass/sql-example";
 import { report, seed, upsertTag } from "./server/pass/queries";
 import { missing } from "./server/pass/errors";
+import { greetingPage } from "./server/pass/page-html";
 
 const newItem = z.object({ title: z.string().min(1) });
 
@@ -27,6 +28,7 @@ export const app = defineApp({
   tables: { items, notebooks, notes, tags, noteTags, metrics },
   routes: (api) => {
     api.get("/hello", (c) => c.json({ greeting: c.var.config.get("greeting") }));
+    api.get("/page", (c) => c.html(greetingPage(c.req.query("name") ?? "there", ["a", "b"])));
     api.post("/items", jsonBody(newItem), async (c) => {
       const { title } = c.req.valid("json");
       const itemId = newId();

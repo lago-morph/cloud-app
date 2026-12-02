@@ -146,8 +146,9 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus CLI-AC-009 (the release channel of version-check and upgrade, DEC-0806): 137.
     // Then plus SETUP-AC-012 (the setup lock, DEC-0811) and SETUP-AC-013 (the OAuth client lookup, DEC-0812): 139.
     // Then plus SKILL-AC-009 (--force keeps every existing file, DEC-0818): 140.
-    // Then plus SEC-AC-006 (generated secrets, DEC-0854) and SEC-AC-007 (secrets list, DEC-0855): 142.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(142);
+    // Then plus HTTP-AC-008 (the server html helper, DEC-0838): 141.
+    // Then plus SEC-AC-006 (generated secrets, DEC-0854) and SEC-AC-007 (secrets list, DEC-0855): 143.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(143);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");

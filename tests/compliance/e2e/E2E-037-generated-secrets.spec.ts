@@ -14,6 +14,7 @@
  * reaches the store, the CLI runs as the owner); local and cloud differences are each covered.
  * The generated value is never printed: it is compared through its digest only.
  */
+import { createHash } from "node:crypto";
 import { CLOUD_WAITS, createClient, client, tag, target, waitFor } from "../harness/index.js";
 import { expect, test } from "../harness/playwright.js";
 import { requireCloudD1 } from "../criteria/_cloud/d1.js";
@@ -22,6 +23,11 @@ import { frameworkCli, REFERENCE_DIR, startDev, tail, type DevServer } from "./s
 import { localDevVarValues } from "./support/secrets.js";
 
 const CLI_MS = 300_000;
+
+/** True when some base64url token in `output` has the SHA-256 `sha256` (the generated value is known only by its digest). */
+function valueDigestIn(output: string, sha256: string): boolean {
+  return (output.match(/[A-Za-z0-9_-]{20,}/g) ?? []).some((token) => createHash("sha256").update(token, "utf8").digest("hex") === sha256);
+}
 
 interface GeneratedView {
   readonly bytes: number;
@@ -99,6 +105,7 @@ if (target().target !== "local") {
     const listed = await list(REFERENCE_DIR, t.target, stage);
     expect(listed.status, tail(listed.output)).toBe(0);
     for (const name of ["apiKey", "signingKey", "frameworkSessionKey"]) expect(listed.rows.get(name), name).toBe("set");
+    expect(listed.rows.size, "no other secret is listed").toBe(3);
 
     const origin = client().baseUrl;
     const first = await generated(origin);
@@ -106,6 +113,7 @@ if (target().target !== "local") {
     requireCloudD1(t.target);
     const deployed = await deployStage(REFERENCE_DIR, t.target, stage);
     expect(deployed.output).not.toContain("generated secret signingKey");
+    expect(valueDigestIn(`${listed.output}\n${deployed.output}`, first.sha256), "a command's output contains the generated value").toBe(false);
     const again = await waitFor(async () => (await generated(deployed.origin)).sha256 === first.sha256 || undefined, {
       what: "the redeployed stage to answer with the same generated secret",
       timeoutMs: CLOUD_WAITS.routeToggleMs,

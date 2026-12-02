@@ -9,7 +9,8 @@ export type { AppDefinition, AppEnv, DefinedApp, DeploymentIdentity, RequestVars
 export { FrameworkError, ERROR_CATALOGUE } from "./errors";
 export type { ErrorCode, ErrorResponseBody } from "./errors";
 
-export { jsonBody, queryParams, z } from "./http";
+export { html, jsonBody, queryParams, z } from "./http";
+export type { HtmlValue, SafeHtml } from "./http";
 
 export {
   defineTable, id, text, integer, number, timestamp, boolean, ref, newId, now, atomic,

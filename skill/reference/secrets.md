@@ -47,7 +47,7 @@ For a signed token such as a share link, copy the template's `src/server/signing
 
 ## Examples
 
-- [examples/secrets.md](../examples/secrets.md): declaring `apiKey`, the reference app's generated `signingKey` and its route that reports only its length, an admin route that reports whether it is set without revealing it, the tested HMAC token helper (`signing.ts` and its tests), and Web-API-only byte helpers with `crypto.subtle.digest`.
+- [examples/secrets.md](../examples/secrets.md): declaring `apiKey`, the reference app's generated `signingKey` and its route that reports only its length and digest, an admin route that reports whether it is set without revealing it, the tested HMAC token helper (`signing.ts` and its tests), and Web-API-only byte helpers with `crypto.subtle.digest`.
 
 ## Stopping condition
 

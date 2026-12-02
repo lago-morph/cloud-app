@@ -1,8 +1,10 @@
 /**
  * `allowed-imports` (CHECK-REQ-001, CORE-REQ-005): no platform SDKs, database drivers, Drizzle
  * dialect modules, framework subpaths outside the importing code's row of CORE-REQ-005's table,
- * `node:*` or bare Node built-in modules. Shared code imports only `zod` and shared code; browser
- * code imports `src/shared/` only type-only. Static, dynamic and `require`-style imports and
+ * `node:*` or bare Node built-in modules. Shared code imports only `zod` and shared code, and browser
+ * code may import it like its own (DEC-0840): shared code is bundled into the browser as well, so this
+ * is what keeps server code out of the browser bundle. Each diagnostic states what its boundary
+ * protects (DEC-0841). Static, dynamic and `require`-style imports and
  * re-exports are checked; a named import from a local module is followed through that module's
  * re-exports, so a forbidden module cannot be laundered through a local file. An npm alias the
  * app's `package.json` declares (`"s3": "npm:@aws-sdk/client-s3@^3"`) is judged by the package it
@@ -81,10 +83,11 @@ function directPackageImportProblem(specifier: string, kind: CodeKind): string |
     const allowed = FRAMEWORK_SUBPATHS[kind];
     if (allowed.includes(subpath)) return undefined;
     const may = allowed.length === 0 ? "nothing" : allowed.map((s) => `"${s === "." ? name : name + s.slice(1)}"`).join(" and ");
-    return `${kind} code may import ${may} from the framework (CORE-REQ-005), not "${specifier}"`;
+    const why = kind === "shared" ? `: ${SHARED_REASON}` : "";
+    return `${kind} code may import ${may} from the framework (CORE-REQ-005), not "${specifier}"${why}`;
   }
   if (kind === "shared") {
-    return name === "zod" ? undefined : `shared code imports only "zod" and other shared code, not "${specifier}"`;
+    return name === "zod" ? undefined : `shared code imports only "zod" and other shared code, not "${specifier}": ${SHARED_REASON}`;
   }
   if (name === "drizzle-orm" && specifier !== name) return `"${specifier}" is a Drizzle dialect module; use the framework's SQL API`;
   if (HONO_PLATFORM.test(specifier)) return `"${specifier}" is a platform-specific Hono module`;
@@ -92,29 +95,30 @@ function directPackageImportProblem(specifier: string, kind: CodeKind): string |
   return undefined;
 }
 
+/** What the shared-code boundary protects (PL-19, DEC-0841). */
+const SHARED_REASON = "shared code is bundled into the browser as well as the server, so it may use only what runs in both, and this keeps server code out of the browser bundle";
+
+/** What each app-local boundary protects (PL-19, DEC-0841), by the imported kind of code. */
+const LOCAL_REASON: Readonly<Record<string, string>> = {
+  "browser→server": "it would put server code into the browser bundle; move what both sides need into src/shared",
+  "browser→test": "test code is never deployed",
+  "server→browser": "browser code runs in the page and may use the DOM, which server code does not have; move what both sides need into src/shared",
+  "server→test": "test code is never deployed",
+};
+
 /** Why an app-local (relative) import is not allowed; undefined if allowed. */
-function localImportProblem(specifier: string, from: CodeKind, target: CodeKind | undefined, typeOnly: boolean): string | undefined {
+function localImportProblem(specifier: string, from: CodeKind, target: CodeKind | undefined): string | undefined {
   if (target === undefined || from === "test") return undefined;
   if (from === "browser") {
-    if (target === "browser") return undefined;
-    if (target === "shared") return typeOnly ? undefined : `browser code may import "${specifier}" (shared code) only with a type-only import`;
-    return `browser code may not import ${target} code ("${specifier}")`;
+    if (target === "browser" || target === "shared") return undefined;
+    return `browser code may not import ${target} code ("${specifier}"): ${LOCAL_REASON[`browser→${target}`] ?? ""}`;
   }
-  if (from === "shared") return target === "shared" ? undefined : `shared code may not import ${target} code ("${specifier}")`;
-  return target === "browser" || target === "test" ? `server code may not import ${target} code ("${specifier}")` : undefined;
+  if (from === "shared") return target === "shared" ? undefined : `shared code may not import ${target} code ("${specifier}"): ${SHARED_REASON}`;
+  return target === "browser" || target === "test" ? `server code may not import ${target} code ("${specifier}"): ${LOCAL_REASON[`server→${target}`] ?? ""}` : undefined;
 }
 
 function isLocal(specifier: string): boolean {
   return specifier.startsWith(".") || specifier.startsWith("/");
-}
-
-function allTypeOnly(node: TSESTree.ImportDeclaration | TSESTree.ExportNamedDeclaration | TSESTree.ExportAllDeclaration): boolean {
-  if (node.type === "ImportDeclaration") {
-    if (node.importKind === "type") return true;
-    return node.specifiers.length > 0 && node.specifiers.every((s) => s.type === "ImportSpecifier" && s.importKind === "type");
-  }
-  if (node.exportKind === "type") return true;
-  return node.type === "ExportNamedDeclaration" && node.specifiers.length > 0 && node.specifiers.every((s) => s.exportKind === "type");
 }
 
 function moduleOfExportSpecifier(decl: ts.Declaration): string | undefined {
@@ -130,11 +134,11 @@ export const allowedImports = createRule("Only portable imports in app code", (c
   const fileDir = dirname(context.filename);
   const aliases = appAliases(context.cwd);
 
-  const check = (node: TSESTree.Node, specifier: string, typeOnly: boolean): void => {
+  const check = (node: TSESTree.Node, specifier: string): void => {
     let problem: string | undefined;
     if (isLocal(specifier)) {
       const target = posix.normalize(relative(context.cwd, posix.join(fileDir.split("\\").join("/"), specifier)).split("\\").join("/"));
-      problem = localImportProblem(specifier, kind, classifyPath(target), typeOnly);
+      problem = localImportProblem(specifier, kind, classifyPath(target));
     } else {
       problem = packageImportProblem(specifier, kind, aliases);
     }
@@ -166,21 +170,21 @@ export const allowedImports = createRule("Only portable imports in app code", (c
   };
 
   const checkCall = (node: TSESTree.Node, source: TSESTree.Node): void => {
-    if (source.type === "Literal" && typeof source.value === "string") check(node, source.value, false);
-    else if (source.type === "TemplateLiteral" && source.expressions.length === 0) check(node, source.quasis[0]?.value.cooked ?? "", false);
+    if (source.type === "Literal" && typeof source.value === "string") check(node, source.value);
+    else if (source.type === "TemplateLiteral" && source.expressions.length === 0) check(node, source.quasis[0]?.value.cooked ?? "");
     else report(context, node, "A dynamic import with a computed specifier cannot be checked; import a fixed module name.");
   };
 
   return {
     ImportDeclaration(node) {
-      check(node.source, node.source.value, allTypeOnly(node));
+      check(node.source, node.source.value);
       if (isLocal(node.source.value)) followReexports(node);
     },
     ExportNamedDeclaration(node) {
-      if (node.source !== null) check(node.source, node.source.value, allTypeOnly(node));
+      if (node.source !== null) check(node.source, node.source.value);
     },
     ExportAllDeclaration(node) {
-      check(node.source, node.source.value, allTypeOnly(node));
+      check(node.source, node.source.value);
     },
     ImportExpression(node) {
       checkCall(node, node.source);
@@ -188,13 +192,13 @@ export const allowedImports = createRule("Only portable imports in app code", (c
     TSImportEqualsDeclaration(node) {
       const ref = node.moduleReference;
       if (ref.type === "TSExternalModuleReference" && ref.expression.type === "Literal" && typeof ref.expression.value === "string") {
-        check(ref.expression, ref.expression.value, node.importKind === "type");
+        check(ref.expression, ref.expression.value);
       }
     },
     TSImportType(node) {
       const arg = node.argument;
       if (arg.type === "TSLiteralType" && arg.literal.type === "Literal" && typeof arg.literal.value === "string") {
-        check(arg, arg.literal.value, true);
+        check(arg, arg.literal.value);
       }
     },
     CallExpression(node) {
