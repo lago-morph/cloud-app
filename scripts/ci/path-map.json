@@ -5,7 +5,7 @@
     {
       "paths": ["docs/contracts/**"],
       "reads": "schemas and .d.ts contracts: unit schema/error tests, the criteria's type imports, the core harness, the SQL suite's error list, FILES app-facing types, COMPL evidence",
-      "unit": ["packages/framework/src/core/errors.unit.test.ts", "packages/framework/src/config/schema.unit.test.ts", "packages/framework/src/evidence/schema.unit.test.ts", "packages/framework/src/log/entry.unit.test.ts"],
+      "unit": ["packages/framework/src/core/errors.unit.test.ts", "packages/framework/src/config/schema.unit.test.ts", "packages/framework/src/evidence/schema.unit.test.ts", "packages/framework/src/log/entry.unit.test.ts", "packages/framework/src/cli/commands/describe.unit.test.ts"],
       "typecheck": true,
       "integration": ["CORE", "CFG", "LOG", "SQL", "FILES", "COMPL"]
     },
@@ -70,6 +70,11 @@
     {
       "paths": ["tests/compliance/e2e/support/forward-proxy.mjs", "tests/compliance/e2e/support/forward-proxy.ts"],
       "reads": "the real forward proxy process CLI-AC-011's integration test runs requests through (DEC-0903)",
+      "direct": ["packages/framework/test/integration/cli"]
+    },
+    {
+      "paths": ["apps/reference/ROUTES.md"],
+      "reads": "the reference app's route list, which describe's integration test (CLI-AC-015) compares the described routes with (DEC-0966)",
       "direct": ["packages/framework/test/integration/cli"]
     }
   ],
