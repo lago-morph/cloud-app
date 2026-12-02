@@ -281,6 +281,25 @@ Expected errors: `/forbidden-page` answers 403 with its own HTML; the form post 
 
 Pass: `/status` answers 200 with `publicOrigin` equal to the origin the run reaches the app at; `/old-status` is a 301 to `/status`, and a browser following it shows `/status`; the anonymous and the same-origin form posts are 303 to `/`; every navigation gets the same client page as `/`, and the browser renders the client at the deep link; every unknown file path and the non-navigation get 404, never the client page; the unknown `/api` path stays a JSON 404 `HTTP.NOT_FOUND`.
 
+#### E2E-065 — Observe a stage from outside with `probe`
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local
+Origin: ai-proposed
+
+On a copy of the template under `dev` (a git repository of its own, so the evidence record names a commit), run `npm run probe -- --target local` (PL-30, DEC-0910, DEC-0914):
+1. with the template's own probe test;
+2. with a probe test added that expects an answer the app does not give;
+3. with a probe test added that sends `POST` to an app route, and another that sends a `cookie` header.
+
+Expected errors: a probe run with no committed tree (tracked files changed) stops before any test runs, names the files, and writes no record.
+
+Pass:
+- step 1 exits 0, its record validates against `evidence.schema.json`, names the command `probe --target local --stage local`, and every result is a passed `probe: …` result;
+- step 2 exits 1 and its record has that test's result `failed`, the others `passed`;
+- step 3 exits 1, and each added test fails with the client's refusal naming its method or header; the refusal is made before anything is sent (the client's integration tests show it against a port where nothing listens).
+
+The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

@@ -7912,3 +7912,60 @@ Origin: owner (plan PL-19, approved at G3; pair P-09 r2) · Status: accepted · 
 - **Tests:** red first: four cases in `allowed-imports.unit.test.ts` (shared diagnostics name the browser bundle; browser → server names the bundle and `src/shared`; server → browser names the DOM). **Tests changed** (rule 8): none.
 - **To reverse:** drop the reason texts and restore the check.md sentence.
 Item: v0.2.0-rc03 WP-03, bead ca-cvw.22 (pair P-09, `ca-qsy.2.2.20`).
+
+### DEC-0910 — `probe --target <t> --stage <s>`: an observe-only check of any stage, production included
+Origin: owner (G3 Q3-15 (a): "GET/HEAD-only probe, no mock sign-in, limit documented"; plan PL-30; pair P-16 r1) · Status: accepted · Amends: CLI-REQ-001 (command table) · Affects: `packages/framework/src/cli/commands/probe.ts` (new), `packages/framework/src/cli/main.ts`, `apps/template/package.json` (`probe` script), `apps/template/tests/probe/probe.test.ts` (new), `docs/components/cli.md`, `docs/contracts/ts/testing.d.ts`, `skill/reference/limits.md` (LIM-12 removed)
+
+- **Choice:** a command of its own, `probe --target <t> --stage <s>`, not `smoke --observe`: a flag on `smoke` would make one command both refuse and accept production, and `smoke`'s evidence and hard rule 4 mean "the app works on this cloud", which a probe does not show. `probe` runs `tests/probe/**/*.test.ts` (inside PAR-116's glob, so the files also run in-process under `verify`) against any stage, production included, or against the running `dev` server with `--target local`; the base URL is the stage's recorded deploy output, as for `smoke` (DEC-0272).
+- **Evidence like smoke:** a clean tree is required, one record in `validation/<target>/<runId>.json` (command `probe --target … --stage …`, results `probe: <file> > <name>`, raw `probe.log`), the account subdomain redacted (DEC-0086), the day's log location printed, exit 0 only when at least one test ran and all passed. The evidence schema is unchanged.
+- **DEC-0052:** unaffected. The probe never signs in, so a production stage still has no mock.
+- **Limit (stated with the option, skill principle 1):** the framework cannot prove that an app's `GET` handler changes nothing; the skill's rule never to change state in a `GET` route is what makes the probe safe (`testing/probe.md`, cli.md, testing.d.ts).
+- **LIM-12** ("No production check from outside") is removed from `limits.md` and the router.
+- **Tests:** unit (`probe.unit.test.ts`: production and test stages, local, usage errors, missing record or `dev`, dirty tree, evidence content, failures; `main.unit.test.ts`: the command is registered and bound); the CLI criterion CLI-AC-010 and E2E-065 (DEC-0914).
+- **To reverse:** remove the command, its script, the template test and the contract members; restore LIM-12.
+Item: v0.2.0-rc03 WP-12, bead ca-cvw.31 (pair P-16, `ca-qsy.2.2.27`).
+
+### DEC-0911 — The probe client: `GET` and `HEAD` only, signed out, every refusal before sending
+Origin: owner (G3 Q3-15 (a)); details ai-proposed · Status: accepted · Affects: `packages/framework/src/testing/probe.ts` (new), `packages/framework/src/testing/{public,index}.ts`, `docs/contracts/ts/testing.d.ts` (`ProbeClient`, `ProbeRequestInit`, `ProbeMethod`, `connectProbeStage`, `probeTestApp`)
+
+- **Methods:** `GET` (default) and `HEAD`, in any case. Everything else is refused, `OPTIONS` included: Q3-15 names the pair, and nothing a probe test needs takes `OPTIONS`.
+- **Signed out:** no `as()`, no mock-login, no cookie jar (a `Set-Cookie` answer is not sent back). A `cookie` or `authorization` header is refused too, so a probe cannot act as a person through a credential copied in by hand; "observe-only" then means what any visitor sees (P-16 r1: "needs no test-only access"). If a signed-in production check is wanted later, it is a new decision.
+- **Also refused:** a body, and a URL on another origin (`appUrl`, shared with `connectTestStage`). Redirects are not followed; the answer is returned as it is.
+- **Before sending:** every refusal rejects before any request leaves the process, with a message naming the method, the path and why, so the test that tried fails and the probe exits 1.
+- **In-process form:** `probeTestApp(app)` applies the same checks over an anonymous `createTestApp`, so one probe file runs under `verify` and under `probe`, as the smoke test does. `connectProbeStage()` sends nothing until the first request (no connect probe as `connectTestStage` has: there is no session to check).
+- **User-Agent:** `prototype-framework-probe/0.2.0` (DEC-0089).
+- **Tests:** red first, `src/testing/probe.unit.test.ts` (each refusal sends nothing, methods in any case, no cookie kept, redirect returned, no-answer message, connection reading, the in-process form); integration `test/integration/testing/probe-dev.test.ts` against a real `dev` server and a local stub.
+- **To reverse:** remove `probe.ts` and its exports and contract members.
+Item: v0.2.0-rc03 WP-12, bead ca-cvw.31.
+
+### DEC-0912 — `smoke` and `probe` share one runner; `smoke` is unchanged
+Origin: ai-proposed (WP-12 "evidence writing shared with smoke.ts (reuse, no behaviour change to smoke)") · Status: accepted · Affects: `packages/framework/src/cli/commands/smoke.ts`, `packages/framework/src/cli/commands/smoke-cloud.ts`
+
+- **Choice:** `smokeCommand` becomes `stageTestCommand(deps, SMOKE_SPEC)`; a `StageTestSpec` names what differs (name, glob, whether a cloud stage must be a `test-` stage, the provided flag, the connection variable, a note on the first output line). `probe.ts` passes `PROBE_SPEC`. `smoke`'s output, refusal, evidence and exit status are byte for byte what they were; its unit tests are unchanged and pass.
+- **Process check:** `withCloudProcessCheck` gains an optional command name (default `smoke`), so `probe` behind a proxy without `NODE_USE_ENV_PROXY=1` stops with `probe: …` before any request (WP-11 may replace the check; the name parameter goes with it).
+- **For WP-17:** the absolute evidence path and `--json` land in the shared runner once, for both commands.
+- **Tests changed** (rule 8): none of `smoke`'s; `main.unit.test.ts`'s command list gains `probe` (behaviour-changed, DEC-0910).
+- **To reverse:** inline the spec back into `smokeCommand`.
+Item: v0.2.0-rc03 WP-12, bead ca-cvw.31.
+
+### DEC-0913 — The skill teaches the probe: `testing/probe.md`, rule 4's clause, a task-map row, an example
+Origin: owner (G3 Q3-15 (a), Q3-20 (a): new `testing/probe.md`); plan SK-16 (probe part), SK-01 rule 4, SK-05, SK-13, SK-19 · Status: accepted · Amends: SKILL-REQ-003 (amendment) · Affects: `skill/reference/testing/probe.md` (new), `skill/examples/probe.md` (new), `skill/SKILL.md` (rule 4, task map, examples list, limits list), `skill/reference/testing.md` (layers row, links), `skill/reference/limits.md`, `docs/components/skill.md`, `tests/skill/{hard-rules,structure,budgets-and-links}.test.ts`
+
+- **Rule 4:** unchanged, plus one sentence in the same item: "A `probe` of production is not a smoke test." A passing probe changes no claim (SK-01).
+- **Router:** a task-map row "Check a production stage from outside" linking `testing/probe.md` (WP-19 adds "describe a stage" to it); `[probe](examples/probe.md)` in the examples list; `LIM-12` removed. Net +134 bytes (9,540 of PAR-070's 10,000).
+- **`testing/probe.md`:** what `probe` runs and where, the client's limits, evidence like smoke, the `GET` limit and the rule that makes it safe, and that a probe is not the smoke test. `testing.md` gains a "Probe" row and links it; the example page copies the template's probe test byte for byte (SKILL-REQ-004).
+- **Rule 10 (quality and progressive disclosure):** no test-quality rule is removed or loosened: rule 4 keeps every clause, and the new sentence narrows what counts (a probe never stands in for the smoke test). The router holds only a pointer and one clause; the detail is in the new reference, which opens with "Read this when" and ends with a stopping condition; sizes stay within PAR-070…072.
+- **Tests:** red first: a SKILL-AC-003 rule in `hard-rules.test.ts` (rule 4's clauses plus "probe … production … not … smoke test" in the same item; red with the sentence removed, green with it); `structure.test.ts` lists `probe.md` among the testing workflow references and checks the production task-map row; `budgets-and-links.test.ts` ties `testing.md` to `probe.md`.
+- **Tests changed** (rule 8): `structure.test.ts` "reference/testing/ holds the testing workflow references" expects `probe.md` too (behaviour-changed, this decision); `budgets-and-links.test.ts` `ITS_EXAMPLES["testing.md"]` gains `probe.md` (strengthened).
+- **To reverse:** delete the reference, the example and the router lines; restore LIM-12; drop the test rule.
+Item: v0.2.0-rc03 WP-12, bead ca-cvw.31.
+
+### DEC-0914 — E2E-065 (probe from the command line) and CLI-AC-010 (probe evidence, local and cloud)
+Origin: ai-proposed (testing-standards rule 4; WP-12 acceptance: "e2e (CLI): probe pass, probe failure, unsafe-method refusal"; Cloud evidence on a `test-` stage standing in for production) · Status: accepted · Affects: `docs/acceptance/e2e-scenarios.md` (E2E-065), `docs/components/cli.md` (CLI-AC-010), `tests/compliance/e2e/E2E-065-probe.spec.ts` (new), `tests/compliance/criteria/cli/probe.test.ts` (new), `tests/compliance/criteria/cli/commands.test.ts`
+
+- **E2E-065, Where: Local.** On a scratch copy of the template under `dev`: the template's probe passes and its record names `probe`; a probe test expecting the wrong answer fails the run (exit 1, the failing result in the record); a probe test that tries `POST` fails with the refusal and the request never reaches the app; a probe test sending a cookie is refused the same way. The cloud side is CLI-AC-010's.
+- **CLI-AC-010, Where: Local, cloud.** Locally against `dev`; on Cloudflare against a further `test-<random>` stage that stands in for production, removed afterwards (never an app's real production stage). The probe accepts any stage, so the stage's name does not change what is tested.
+- **CLI-AC-001:** `probe` joins the local commands run in both forms (`npx`, npm script) against `dev`.
+- **Tests changed** (rule 8): `commands.test.ts` runs `probe` too (behaviour-changed, DEC-0910); the ID counts in `catalogue.unit.test.ts` (E2E 19 to 20, criteria 140 to 141) and `traceability.unit.test.ts` (159 to 161) (behaviour-changed, this decision).
+- **To reverse:** remove the scenario, the criterion and their tests.
+Item: v0.2.0-rc03 WP-12, bead ca-cvw.31.
