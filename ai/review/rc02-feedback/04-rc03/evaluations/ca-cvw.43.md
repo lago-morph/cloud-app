@@ -185,3 +185,61 @@ Evidence: at `5158e90b`, these messages come out unchanged:
 ### Tests added by the evaluator (third check)
 
 `fetch-error.unit.test.ts`, block "describeFetchError and describeRecorded: no opaque path segment or short secret (ca-cvw.43 third check)": four tests. All four are **red at `5158e90b`**, each for the expected reason (the secret is in the output). Every "still kept" assertion in them passes on the current code, so the requirement keeps today's diagnosis. The other 17 tests pass. Typecheck passes.
+
+## Fourth check: `22140e2b` (closed allowlists)
+
+- **Evaluator:** the same independent subagent. It did not write the fix.
+- **Verdict: PASS.** No blocking findings. The residual risks I accept are listed below.
+
+### What I ran
+
+- **All earlier attacks again,** about 45 inputs. Every secret from B-1 to B-4, R-1 to R-3 and S-1 to S-3 is gone:
+  - JWT, base64, bare cookie, Bearer with NBSP, fullwidth `=`, Cyrillic look-alikes;
+  - `\r` and U+2028 separators, OSC escapes, zero-width-space URLs, scheme-less userinfo, hostnames, percent-encoded URLs;
+  - opaque path segments, 6-digit codes, all-caps one-time codes, random dotted names, unknown `code` and `syscall` values, a `cookie=` cause message, `data:`, `blob:`, `http:`, query and Windows frames, `eval` frames, and non-allowlisted methods (`describeRecorded` prints `…`).
+  - Message words now come only from a closed vocabulary, so no word of the message can carry information beyond the vocabulary itself.
+- **All 13 evaluator tests** pass unchanged. So do the implementer's tests: 21 in the file.
+- **The fault-injection run of DEMO-AC-007 and DEMO-AC-008,** in `node:22.22.0-bookworm`. The injection was reverted and never committed. The output has no `cookie`, `session_local`, `127.0.0.1`, `PASSSECRET`, `QSECRET` or `FSECRET` in any kept text. The only two matches are Playwright's code frame quoting my injected source line.
+  - DEMO-AC-008: `DELETE /api/posts/<uuid> 0 (no response: TimeoutError: route.fetch: Timeout 1ms exceeded.` with the frame `demo.ts:320`, then `category: timeout`.
+  - DEMO-AC-007: `GET /api/shared 0 (no response: Error: … at /x` with frames, then `cause: TimeoutError` and `category: timeout`.
+
+### The diagnostic still tells the failure kinds apart
+
+Checked through `describeFetchError`:
+
+| Failure | First line | Category |
+|---|---|---|
+| socket hang up (ECONNRESET) | `route.fetch: socket hang up (ECONNRESET) at /api/posts/<uuid>` | `connection reset` |
+| read ECONNRESET | `route.fetch: read ECONNRESET` | `connection reset` |
+| connect ECONNREFUSED | `route.fetch: connect ECONNREFUSED …` | `connection refused` |
+| timeout | `route.fetch: Timeout 30000ms exceeded.` | `timeout` |
+| net::ERR_CONNECTION_RESET | `route.fetch: net::ERR_CONNECTION_RESET at /api/a` | `net::ERR_CONNECTION_RESET` |
+| target closed | `route.fetch: Target page, context or browser has been closed` | `target closed` |
+| aborted | `route.fetch: aborted` | `aborted` |
+| undici `other side closed` | `route.fetch: other side closed` | none |
+
+The cause's `code`, `errno` and `syscall` are kept when they are known values. That is enough to close link 4 at the next occurrence. The other side of the hop (the dev server's `.logs/`) is still not kept, which is Proposed fix 2 and optional.
+
+### Accepted residual risk
+
+These shapes pass, and I accept them on purpose:
+
+1. **Lowercase route words in a path:** up to 20 characters of `[a-z-]`, or a capitalised word. Examples: `/join/purple-monkey`, `/a/deadbeefcafebabe`, `/x/abcd/efgh/ijkl`.
+   - A lowercase passphrase or a word-code in a path would be shown.
+   - I accept this because `describeRecorded` only sees the demo's own `/api/**` requests. The demo's only capability value is the share token, which DEMO-REQ-007 requires to be signed with an app secret, and the current demo puts it in the query. A signed token is base64 or hex, longer than 20 characters or containing digits, `_` or capitals, so it becomes `…`. The same goes for any long or mixed token in a path.
+   - Route words are also what makes the hop readable.
+2. **Numbers of up to 4 digits in a path** (`/verify/4821`). A PIN in an API path is not a credible shape for the demo. Removing it would hide the short IDs and versions of real routes.
+3. **UUIDs in a path.** They are identifiers here: the post ID that DEMO-AC-008 correlates with the log. If a future demo uses a UUID as a capability, this has to be revisited.
+4. **Durations of up to 6 digits plus `ms`** (`482913ms`). Only a secret that happens to end in `ms` would pass.
+5. **The error's and its causes' `name`** (`[A-Za-z][A-Za-z0-9_]{0,40}`). It is a class name set by code, not data.
+6. **Stack frame paths** (N-10). They are the runner's file-system paths, not request data.
+
+### Non-blocking
+
+- **N-2 (still open).** For an `AggregateError` with an empty message (Node's dual-stack connect), the output is `AggregateError: `. Its inner errors' `code`s are not listed. Describing `errors[0..2]` the way causes are described would help.
+- **N-4 (still open).** If a `cause` getter throws, `describeFetchError` throws inside the Recorder's `catch`, so the record is lost and the route is not aborted. Wrap the call.
+- **N-11.** undici's `other side closed` gets no category, and `disposed` (`Response has been disposed`) is not in the vocabulary. Map `other side closed` to `connection reset` and add `disposed`.
+
+### Tests
+
+The evaluator added none in this round. The 13 earlier evaluator tests cover every blocking finding, and all of them pass.
