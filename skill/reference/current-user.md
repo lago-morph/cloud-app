@@ -49,6 +49,8 @@ Sessions last 12 hours (PAR-250). There is no server-side session list: logging 
 
 The mock chooses the level directly: it reads no roles.
 
+Sign-in and the request-forgery check use the stage's public origin. A stage on its own domain must declare it in its values file ([deploying.md](deploying.md) §7); a domain attached in the dashboard instead cannot sign anyone in.
+
 ## Testing
 
 - Choose the identity per test app: `createTestApp(app, { user: mockUsers.user("alice") })`, or `t.as(mockUsers.admin())` for further requests with another identity (sharing the same storage). `mockUsers.user(id?)` and `mockUsers.admin(id?)` use the ID as given.

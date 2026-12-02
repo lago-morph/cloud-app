@@ -19,6 +19,11 @@
  * 4. **Its permissions** (DEC-0797): its own policies (`GET …/tokens/<its ID>`), compared with
  *    `TOKEN`. More than needed: nothing is said. Any missing: exactly which, and the deep link; stop.
  *    Policies it cannot read mean "Account API Tokens Write" is missing.
+ * 4a. **Zone permissions for custom domains** (opt-in; PL-15, Q3-12 (a), DEC-0942): only when a stage
+ *    values file `config/cloudflare/*.json` declares `framework.domains`: each hostname's zone in the
+ *    account (`domains.ts`), and the token's policies compared with `DOMAIN_ZONE_GROUPS` on each zone.
+ *    Missing: which, on which zone (by name), and the link that ticks them too; stop. Every token
+ *    link of such an app ticks them.
  * 5. **The account setup**, when the setup record is not current (`checkAccountSetup`), under the
  *    account's setup lock (`setup-lock.ts`, DEC-0811): held by another run, it says so and stops
  *    with nothing written; taken, the setup record is read again (another run may just have
@@ -55,7 +60,9 @@ import { deployAdminApp } from "./admin-app-deploy.js";
 import { CloudflareRequestsStopped, describeFailure, sentPath, succeeded, type ApiReply, type CloudflareApi } from "./api.js";
 import type { Environment } from "./environment.js";
 import { ensureEnvCloudflareIgnored, gitSafetyWarnings, inspectGitSafety } from "./git-safety.js";
-import { ACCOUNT_SETUP_VERSION, comparePolicies, dashboardName, deepLink, TOKEN, TOKEN_NAMES, type PermissionGroup, type TokenDetails } from "./permissions.js";
+import { ACCOUNT_SETUP_VERSION, comparePolicies, dashboardName, deepLink, DOMAIN_ZONE_GROUPS, TOKEN, TOKEN_NAMES, type PermissionGroup, type TokenDetails } from "./permissions.js";
+import { resolveDomainZones } from "./domains.js";
+import { declaredDomainHostnames } from "./declared-domains.js";
 import { APP_SCRIPTS, CLIENT_NAMES, ensureOAuthClients, ensureSubdomain, type ClientKind } from "./oauth-clients.js";
 import { SIGNING_TOKEN_NAME } from "./r2-token.js";
 import { ensureStore } from "./secrets-store.js";
@@ -144,8 +151,10 @@ export const ACCOUNT_ID_HELP =
   "Your account ID is on the account's home page in the dashboard (Account ID), and in the dashboard's address once you pick the account: dash.cloudflare.com/<account ID>/…";
 
 /** The deep link with what to choose on its page (DEC-0564, DEC-0797). */
-export function tokenLinkBlock(): string {
-  return `Make the token from this pre-filled dashboard link (name ${TOKEN_NAMES.token}):\n  ${deepLink("token")}\n  ${TOKEN_PAGE_CHOICES}\n`;
+export function tokenLinkBlock(domains = false): string {
+  // An app with custom domains: the link ticks the opt-in zone groups too, and the user picks the zones (DEC-0942).
+  const zones = domains ? " Under Zone Resources, include the zones of your custom domains (or all zones)." : "";
+  return `Make the token from this pre-filled dashboard link (name ${TOKEN_NAMES.token}):\n  ${deepLink("token", { domains })}\n  ${TOKEN_PAGE_CHOICES}${zones}\n`;
 }
 
 /** Where the two lines go (owner decision 2, DEC-0795): the secrets file, or a cloud session's environment variables. */
@@ -159,13 +168,13 @@ export function whereItGoes(filePath: string): string {
 }
 
 /** The whole no-credential output (owner decision 2, DEC-0795): the template, where it goes, the link and the next prompt. */
-export function noCredentialText(filePath: string, missing: readonly SettingName[] = SETTING_NAMES): string {
+export function noCredentialText(filePath: string, missing: readonly SettingName[] = SETTING_NAMES, domains = false): string {
   const which = missing.length === SETTING_NAMES.length ? "No Cloudflare credential was found" : `${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} not set`;
   return [
     `${which}. The framework needs one Cloudflare API token and your account ID; setup never prints either.\n`,
     `Copy these two lines and fill in the values:\n\n${CREDENTIAL_TEMPLATE}`,
     whereItGoes(filePath),
-    tokenLinkBlock(),
+    tokenLinkBlock(domains),
     `${ACCOUNT_ID_HELP}\n`,
     `${NEXT_PROMPT}\n`,
   ].join("\n");
@@ -333,7 +342,10 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
 
     // 2. Both settings, or the template, where it goes and the link.
     const missing = SETTING_NAMES.filter((n) => settings.values[n] === undefined);
-    if (missing.length > 0) return stop(noCredentialText(settings.filePath, missing));
+    // An app with custom domains needs the opt-in zone permissions too (DEC-0942); every link then ticks them.
+    const domainHostnames = declaredDomainHostnames(dir);
+    const withDomains = domainHostnames.length > 0;
+    if (missing.length > 0) return stop(noCredentialText(settings.filePath, missing, withDomains));
     const tokenValue = settings.values.CLOUDFLARE_API_TOKEN ?? "";
     const accountId = settings.values.CLOUDFLARE_ACCOUNT_ID ?? "";
     say(`${TOKEN_SETTING}: from ${describeSource(settings, TOKEN_SETTING)}`);
@@ -346,12 +358,12 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
 
     // 3. The token, and the account it must see.
     const found = await identify(tokenValue, deps.apiFor(tokenValue), accountId);
-    if ("problem" in found) return stop(tokenProblem(found.problem, settings));
+    if ("problem" in found) return stop(tokenProblem(found.problem, settings, withDomains));
     const token = found.token;
     for (const a of token.accounts) hidden.add(a.id);
     hidden.add(token.id);
     const account = token.accounts.find((a) => a.id === accountId);
-    if (account === undefined) return stop(accountNotSeen(token.accounts, settings));
+    if (account === undefined) return stop(accountNotSeen(token.accounts, settings, withDomains));
     say(`account: ${account.name}`);
 
     const protectedIds = new Set([...(deps.protectedTokenIds ?? []), ...(deps.env[PROTECTED_TOKEN_IDS_ENV] ?? "").split(",").map((s) => s.trim()).filter((s) => s !== "")]);
@@ -367,7 +379,7 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
           `${TOKEN_SETTING} cannot read its own permissions (${describeFailure(own)}), so it lacks this permission:`,
           ...apiTokens.map(groupText),
           "Setup could not check its other permissions. Make a token with every permission the framework needs:",
-          tokenLinkBlock(),
+          tokenLinkBlock(withDomains),
           `Put it in ${TOKEN_SETTING} (in ${describeSource(settings, TOKEN_SETTING)}).`,
           NEXT_PROMPT,
         ].join("\n"),
@@ -380,12 +392,44 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
           `${TOKEN_SETTING} lacks ${lacking.length === 1 ? "this permission" : `these ${String(lacking.length)} permissions`} on the account "${account.name}":`,
           ...lacking.map(groupText),
           "Add them to the token in the dashboard (Manage account, Account API tokens, the token, Edit), or make a new token with every permission the framework needs:",
-          tokenLinkBlock(),
+          tokenLinkBlock(withDomains),
           NEXT_PROMPT,
         ].join("\n"),
       );
     }
     say(`${TOKEN_SETTING}: has every permission the framework needs`);
+
+    // 4a. The opt-in zone permissions, on each custom domain's zone (DEC-0942).
+    if (withDomains) {
+      const lines: string[] = [];
+      // Without Zone Read the zones cannot be looked up, so the groups are named for the domains' zones.
+      const lookup = await resolveDomainZones(api, account.id, { hostnames: domainHostnames, canonical: domainHostnames[0]! }).catch((error: unknown) => {
+        if (error instanceof CloudflareRequestsStopped) throw error;
+        return undefined;
+      });
+      if (lookup === undefined) {
+        for (const g of DOMAIN_ZONE_GROUPS) lines.push(`  - ${dashboardName(g)} on the zones of these domains (API name "${g.name}")`);
+      }
+      const { zones, problems } = lookup ?? { zones: [], problems: [] };
+      const zoneNames: string[] = [];
+      for (const zoneId of new Set(zones.map((z) => z.zoneId))) {
+        const zoneName = zones.find((z) => z.zoneId === zoneId)!.zoneName;
+        zoneNames.push(zoneName);
+        for (const g of comparePolicies(details.policies, DOMAIN_ZONE_GROUPS, { accountId: account.id, zoneId }).missing) lines.push(`  - ${dashboardName(g)} on zone ${zoneName} (API name "${g.name}")`);
+      }
+      if (problems.length > 0 || lines.length > 0) {
+        return stop(
+          [
+            ...problems,
+            ...(lines.length > 0 ? [`The stages' custom domains (${domainHostnames.join(", ")}) need these zone permissions, which ${TOKEN_SETTING} lacks:`, ...lines] : []),
+            "Add them to the token in the dashboard (Manage account, Account API tokens, the token, Edit), or make a new token from this link, which ticks them too:",
+            tokenLinkBlock(true),
+            NEXT_PROMPT,
+          ].join("\n"),
+        );
+      }
+      say(`${TOKEN_SETTING}: has the zone permissions for the custom domains (zone${zoneNames.length === 1 ? "" : "s"} ${zoneNames.join(", ")})`);
+    }
 
     // 5. The account setup, only when it is not current.
     let adminUrl: string | undefined;
@@ -496,18 +540,18 @@ export async function runCloudflareSetup(deps: CloudflareSetupDeps, io: Provisio
 }
 
 /** A token Cloudflare does not accept (bad paste): what is wrong, where it came from, and the link. */
-function tokenProblem(problem: string, settings: CloudflareSettings): string {
-  return [`${TOKEN_SETTING} (from ${describeSource(settings, TOKEN_SETTING)}): ${problem}.`, "Replace it with a token made from the link below.", tokenLinkBlock(), NEXT_PROMPT].join("\n");
+function tokenProblem(problem: string, settings: CloudflareSettings, domains: boolean): string {
+  return [`${TOKEN_SETTING} (from ${describeSource(settings, TOKEN_SETTING)}): ${problem}.`, "Replace it with a token made from the link below.", tokenLinkBlock(domains), NEXT_PROMPT].join("\n");
 }
 
 /** The token cannot see the account `CLOUDFLARE_ACCOUNT_ID` names: the accounts it sees, by name only (DEC-0585). */
-function accountNotSeen(accounts: readonly Account[], settings: CloudflareSettings): string {
+function accountNotSeen(accounts: readonly Account[], settings: CloudflareSettings, domains: boolean): string {
   return [
     `${TOKEN_SETTING} cannot see the account ${ACCOUNT_SETTING} names (from ${describeSource(settings, ACCOUNT_SETTING)}). It sees ${accounts.length === 1 ? "this account" : `these ${String(accounts.length)} accounts`}:`,
     ...accounts.map((a, i) => `  ${String(i + 1)}. ${a.name}`),
     `Set ${ACCOUNT_SETTING} to the ID of the account to use, or make the token on that account from the link below. Setup does not print account IDs.`,
     ACCOUNT_ID_HELP,
-    tokenLinkBlock(),
+    tokenLinkBlock(domains),
     NEXT_PROMPT,
   ].join("\n");
 }
