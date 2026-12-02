@@ -48,6 +48,12 @@ export interface AuthOptions {
   readonly now?: () => number;
   /** Waits before a role-refresh retry (PAR-427); default a timer (tests record the delays). */
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * Further path prefixes where every POST needs the public origin, session or not, as under
+   * `/api/auth/` (DEC-0516). The local runtime passes the test controls' prefix (DEC-0883), so
+   * that path never appears in a cloud bundle.
+   */
+  readonly originRequiredPrefixes?: readonly string[];
 }
 
 export interface AuthParts {
@@ -211,13 +217,20 @@ export function createAuthParts(options: AuthOptions): AuthParts {
       // that carries a session (any session cookie, valid or not, or the mock's fixed login).
       // DEC-0516: and on every POST under /api/auth/, with or without a session, so that no
       // sign-in, sign-up, verification, reset or resend can be submitted from another site.
+      // DEC-0883: likewise every POST under a prefix the runtime names (locally, the test controls),
+      // so no other site can reset the local data or move the local clock.
       if (STATE_CHANGING.has(c.req.method)) {
         const authPost = c.req.method === "POST" && c.req.path.startsWith(AUTH_PREFIX);
+        const controlPost = c.req.method === "POST" && (options.originRequiredPrefixes ?? []).some((prefix) => c.req.path.startsWith(prefix));
         const carriesSession = readCookie(c.req.header("cookie"), cookies().session) !== undefined || c.var.user.level !== "anonymous";
-        if ((authPost || carriesSession) && c.req.header("origin") !== originOf(c)) {
+        if ((authPost || controlPost || carriesSession) && c.req.header("origin") !== originOf(c)) {
           throw new FrameworkError(
             "AUTH.REQUEST_FORGERY",
-            carriesSession ? "a state-changing request with a session came from another origin" : "a login request came from another origin",
+            carriesSession
+              ? "a state-changing request with a session came from another origin"
+              : controlPost
+                ? "a request to a framework control came from another origin"
+                : "a login request came from another origin",
           );
         }
       }

@@ -8,3 +8,5 @@
 export { z } from "zod";
 
 export { jsonBody, queryParams } from "./validation.js";
+export { html } from "./html.js";
+export type { HtmlValue, SafeHtml } from "./html.js";

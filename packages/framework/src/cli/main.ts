@@ -6,7 +6,7 @@
 import { UsageError } from "./args.js";
 import { describeFailure } from "./failure.js";
 import { EXIT, type CliIo, type Command } from "./io.js";
-import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, secretsBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
+import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
 
 export { EXIT, type CliIo, type Command } from "./io.js";
 
@@ -21,6 +21,12 @@ const smokeBinding: Command = cloud("smoke", async (env) => {
   return withCloudProcessCheck(await smoke(), env);
 });
 
+/** `probe` (PL-30, DEC-0912): `smoke`'s runner for any stage, observe only, with the same check in front. */
+const probeBinding: Command = cloud("probe", async (env) => {
+  const [{ probeBinding: probe }, { withCloudProcessCheck }] = await Promise.all([import("./commands/probe.js"), import("./commands/smoke-cloud.js")]);
+  return withCloudProcessCheck(await probe(), env, "probe");
+});
+
 /** The cloud commands (D-05), each bound through `cloud` (the secrets file, DEC-0795). */
 const deployBinding: Command = cloud("deploy", async (env) => (await import("./commands/deploy.js")).deployBinding(env));
 const removeBinding: Command = cloud("remove", async (env) => (await import("./commands/remove.js")).removeBinding(env));
@@ -33,14 +39,16 @@ const checkLoginBinding: Command = cloud("check-login", async (env) => (await im
 const COMMANDS: Readonly<Record<string, Entry>> = {
   dev: { summary: "run the app locally on http://localhost:<port>", run: devBinding },
   verify: { summary: "the pre-completion verification (offline)", run: verifyBinding },
+  test: { summary: "test [files…] [-t <name>] [--dialect sqlite|postgres|both]: run some of the app's tests as verify runs them (default: SQLite only); never replaces verify", run: testBinding },
   "generate-migration": { summary: "generate-migration [--name <slug>]: the next migration pair from the table definitions", run: generateMigrationBinding },
   build: { summary: "build --target <t> --stage <s>: build a deployment without deploying it", run: buildBinding },
   deploy: { summary: "deploy --target <t> --stage <s> [--start]: deploy a stage (a stopped stage stays stopped unless --start)", run: deployBinding },
   smoke: { summary: "smoke --target <t> --stage <s>: run the app's smoke tests against a stage", run: smokeBinding },
+  probe: { summary: "probe --target <t> --stage <s>: run the app's probe tests against any stage, production included (GET and HEAD only, signed out)", run: probeBinding },
   remove: { summary: "remove --target <t> --stage <s> [--confirm-production <s>]: remove a stage (a production stage is backed up first)", run: removeBinding },
   stop: { summary: "stop --target <t> --stage <s>: stop a stage; deploy leaves it stopped", run: stopBinding },
   start: { summary: "start --target <t> --stage <s>: start a stopped stage", run: startBinding },
-  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input", run: secretsBinding },
+  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input; secrets list --target <t> --stage <s>: which secrets are set, never values", run: secretsBinding },
   "setup-account": { summary: "setup-account --target <t>: one-time account setup", run: setupAccountBinding },
   "cloudflare-setup": { summary: "cloudflare-setup: the re-runnable Cloudflare setup (your one token, the account, everything the framework needs on it)", run: cloudflareSetupBinding },
   "check-login": { summary: "check-login --target <t> --stage <s>: automated real-login check on a production stage", run: checkLoginBinding },

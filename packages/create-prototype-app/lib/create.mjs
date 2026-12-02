@@ -3,7 +3,7 @@
 // the git repository and its first commit, around the framework's local setup (plan-setup-wizard §3.1).
 // Node built-ins only: the package has no runtime dependencies.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,6 +15,13 @@ export const SKILL_TARGET = join(".claude", "skills", "prototype-framework");
 
 /** App names: lowercase letters and digits, at most 20 characters (PAR-290). */
 export const APP_NAME = /^[a-z0-9]{1,20}$/;
+
+/**
+ * The app-name rule with its reason (PAR-290, DEC-0331; PL-35 (a), DEC-0894), as the starter
+ * states it when it refuses a name.
+ */
+export const APP_NAME_RULE =
+  "use 1 to 20 lowercase letters and digits, no dashes: cloud resources are named <app>-<stage> and stage names may contain dashes, so a dash in an app name could give two apps the same resource names";
 
 /**
  * Never copied: dependencies, build output, local state, dev-only secrets and test output
@@ -202,6 +209,28 @@ export const TYPE_MODULE_WARNING = [
 ].join("\n");
 
 /**
+ * What `--force` reports (DEC-0818, DEC-0820), the same for the starter and the repository
+ * scaffolder: the merged files, each kept dependency and each skipped file (lines for standard
+ * output), and the missing `"type": "module"` warning (lines for standard error).
+ *
+ * @param {{ merged: string[], keptDependencies: string[], skipped: string[], typeModuleMissing: boolean }} result
+ * @returns {{ out: string[], err: string[] }}
+ */
+export function forceReport({ merged, keptDependencies, skipped, typeModuleMissing }) {
+  const out = [];
+  if (merged.length > 0) out.push(`Merged the template's entries into your ${merged.join(", ")} (your values kept).`);
+  if (keptDependencies.length > 0) {
+    out.push(`Kept ${keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
+    for (const name of keptDependencies) out.push(`  ${name}`);
+  }
+  if (skipped.length > 0) {
+    out.push(`Kept ${skipped.length} existing file(s) as they were, without the template's version:`);
+    for (const rel of skipped) out.push(`  ${rel}`);
+  }
+  return { out, err: typeModuleMissing ? [TYPE_MODULE_WARNING] : [] };
+}
+
+/**
  * The existing package.json in `dir` merged with `template` (DEC-0818), or undefined when `dir`
  * has none in any form. Throws, before anything is written, when the file is not a JSON object
  * (a broken symlink included) or a section cannot be merged.
@@ -289,21 +318,98 @@ export function writeTemplate({ dir, templateDir, frameworkSpec, name }) {
 /** The skill's version marker: one line, the version the skill was released at (DEC-0592). */
 export const SKILL_VERSION_FILE = "VERSION";
 
+/** The command that starts a new app, as the skill and the package READMEs show it (PL-37). */
+export const CREATE_COMMAND = "npm create @lago-morph/prototype-app";
+
+/** The repository copy's release-candidate note after a create line, and its own paragraph form. */
+const RC_NOTE = " (`@next` for a release candidate)";
+const RC_PARAGRAPH = /^If you are evaluating a development release \(release candidate\), use `@next` instead of `@latest`[^\n]*\n\n?/gm;
+
+/** A release's exact version: X.Y.Z or a release candidate's X.Y.Z-rcNN (DEC-0792). */
+const RELEASE_VERSION = /^\d+\.\d+\.\d+(-rc(0[1-9]|[1-9]\d))?$/;
+
+/**
+ * `text` (a repository copy of the skill or a README) with every `@latest` create line naming
+ * `version` instead, and the notes that say to use `@next` for a release candidate dropped
+ * (PL-37, DEC-0896): a bundled copy shows one create line, the release's own, so a reader of a
+ * release candidate's copy gets that candidate. Other text naming `@next` (the release-candidate
+ * sections) stays. Throws on a version that is not exact, and when the result would still name
+ * `@latest` (repository text worded another way, which the substitution would miss).
+ */
+export function pinCreateLines(text, version) {
+  if (typeof version !== "string" || !RELEASE_VERSION.test(version)) {
+    throw new Error(`the create line needs an exact version (X.Y.Z or X.Y.Z-rcNN), not ${JSON.stringify(version)}`);
+  }
+  const out = text.replace(RC_PARAGRAPH, "").split(RC_NOTE).join("").split(`${CREATE_COMMAND}@latest`).join(`${CREATE_COMMAND}@${version}`);
+  const left = out.split("\n").find((line) => line.includes("`@latest`") || line.includes(`${CREATE_COMMAND}@latest`) || line.includes(RC_NOTE.trim()));
+  if (left !== undefined) {
+    throw new Error(`a line would still name @latest after the create line names ${version}; word it as the other create lines are: ${left}`);
+  }
+  return out;
+}
+
+/** Every Markdown file under `dir`, recursively. */
+function markdownFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? markdownFiles(join(dir, e.name)) : e.name.endsWith(".md") ? [join(dir, e.name)] : [],
+  );
+}
+
 /**
  * Copy the skill in `from` to `to` (SKILL_SKIP left out) and give the copy its version marker:
- * from the plugin manifest of the repository's skill/, or the marker an earlier copy carries.
+ * from the plugin manifest of the repository's skill/ (or `version`, which replaces it), or the
+ * marker an earlier copy carries. A copy of the repository's skill names its version in every
+ * create line (`pinCreateLines`, PL-37); a copy of a copy is left as it is.
  * Returns the version, or undefined when `from` has neither.
  */
-export function copySkill(from, to) {
+export function copySkill(from, to, version) {
   copyTree(from, to, SKILL_SKIP);
   const manifest = join(from, ".claude-plugin", "plugin.json");
   if (existsSync(manifest)) {
-    const { version } = JSON.parse(readFileSync(manifest, "utf8"));
-    writeFileSync(join(to, SKILL_VERSION_FILE), `${version}\n`);
-    return version;
+    const release = version ?? JSON.parse(readFileSync(manifest, "utf8")).version;
+    for (const file of markdownFiles(to)) {
+      const text = readFileSync(file, "utf8");
+      const pinned = pinCreateLines(text, release);
+      if (pinned !== text) writeFileSync(file, pinned);
+    }
+    writeFileSync(join(to, SKILL_VERSION_FILE), `${release}\n`);
+    return release;
   }
   const marker = join(to, SKILL_VERSION_FILE);
+  if (version !== undefined) writeFileSync(marker, `${version}\n`);
   return existsSync(marker) ? readFileSync(marker, "utf8").trim() : undefined;
+}
+
+/** Where `pinReadme` keeps the repository's README while a package is packed. */
+export const README_BACKUP = ".README.repo.md";
+
+/**
+ * `prepack`: the package README in `dir` names `version` in its create lines (PL-37). The
+ * repository's text is kept in README_BACKUP (once: a second run keeps the first backup) for
+ * `restoreReadme`. Nothing happens when `dir` has no README.md.
+ */
+export function pinReadme(dir, version) {
+  const file = join(dir, "README.md");
+  const backup = join(dir, README_BACKUP);
+  if (!existsSync(backup)) {
+    if (!existsSync(file)) return;
+    cpSync(file, backup);
+  }
+  let pinned;
+  try {
+    pinned = pinCreateLines(readFileSync(backup, "utf8"), version);
+  } catch (error) {
+    // A failed prepack leaves the repository's README as it was, with no backup (evaluation N-6).
+    restoreReadme(dir);
+    throw error;
+  }
+  writeFileSync(file, pinned);
+}
+
+/** `postpack`: put the repository's README back (no-op when `pinReadme` did not run). */
+export function restoreReadme(dir) {
+  const backup = join(dir, README_BACKUP);
+  if (existsSync(backup)) renameSync(backup, join(dir, "README.md"));
 }
 
 /** The app name derived from a folder name: lowercase letters and digits only, cut to 20. */
@@ -349,7 +455,7 @@ export function create({ target, templateDir, skillDir = null, frameworkSpec, ap
   const name = appName ?? appNameFrom(dir);
   if (!APP_NAME.test(name)) {
     throw new Error(
-      `app name ${JSON.stringify(name)} is not valid: use 1 to 20 lowercase letters and digits (pass --name <name>)`,
+      `app name ${JSON.stringify(name)} is not valid: ${APP_NAME_RULE} (pass --name <name>)`,
     );
   }
   if (typeof frameworkSpec !== "string" || frameworkSpec === "") {
@@ -363,7 +469,8 @@ export function create({ target, templateDir, skillDir = null, frameworkSpec, ap
 
   // With force, every file the folder has is kept and only missing template files are added;
   // package.json, the settings and the ignore list are merged, all checked first (DEC-0810, DEC-0818).
-  const { pkg, skipped, merged, keptDependencies: kept, typeModuleMissing, added } = writeTemplate({ dir, templateDir, frameworkSpec, name: packageNameFrom(dir) });
+  // `--name` names the package too (Q3-17 (a), DEC-0895); without it the package is named after the folder.
+  const { pkg, skipped, merged, keptDependencies: kept, typeModuleMissing, added } = writeTemplate({ dir, templateDir, frameworkSpec, name: appName ?? packageNameFrom(dir) });
 
   if (added("src/app.ts")) replaceOnce(join(dir, "src", "app.ts"), 'name: "template",', `name: "${name}",`);
   if (added("index.html")) replaceOnce(join(dir, "index.html"), "<title>template</title>", `<title>${name}</title>`);

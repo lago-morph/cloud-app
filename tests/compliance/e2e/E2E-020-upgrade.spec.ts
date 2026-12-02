@@ -243,7 +243,15 @@ test(tag("E2E-020", `an app made with the published ${BASELINE} starter upgrades
     // The committed skill copy is the build's, byte for byte, with its version marker.
     expect(tree(join(appDir, SKILL_DIR))).toEqual(tree(join(build, "skill")));
     expect(skillVersion()).toBe(target);
-    expect(readFileSync(join(appDir, SKILL_DIR, "SKILL.md"), "utf8")).toBe(readFileSync(join(REPO_ROOT, "skill", "SKILL.md"), "utf8"));
+    // The repository's SKILL.md, its create line naming the build's version (PL-37, DEC-0896).
+    // A literal expected line, not pinCreateLines' own output (evaluation N-4).
+    const repoLine = "`npm create @lago-morph/prototype-app@latest <dir>` (`@next` for a release candidate)";
+    const copyLine = `\`npm create @lago-morph/prototype-app@${target} <dir>\``;
+    const repoSkill = readFileSync(join(REPO_ROOT, "skill", "SKILL.md"), "utf8");
+    expect(repoSkill).toContain(repoLine);
+    const copied = readFileSync(join(appDir, SKILL_DIR, "SKILL.md"), "utf8");
+    expect(copied).toContain(copyLine);
+    expect(copied).toBe(repoSkill.replace(repoLine, copyLine));
   });
 
   // 5. The app adds a migration of its own (the baseline already applied every one the build ships,

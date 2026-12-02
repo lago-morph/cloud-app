@@ -5,12 +5,15 @@
  * (PAR-113) in this process. Node only.
  */
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ViteDevServer } from "vite";
 import { buildApp } from "../../build/build.js";
+import { LOCAL_CLIENT_PAGE_HEADER } from "../../targets/local/client-page.js";
 import { d1MigrationDatabase, migrateLocal, type D1Like } from "../../mig/apply.js";
 import { ensureDevSecrets } from "../../secrets/local.js";
 import { ClientPortInUseError, type ClientServer, type DevDeps, type WorkerProcess } from "../commands/dev.js";
@@ -113,6 +116,66 @@ function frameworkRoot(): string {
   return realpathSync(dir);
 }
 
+/**
+ * The client HTML file a `GET`/`HEAD` asks for, as the Cloudflare assets layer serves it: `/` and
+ * `/<dir>/` → `<dir>/index.html`, `/<name>.html`, `/<name>` → `<name>.html`. Undefined when no such
+ * file exists under `root` (or the path leaves it).
+ */
+export function clientHtmlFile(root: string, method: string | undefined, url: string | undefined): string | undefined {
+  if (method !== "GET" && method !== "HEAD") return undefined;
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(url ?? "/", "http://localhost").pathname);
+  } catch {
+    return undefined;
+  }
+  const candidates = path.endsWith("/") ? [`${path}index.html`] : path.endsWith(".html") ? [path] : [`${path}.html`];
+  const base = resolve(root);
+  for (const candidate of candidates) {
+    const file = resolve(base, `.${candidate}`);
+    if (file !== base && !file.startsWith(base + sep)) continue;
+    if (file.split(sep).includes("node_modules")) continue;
+    if (existsSync(file) && statSync(file).isFile()) return file;
+  }
+  return undefined;
+}
+
+async function serveClientHtml(vite: ViteDevServer, res: ServerResponse, file: string, url: string, status: number): Promise<void> {
+  const html = await vite.transformIndexHtml(url, readFileSync(file, "utf8"));
+  res.statusCode = status;
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.end(html);
+}
+
+/** Hop-by-hop headers a proxy does not pass on. */
+const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer"]);
+
+/**
+ * Sends the request to the Worker on its loopback port and pipes the answer back; a response with
+ * the client-page marker is replaced by `clientPage()` (false: no entry page, 404). `Host` names the
+ * Worker, as for the `/api` proxy; the Worker sees the URL on the public origin (`onPublicOrigin`).
+ */
+function forwardToWorker(req: IncomingMessage, res: ServerResponse, port: number, clientPage: () => boolean, fail: (error: unknown) => void): void {
+  const headers: Record<string, string | string[]> = {};
+  for (const [name, value] of Object.entries(req.headers)) if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
+  headers.host = `${LOOPBACK}:${String(port)}`;
+  const upstream = httpRequest({ host: LOOPBACK, port, method: req.method, path: req.url, headers }, (answer) => {
+    if (answer.headers[LOCAL_CLIENT_PAGE_HEADER] !== undefined) {
+      answer.resume();
+      if (clientPage()) return;
+      res.statusCode = 404;
+      res.setHeader("content-type", "text/plain; charset=utf-8");
+      res.end("Not found: the client has no index.html\n");
+      return;
+    }
+    res.statusCode = answer.statusCode ?? 502;
+    for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && !HOP_BY_HOP.has(name)) res.setHeader(name, value);
+    answer.pipe(res);
+  });
+  upstream.on("error", fail);
+  req.pipe(upstream);
+}
+
 const startClient: DevDeps["startClient"] = async ({ root, cacheDir }) => {
   const { createServer } = await import("vite");
   const pkgRoot = frameworkRoot();
@@ -122,11 +185,15 @@ const startClient: DevDeps["startClient"] = async ({ root, cacheDir }) => {
   // the options object `configure` receives on every request, so setting `target` on it takes effect.
   let proxyOptions: { target?: unknown } | undefined;
   let apiReady = false;
+  // The Worker's loopback port, for paths outside /api that Vite does not serve (page routes, the fallback).
+  let workerPort: number | undefined;
   const server = await createServer({
     configFile: false,
     root,
     cacheDir,
-    appType: "spa",
+    // No SPA fallback in Vite: paths it does not serve go to the Worker, which answers page routes,
+    // 404, or the client-page marker (DEC-0831); the middleware below serves the HTML itself.
+    appType: "custom",
     clearScreen: false,
     logLevel: "warn",
     plugins: [
@@ -149,6 +216,29 @@ const startClient: DevDeps["startClient"] = async ({ root, cacheDir }) => {
             }
             next();
           });
+          // Runs after Vite's own middlewares (module transforms, static files): what is left is an
+          // HTML file of the client, or a path for the Worker.
+          return () => {
+            vite.middlewares.use((req, res, next) => {
+              const html = clientHtmlFile(root, req.method, req.url);
+              if (html !== undefined) {
+                void serveClientHtml(vite, res, html, req.url ?? "/", 200).catch(next);
+                return;
+              }
+              if (workerPort === undefined) {
+                res.statusCode = 503;
+                res.setHeader("content-type", "text/plain; charset=utf-8");
+                res.end("The Worker is not running yet\n");
+                return;
+              }
+              forwardToWorker(req, res, workerPort, () => {
+                const entry = join(root, "index.html");
+                if (!existsSync(entry)) return false;
+                void serveClientHtml(vite, res, entry, req.url ?? "/", 200).catch(next);
+                return true;
+              }, next);
+            });
+          };
         },
       },
     ],
@@ -209,6 +299,7 @@ const startClient: DevDeps["startClient"] = async ({ root, cacheDir }) => {
     proxyApiTo(target) {
       if (proxyOptions === undefined) throw new Error("Vite did not create the /api proxy");
       proxyOptions.target = target;
+      workerPort = Number(new URL(target).port);
       apiReady = true;
     },
     close: () => server.close(),
@@ -226,7 +317,10 @@ function stopRequested(): Promise<void> {
 
 export function realDevDeps(): DevDeps {
   return {
-    build: async (appDir) => ({ app: (await buildApp({ appDir, target: "local", stage: "local" })).deployment.app }),
+    build: async (appDir) => {
+      const built = await buildApp({ appDir, target: "local", stage: "local" });
+      return { app: built.deployment.app, generatedSecrets: built.generatedSecrets };
+    },
     ensureDevSecrets,
     migrate,
     startWorker,

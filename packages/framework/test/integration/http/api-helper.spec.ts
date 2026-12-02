@@ -28,6 +28,7 @@ interface CaughtError {
   readonly status?: number | null | undefined;
   readonly requestId?: string | null | undefined;
   readonly message?: string | undefined;
+  readonly body?: unknown;
   readonly value?: unknown;
 }
 
@@ -81,7 +82,7 @@ function callApi(page: Page, path: string): Promise<CaughtError> {
       const value = await fw.api(p);
       return { threw: false, value };
     } catch (e) {
-      const err = e as { code?: string; status?: number | null; requestId?: string | null; message?: string };
+      const err = e as { code?: string; status?: number | null; requestId?: string | null; message?: string; body?: unknown };
       return {
         threw: true,
         isApiError: e instanceof fw.ApiError,
@@ -89,6 +90,7 @@ function callApi(page: Page, path: string): Promise<CaughtError> {
         status: err.status,
         requestId: err.requestId,
         message: err.message,
+        body: err.body,
       };
     }
   }, path);
@@ -128,7 +130,7 @@ test(tag("HTTP-AC-006", "api throws HTTP.NETWORK_ERROR when the API is unreachab
   expect(res).toMatchObject({ threw: true, isApiError: true, code: "HTTP.NETWORK_ERROR", status: null, requestId: null });
 });
 
-test(tag("HTTP-AC-006", "a stubbed 502 HTML response throws HTTP.NETWORK_ERROR with that status, null requestId and the not-from-the-app message"), async ({ page }) => {
+test(tag("HTTP-AC-006", "a stubbed 502 HTML response throws HTTP.APP_ERROR with that status, null requestId and the HTML as body"), async ({ page }) => {
   await openClientPage(page);
   await page.route(`${dev.baseUrl}/api/**`, (route) =>
     route.fulfill({ status: 502, contentType: "text/html", body: "<html><body><h1>502 Bad Gateway</h1></body></html>" }),
@@ -137,10 +139,11 @@ test(tag("HTTP-AC-006", "a stubbed 502 HTML response throws HTTP.NETWORK_ERROR w
   expect(res).toEqual({
     threw: true,
     isApiError: true,
-    code: "HTTP.NETWORK_ERROR",
+    code: "HTTP.APP_ERROR",
     status: 502,
     requestId: null,
-    message: "response did not come from the app (status 502)",
+    message: "error response with status 502",
+    body: "<html><body><h1>502 Bad Gateway</h1></body></html>",
   });
 });
 
@@ -157,5 +160,14 @@ test(tag("HTTP-AC-006", "a non-JSON 200 throws HTTP.NETWORK_ERROR with that stat
     status: 200,
     requestId: null,
     message: "response did not come from the app (status 200)",
+    body: "<!doctype html><html><body>captive portal</body></html>",
   });
+});
+
+test(tag("HTTP-AC-006", "a route throwing AppError(502, body) on dev throws HTTP.APP_ERROR with status 502, that body and the request's ID"), async ({ page }) => {
+  await openClientPage(page);
+  const res = await callApi(page, "/throw/app");
+  expect(res).toMatchObject({ threw: true, isApiError: true, code: "HTTP.APP_ERROR", status: 502, message: "error response with status 502" });
+  expect(res.requestId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(res.body).toEqual({ message: "bt1 upstream unavailable", retryAfter: 30, requestId: res.requestId });
 });

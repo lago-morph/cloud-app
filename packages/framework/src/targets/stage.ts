@@ -24,7 +24,7 @@ import type { LoginProvider } from "../auth/login-provider.js";
 import { createKv } from "../kv/service.js";
 import { createFilesService, type FilesStore, type TicketIssuer } from "../files/service.js";
 import { createFrameworkSecrets, createSecretsService, type SecretReader } from "../secrets/service.js";
-import type { FrameworkSecretName } from "../secrets/names.js";
+import { declaredSecretNames, type FrameworkSecretName } from "../secrets/names.js";
 import { requestLogFactory } from "../log/request.js";
 import type { LogSink } from "../log/writer.js";
 import type { LogService } from "../log/public.js";
@@ -72,12 +72,24 @@ export interface StageOptions {
   readonly cookies?: CookieSettings;
   /** The authentication mock: only locally and on test stages. */
   readonly mock?: AuthMock;
-  /** AUTH's clock and retry wait (`createTestApp`'s test clock); default the real ones. */
-  readonly authClock?: { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> };
+  /**
+   * The stage's clock (CORE-REQ-008): `c.var.clock` and AUTH's time; `sleep` is AUTH's retry wait
+   * (`createTestApp` moves the clock instead of waiting). Default real time and a real wait. The
+   * local runtime and `createTestApp` pass a movable clock (DEC-0878).
+   */
+  readonly clock?: { readonly now: () => number; readonly sleep?: (ms: number) => Promise<void> };
   /** The stage's real login provider (the auth-app provider, built per request), or the stub in tests. */
   readonly provider?: LoginProvider | ((c: RuntimeContext) => LoginProvider);
+  /** Path prefixes where every POST needs the public origin, session or not (locally the test controls, DEC-0883). */
+  readonly originRequiredPrefixes?: readonly string[];
   /** Further framework routes under `/api` (the local file-transfer route). */
   readonly routes?: (api: Hono<RuntimeEnv>) => void;
+  /**
+   * The client page (`index.html`) for an unclaimed path the app's fallback chose (DEC-0831): the
+   * assets binding on Cloudflare, a marker `dev`'s client server replaces locally, a stand-in in
+   * `createTestApp`. Undefined result: the request gets 404.
+   */
+  readonly clientPage?: (c: RuntimeContext) => Response | undefined | Promise<Response | undefined>;
 }
 
 function requestLog(deployment: ResolvedConfig["deployment"], options: StageOptions): (c: RuntimeContext) => LogService {
@@ -90,7 +102,7 @@ function requestLog(deployment: ResolvedConfig["deployment"], options: StageOpti
 export function assembleStage<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): Hono<RuntimeEnv> {
   const { resolved } = options;
   const deployment = resolved.deployment;
-  const declared = defined.definition.secrets as readonly string[];
+  const declared = declaredSecretNames(defined.definition.secrets);
   const config = createConfigService(resolved);
 
   const frameworkSecrets = (env: Env, log?: LogService) =>
@@ -111,7 +123,12 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     },
   ];
 
-  const http = createHttpParts({ healthChecks, secretValues: options.secretValues });
+  const http = createHttpParts({
+    healthChecks,
+    secretValues: options.secretValues,
+    ...(defined.definition.fallback === undefined ? {} : { fallback: defined.definition.fallback }),
+    ...(options.clientPage === undefined ? {} : { clientPage: options.clientPage }),
+  });
   const auth = createAuthParts({
     deployment,
     publicOrigin: options.publicOrigin,
@@ -120,11 +137,14 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     ...(options.provider === undefined ? {} : { provider: options.provider }),
     ...(options.mock === undefined ? {} : { mock: options.mock }),
     ...(options.cookies === undefined ? {} : { cookies: options.cookies }),
-    ...(options.authClock === undefined ? {} : { now: options.authClock.now, sleep: options.authClock.sleep }),
+    ...(options.clock === undefined ? {} : { now: options.clock.now }),
+    ...(options.clock?.sleep === undefined ? {} : { sleep: options.clock.sleep }),
+    ...(options.originRequiredPrefixes === undefined ? {} : { originRequiredPrefixes: options.originRequiredPrefixes }),
   });
 
   const app = assembleApp(defined, {
     deployment,
+    ...(options.clock === undefined ? {} : { clock: { now: options.clock.now } }),
     createLog: requestLog(deployment, options),
     createServices: (env, _deployment, log) => {
       const handles = options.sql(env, log);
@@ -137,6 +157,7 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
         secrets: createSecretsService({ declared, read: options.readSecret(env), log }),
       };
     },
+    publicOrigin: options.publicOrigin,
     currentUser: auth.currentUser,
     forgeryCheck: auth.forgeryCheck,
     ...http.parts,

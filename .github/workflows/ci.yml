@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.22.0 # engines pin (packages/framework/package.json)
+          node-version: 22.22.0 # the lowest Node in the engines range (PAR-111)
       # HEAD is GitHub's merge commit of the PR, so `git diff base HEAD` is exactly the PR's change.
       - name: Classification
         id: classify
@@ -48,10 +48,17 @@ jobs:
         run: node scripts/ci/classify.mjs --base "$PR_BASE" --github-output "$GITHUB_OUTPUT"
 
   # Linters for the changed files (TS-12) and the unit layer (all of it on any code change; on a
-  # docs change only the unit tests that read that doc).
+  # docs change only the unit tests that read that doc). Run on both ends of the supported Node
+  # range, engines `>=22.22.0 <23` (PAR-111; PL-36, DEC-0897): the lowest, 22.22.0, and the
+  # newest 22.x that setup-node resolves on the day.
   checks:
     needs: classify
     if: needs.classify.outputs.build == 'true' || needs.classify.outputs.linters != ''
+    name: checks (Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.22.0", "22.x"]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -64,8 +71,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.22.0
+          node-version: ${{ matrix.node }}
+          check-latest: ${{ matrix.node == '22.x' }}
           cache: npm
+      - name: Node version
+        run: node --version
       - run: npm ci
       - name: Build
         run: npm run build -w packages/framework
@@ -146,6 +156,29 @@ jobs:
       - name: Criteria and scenarios through the compliance harness
         if: env.IDS != ''
         run: npm run compliance -- --target local --only "$IDS" --out "$RUNNER_TEMP/compliance"
+      # On failure, keep the test runners' output from the harness's evidence folder: the run's record
+      # (validation/local/<run>.json) and raw/{playwright,vitest}.{json,log}, which hold each test's
+      # error, stdout and stderr (for example the sign-in stack front's logged exception, root-cause
+      # record ai/review/rc02-feedback/04-rc03/diagnoses/e2e005-018-front-502.md). On --target local the
+      # harness redacts nothing: these files are as public as this job's log, which already shows the
+      # same output. Their only secret-like values are per-run ones from this discarded runner (the
+      # apiKey set above, which no test prints; the sign-in front replaces query values such as codes
+      # and state, tests/compliance/e2e/support/front-failure.ts). Not uploaded: the other raw files
+      # (dev server, build, typecheck logs) and Playwright's test-results/ (traces, page snapshots).
+      # Short retention: diagnosis only.
+      - name: Keep the test runners' output (on failure)
+        if: failure() && env.IDS != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compliance-output-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/compliance/validation/local/*.json
+            ${{ runner.temp }}/compliance/validation/local/*/raw/playwright.json
+            ${{ runner.temp }}/compliance/validation/local/*/raw/playwright.log
+            ${{ runner.temp }}/compliance/validation/local/*/raw/vitest.json
+            ${{ runner.temp }}/compliance/validation/local/*/raw/vitest.log
+          retention-days: 7
+          if-no-files-found: ignore
 
   # The one status to require: fails when any selected job failed or was cancelled.
   verify:

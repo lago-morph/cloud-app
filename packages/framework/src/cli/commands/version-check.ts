@@ -6,6 +6,7 @@
  * | the skill is newer than the app's installed framework | `npm run upgrade` |
  * | the app's framework is newer than the setup-script skill (`~/.claude/skills/prototype-framework`) | use the app's committed copy this session; the setup script at the new version |
  * | npm has a newer release than both | printed with its CHANGELOG headline |
+ * | the Node in use is outside the supported range (PAR-111, DEC-0897) | the Node to use |
  *
  * npm's release is the dist-tag `latest`; for an app on a release candidate it is the newer of
  * `latest` and `next`, and a newer candidate on `next` suggests `npm run upgrade -- --next` (DEC-0806).
@@ -20,7 +21,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseOptions } from "../args.js";
 import { EXIT, type Command } from "../io.js";
-import { compareVersions, type DistTag, FRAMEWORK_PACKAGE, installedFrameworkVersion, isExactVersion, isPrerelease, readSkillCopy, setupScriptLines, SKILL_DIR, type SkillCopy } from "./versions.js";
+import { compareVersions, type DistTag, FRAMEWORK_PACKAGE, installedFrameworkVersion, isExactVersion, isPrerelease, nodeRangeFinding, readSkillCopy, setupScriptLines, SKILL_DIR, type SkillCopy } from "./versions.js";
 
 /** PAR-371: time limit of each network lookup (the npm registry, the CHANGELOG). */
 export const LOOKUP_TIMEOUT_MS = 5_000;
@@ -32,6 +33,8 @@ export interface VersionCheckDeps {
   release(tag: DistTag): Promise<string | undefined>;
   /** The headline of `version`'s CHANGELOG section; undefined when it cannot be read. */
   headline(version: string): Promise<string | undefined>;
+  /** The Node version in use (default: this process's, `process.versions.node`). */
+  node?(): string;
 }
 
 export interface VersionFindings {
@@ -127,7 +130,8 @@ export function versionCheckCommand(deps: VersionCheckDeps): Command {
     const read = await Promise.all(tags.map(async (tag) => [tag, await deps.release(tag).catch(() => undefined)] as const));
     const releases: Partial<Record<DistTag, string>> = {};
     for (const [tag, version] of read) if (version !== undefined) releases[tag] = version;
-    const found = await suggestions(findings, releases, deps);
+    const node = nodeRangeFinding(deps.node?.() ?? process.versions.node);
+    const found = [...(node === undefined ? [] : [node]), ...(await suggestions(findings, releases, deps))];
     io.stdout(`version-check: framework ${findings.app ?? "not installed"}; committed skill ${label(findings.committed)}; setup-script skill ${label(findings.setupScript)}\n`);
     io.stdout(found.length === 0 ? "Nothing to do: the versions agree.\n" : found.map((s) => `- ${s}${s.endsWith("\n") ? "" : "\n"}`).join(""));
     return EXIT.ok;

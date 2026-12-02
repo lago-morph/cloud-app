@@ -21,7 +21,7 @@ describe("command dispatch (CLI-REQ-001, CLI-REQ-003)", () => {
 
   it("registers every CLI-REQ-001 command", () => {
     expect([...COMMAND_NAMES].sort()).toEqual(
-      ["build", "check-login", "cloudflare-setup", "deploy", "dev", "generate-migration", "remove", "reset-local", "secrets", "setup-account", "smoke", "start", "stop", "upgrade", "verify", "version-check"].sort(),
+      ["build", "check-login", "cloudflare-setup", "deploy", "dev", "generate-migration", "probe", "remove", "reset-local", "secrets", "setup-account", "smoke", "start", "stop", "test", "upgrade", "verify", "version-check"].sort(),
     );
   });
 
@@ -40,6 +40,12 @@ describe("command dispatch (CLI-REQ-001, CLI-REQ-003)", () => {
     const io = captureIo();
     expect(await runCommand(["smoke", "--target", "nowhere"], io)).toBe(2);
     expect(io.err).not.toMatch(/not available yet/);
+  });
+
+  it("probe is bound to the probe runner (PL-30, DEC-0912): its usage errors are its own", async () => {
+    const io = captureIo();
+    expect(await runCommand(["probe", "--target", "nowhere"], io)).toBe(2);
+    expect(io.err).toMatch(/^probe: --target must be one of/);
   });
 
   it("a command that throws exits 1 with the error's message, never 0", async () => {

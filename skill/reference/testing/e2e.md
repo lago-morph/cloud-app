@@ -33,8 +33,17 @@ Write a spec from the flow, not from the code:
 - Sign in as a test identity with the authentication mock, which every local server has: `` await request.post("/api/auth/mock-login", { data: { level: "user", id: `e2e-${crypto.randomUUID()}` } }) ``. Use a fresh ID per test: local data is kept between runs, so never assert totals.
 - Check status codes and `(await res.json()).error.code`, never messages.
 - In UI specs, find elements by role and visible text (`page.getByRole("button", { name: "Log in" })`).
-- Never wait in real time, and never test expiry here: use fake timers in-process ([../testing.md](../testing.md)).
+- Never wait in real time: move the app's clock instead (below).
 - `playwright.config.ts` is part of the gate: a change to the options it passes (`uiDevices`), or any other edit that could run fewer tests or pass more easily (projects, `testIgnore`, `retries`, timeouts), is listed like a change to a once-green test ([test-changes.md](test-changes.md)). An app with a hand-written config may replace it with the `defineE2eConfig` call; list that as well.
+
+## Time and state
+
+`localTestControls(baseURL)` from `./testing` drives the local `dev` server the e2e config starts. Use the test's `baseURL` fixture:
+
+- `clock.advance(ms)`, `clock.set(time)`, `clock.useRealTime()`, `clock.now()` move or read the app's clock (`c.var.clock`; [../testing.md](../testing.md)). Sessions expire on it too, so expiry can be tested here: step to just before the limit and just past it. Return to real time at the end of the test.
+- `resetState()` clears the app's tables, KV and files, as `reset-local` does, while `dev` keeps running. It also returns the clock to real time. `resetState({ seed: { notes: [{ id, title }] } })` then inserts rows by table key, referenced tables first. A bad seed is refused (400 `HTTP.INVALID_INPUT`) and clears nothing.
+- The clock and the data belong to the whole server, so keep the config's single worker (`workers: 1`). A spec that resets may assert totals; one that does not still uses fresh IDs.
+- They work only on the local server. The helper refuses any other URL, and a deployed stage answers 404. Never use them in the smoke test.
 
 ## Edge cases
 
@@ -42,7 +51,7 @@ Before writing a flow's tests, list its edge cases in the spec's header comment,
 
 - **Boundaries:** empty, one, exactly at a documented limit, one past it. Locally only; on a cloud, keep data small.
 - **Text:** Unicode, case and normalisation; `..`, `/` and percent-encoding in names; one name a prefix of another.
-- **Order and time:** sort order and paging; expiry at and just past the limit (fake `Date`, in-process).
+- **Order and time:** sort order and paging; expiry at and just past the limit (the app's clock, here or in-process).
 - **Access:** anonymous, user, admin, and another user's data.
 - **Repetition:** repeated and concurrent requests; reuse of one-time links or tickets.
 - **Failures:** an unavailable capability (in-process with `setUnavailable`); local versus cloud differences.

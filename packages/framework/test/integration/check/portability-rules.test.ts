@@ -181,6 +181,8 @@ describe("passing fixtures (apps/base + check/pass)", () => {
     "errors.ts",
     "consts.ts",
     "page.ts",
+    "shared-value-import.ts",
+    "page-html.ts",
     "schemas.ts",
     "app.ts",
     "pass.test.ts",
@@ -195,7 +197,7 @@ describe("passing fixtures (apps/base + check/pass)", () => {
     await app?.dispose();
   });
 
-  it(tag("CHECK-AC-001", "every rule passes its realistic passing fixtures, incl. type-only shared imports and zod in browser code"), () => {
+  it(tag("CHECK-AC-001", "every rule passes its realistic passing fixtures, incl. type-only and value shared imports and zod in browser code, and server HTML built with html"), () => {
     expect(result.code, show(result)).toBe(0);
     for (const file of passFiles) expect(diagnosticsFor(result.output, file), `${file}\n${show(result)}`).toEqual([]);
   });
