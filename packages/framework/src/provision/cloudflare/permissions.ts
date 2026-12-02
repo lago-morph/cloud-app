@@ -58,6 +58,7 @@ const GROUPS = {
   secretsStoreWrite: group("adc8fa2bc6124928a8b3314dc63a1235", "Secrets Store Write", "account"),
   secretsStoreRead: group("5e33b7d77788455c9fdf18cbd38ee5a0", "Secrets Store Read", "account"),
   zoneRead: group("c8fed203ed3043cba015a93ad1616f1f", "Zone Read", "zone"),
+  zoneSettingsRead: group("517b21aee92c4d89936c976ba6e4be55", "Zone Settings Read", "zone"),
   analyticsRead: group("9c88f9c5bce24ce7af9a958ba9c504db", "Analytics Read", "zone"),
   emailRoutingRulesRead: group("1b600d9d8062443e986a973f097e728a", "Email Routing Rules Read", "zone"),
   emailRoutingRulesWrite: group("79b3ec0d10ce4148a8f8bdc0cc5f97f2", "Email Routing Rules Write", "zone"),
@@ -104,11 +105,29 @@ export const TOKEN: readonly PermissionGroup[] = Object.freeze([
 ]);
 
 /**
+ * The opt-in zone groups for custom domains (PL-15; Q3-12 (a), DEC-0942): only an app that declares
+ * `framework.domains` needs them, on each domain's zone. Zone Read finds a hostname's zone (deploy
+ * passes its ID to the custom domain); Zone Settings Read reads the page-altering zone settings
+ * deploy warns about (PL-16, DEC-0945). Attaching the domain needs only Workers Scripts Write, which
+ * `TOKEN` has (Cloudflare's API reference, read 2026-12-02). Zone Settings Read's ID is the public one
+ * Cloudflare's Terraform examples use; it is *unverified* against `permission_groups` until a live run
+ * (DEC-0942). `alsoSatisfiedBy` names the Write group that includes each, for `token-policies.ts`.
+ */
+export const DOMAIN_ZONE_GROUPS: readonly (PermissionGroup & { readonly alsoSatisfiedBy: readonly string[] })[] = Object.freeze([
+  Object.freeze({ ...GROUPS.zoneRead, alsoSatisfiedBy: Object.freeze(["Zone Write"]) }),
+  Object.freeze({ ...GROUPS.zoneSettingsRead, alsoSatisfiedBy: Object.freeze(["Zone Settings Write"]) }),
+]);
+
+/** The token of an app with custom domains: `TOKEN` and the opt-in zone groups (DEC-0942). */
+export const TOKEN_WITH_DOMAINS: readonly PermissionGroup[] = Object.freeze([...TOKEN, ...DOMAIN_ZONE_GROUPS]);
+
+/**
  * Stronger groups that also grant a read group: a token made by hand with the write group passes
  * the check, as `token-policies.ts`'s `alsoSatisfiedBy` ("Zone Write" for "Zone Read").
  */
 const SATISFIED_BY: Readonly<Record<string, readonly { readonly id: string; readonly name: string }[]>> = Object.freeze({
   [GROUPS.zoneRead.id]: [{ id: "e6d2666161e84845a636613608cee8d5", name: "Zone Write" }],
+  [GROUPS.zoneSettingsRead.id]: [{ id: "3030687196b94b638145a3953da2b699", name: "Zone Settings Write" }],
   [GROUPS.emailSendingRead.id]: [GROUPS.emailSendingWrite],
   [GROUPS.emailRoutingRulesRead.id]: [GROUPS.emailRoutingRulesWrite],
   [GROUPS.secretsStoreRead.id]: [GROUPS.secretsStoreWrite],
@@ -137,8 +156,10 @@ export const DEEP_LINK_BASE = "https://dash.cloudflare.com/?to=/:account/api-tok
  * permission group ID, and `type` is then ignored; `name` is optional). The link cannot set the
  * expiry, the account or the zone; the user picks them on the page.
  */
-export function deepLink(kind: TokenKind = "token"): string {
-  const keys = LISTS[kind].map((g) => ({ key: g.id, type: g.name.endsWith(" Read") ? "read" : "edit" }));
+export function deepLink(kind: TokenKind = "token", options: { readonly domains?: boolean } = {}): string {
+  // An app with custom domains gets the opt-in zone groups ticked too (DEC-0942); the user picks the zones on the page.
+  const list = kind === "token" && options.domains === true ? TOKEN_WITH_DOMAINS : LISTS[kind];
+  const keys = list.map((g) => ({ key: g.id, type: g.name.endsWith(" Read") ? "read" : "edit" }));
   return `${DEEP_LINK_BASE}&permissionGroupKeys=${encodeURIComponent(JSON.stringify(keys))}&name=${encodeURIComponent(TOKEN_NAMES[kind])}`;
 }
 
