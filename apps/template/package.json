@@ -27,6 +27,8 @@
     "reset-local": "prototype-framework reset-local",
     "run-schedule": "prototype-framework run-schedule",
     "version-check": "prototype-framework version-check",
+    "doctor": "prototype-framework doctor",
+    "setup": "prototype-framework setup",
     "upgrade": "prototype-framework upgrade"
   },
   "dependencies": {

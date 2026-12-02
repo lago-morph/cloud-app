@@ -7,7 +7,7 @@ description: Build, test and deploy small web apps on the portable prototype fra
 
 Apps are small (one or a few users, little data) and run unchanged locally and on Cloudflare. The framework gives each request handler SQL, KV, files, configuration, secrets, a log and the current user; app code never sees which cloud it runs on. Commands: `npm run <command>` (flags after `--`), or `npm exec --no -- prototype-framework <command>`; never plain `npx`, which fetches a stranger's package of that name when the app is not installed.
 
-**First step of every session:** run `npm run version-check`. It changes nothing; relay its suggestions as it prints them, and its "newer npm release" one only once per session. If the app is not installed yet (no `node_modules`), skip the check until `npm install` has run. To evaluate a release candidate, use npm's `next` ([local-development.md](reference/local-development.md)). Then run the git checks of [Cloudflare setup](#cloudflare-setup).
+**First step of every session:** run `npm run doctor`, then `npm run version-check`. Both change nothing. Relay each miss with the fix it names; never run `setup` or install a browser without the user's yes. Relay version-check's suggestions as printed, its "newer npm release" one only once per session. With no `node_modules`, skip both checks: tell the user the setup request is `npm install`, then `npm run setup`. To evaluate a release candidate, use npm's `next` ([local-development.md](reference/local-development.md)). Then run the git checks of [Cloudflare setup](#cloudflare-setup).
 
 Read this page, then only the references your task needs (task map below).
 
@@ -49,7 +49,7 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 
 | Task | Read |
 | --- | --- |
-| Start a new app; run it locally | [local-development.md](reference/local-development.md) |
+| Start a new app or a fresh checkout; run it locally | [local-development.md](reference/local-development.md) |
 | What the framework cannot do | [limits.md](reference/limits.md) |
 | A page or route outside `/api`; page and static-file headers | [pages-and-headers.md](reference/pages-and-headers.md) |
 | Add an endpoint (route, validation, error codes and bodies, browser call) | [http-and-validation.md](reference/http-and-validation.md), then the capability it uses |

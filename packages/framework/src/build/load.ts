@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { isBuiltin } from "node:module";
 import { pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import { FrameworkError } from "../core/errors.js";
@@ -78,10 +79,67 @@ export async function loadAppModule(appDir: string): Promise<LoadedApp> {
   } finally {
     rmSync(loadDir, { recursive: true, force: true });
   }
+  return definedIn(module);
+}
+
+function definedIn(module: Record<string, unknown>): LoadedApp {
   for (const exportName of ["default", "app"] as const) {
     if (isDefinedApp(module[exportName])) return { defined: module[exportName], exportName };
   }
   throw new FrameworkError("CORE.MISCONFIGURED", `${APP_ENTRY} must export the result of its defineApp call (as the default export, or as "app")`);
+}
+
+/** Marks esbuild's own resolution of a path, so the plugin below does not see it again. */
+const RESOLVING = Symbol("resolving");
+
+/**
+ * Imports from outside the app directory stay external, as absolute `file:` URLs that esbuild
+ * resolved with Node's rules (a `data:` module cannot resolve a package name or a relative path);
+ * Node built-ins stay as written.
+ */
+const externalAsFileUrls = (appDir: string): esbuild.Plugin => ({
+  name: "external-as-file-urls",
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, async (args) => {
+      if (args.kind === "entry-point" || args.pluginData === RESOLVING) return undefined;
+      if (isBuiltin(args.path)) return { path: args.path, external: true };
+      const relativeOrAbsolute = args.path.startsWith(".") || isAbsolute(args.path);
+      if (relativeOrAbsolute && inside(appDir, resolve(args.resolveDir, args.path))) return undefined;
+      const resolved = await build.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: RESOLVING });
+      if (resolved.errors.length > 0) return { errors: resolved.errors };
+      return { path: pathToFileURL(resolved.path).href, external: true };
+    });
+  },
+});
+
+/**
+ * The app definition exported by `<appDir>/src/app.ts`, loaded without writing anything (PL-38,
+ * DEC-0958): the same bundle as `loadApp`'s, kept in memory and imported as a `data:` module, so
+ * the readiness check (`doctor`) creates no `.framework/` folder and no file. The app shares the
+ * framework instance the caller runs, as with `loadApp`.
+ */
+export async function loadAppInMemory(appDir: string): Promise<AnyDefinedApp> {
+  const root = resolve(appDir);
+  const entry = join(root, APP_ENTRY);
+  if (!existsSync(entry)) throw new FrameworkError("CORE.MISCONFIGURED", `the app's entry module ${APP_ENTRY} was not found in ${root}`);
+  let module: Record<string, unknown>;
+  try {
+    const result = await esbuild.build({
+      entryPoints: [entry],
+      write: false,
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      logLevel: "silent",
+      plugins: [externalAsFileUrls(root)],
+    });
+    const code = result.outputFiles[0]?.text ?? "";
+    module = (await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`)) as Record<string, unknown>;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new FrameworkError("CORE.MISCONFIGURED", `the app's entry module ${APP_ENTRY} could not be loaded: ${detail}`);
+  }
+  return definedIn(module).defined;
 }
 
 /** The app definition exported by `<appDir>/src/app.ts`. */

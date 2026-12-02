@@ -99,5 +99,10 @@ export const runScheduleBinding: Command = lazy(async () => (await import("./com
 export const versionCheckBinding: Command = lazy(async () => (await import("./commands/version-check.js")).versionCheckBinding());
 export const upgradeBinding: Command = lazy(async () => (await import("./commands/upgrade.js")).upgradeBinding());
 
+/** `doctor` (PL-38; DEC-0958): the read-only readiness check, with the real reads (`readiness-wiring.ts`). */
+export const doctorBinding: Command = lazy(async () => (await import("./commands/readiness-wiring.js")).doctorBinding());
+/** `setup [--install-browser]` (PL-39; DEC-0959): the explicit setup, built on `runLocalSetup`. */
+export const setupBinding: Command = lazy(async () => (await import("./commands/readiness-wiring.js")).setupBinding());
+
 /** `cloudflare-setup` (plan-setup-wizard §4.3; DEC-0584): it has no `--target` and reads the credential itself (DEC-0795), after the local setup. */
 export const cloudflareSetupBinding: Command = lazy(async () => (await import("./commands/cloudflare-setup.js")).cloudflareSetupBinding());

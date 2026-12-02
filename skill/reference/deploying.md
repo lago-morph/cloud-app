@@ -92,13 +92,13 @@ The backup goes to the bucket `prototype-backups`, under `<app>/<stage>/<time>/`
 1. `npm run deploy -- --target cloudflare --stage prod`, set the app's secrets with `secrets set`, then `npm run stop -- --target cloudflare --stage prod`.
 2. Replace the new, empty database with the export, under the same name (`APP`: the command at the top of [troubleshooting.md](troubleshooting.md)):
    ```sh
-   npx wrangler d1 delete "$APP-prod-db-1"
-   npx wrangler d1 create "$APP-prod-db-1"
-   npx wrangler d1 execute "$APP-prod-db-1" --remote --file database/<name>.sql
+   npm exec --no -- wrangler d1 delete "$APP-prod-db-1"
+   npm exec --no -- wrangler d1 create "$APP-prod-db-1"
+   npm exec --no -- wrangler d1 execute "$APP-prod-db-1" --remote --file database/<name>.sql
    ```
    A row larger than about 100 KB is refused by the import; insert it by hand. If `manifest.json` has a `lossless` entry for the database, run its restore file instead of `database/<name>.sql`; it is the export with that table's rows written exactly:
    ```sh
-   npx wrangler d1 execute "$APP-prod-db-1" --remote --file database/<name>.restore.sql
+   npm exec --no -- wrangler d1 execute "$APP-prod-db-1" --remote --file database/<name>.restore.sql
    ```
    In it, text and binary values are written as hex, twice their size, so a large row there is refused sooner (over about 100 KB of statement); insert that row by hand too.
 3. Copy each `files/<number>` object back into the bucket `<app>-prod-files` under the key its `fileObjects` entry in `manifest.json` names, with its content type, using an S3 client on the R2 endpoint, which keeps each key exactly (keys end in an invisible U+0001).
