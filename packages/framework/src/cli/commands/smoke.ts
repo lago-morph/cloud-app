@@ -15,7 +15,9 @@
  *    `connectTestStage()` reads (`src/testing/connect.ts`).
  * 5. One result per test (`smoke: <file> > <name>`) and per file-level failure; the record goes to
  *    `validation/<target>/<runId>.json` in the repository holding the app, with the account's
- *    `workers.dev` subdomain redacted (DEC-0086).
+ *    `workers.dev` subdomain redacted (DEC-0086); its absolute path is printed (Q3-18 (a), DEC-0953).
+ * With `--json` (CLI-REQ-009) the outcome reports the evidence path, the log location, the counts
+ * and a reason code for every way the run can fail (DEC-0951).
  * Exit 0 only when at least one test ran, every test passed, nothing failed outside a test, and
  * the record was written.
  *

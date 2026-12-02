@@ -22,7 +22,7 @@ npm run deploy -- --target cloudflare --stage "$STAGE"
 
 On a stage's first deploy, `deploy` stops after creating the Worker if a declared secret is not set yet. It names the missing secrets. Set each one with `npm run secrets -- set <name> --target cloudflare --stage "$STAGE"`, then run the same `deploy` again.
 
-A successful deploy prints the stage's address and checks `/api/__framework/health`. Then commit (`smoke` refuses to run with uncommitted changes; if git says there is nothing to commit, carry on) and run the app's smoke tests against the stage:
+A successful deploy prints the stage's address and its resources by name (`resources: Worker <app>-<stage>, R2 bucket …, D1 database …`; the Worker's name is what the dashboard shows), and checks `/api/__framework/health`. Then commit (`smoke` refuses to run with uncommitted changes; if git says there is nothing to commit, carry on) and run the app's smoke tests against the stage:
 
 ```sh
 git add -A
@@ -30,7 +30,13 @@ git commit -m "Changes before the smoke test"
 npm run smoke -- --target cloudflare --stage "$STAGE"
 ```
 
-`smoke` writes an evidence record under `validation/cloudflare/` at the top of the git repository that holds the app (the app directory when the app is its own repository; commit it with the run's commit) and prints the day's log location. Only claim that the app works on Cloudflare after `smoke` has passed there.
+`smoke` writes an evidence record under `validation/cloudflare/` at the top of the git repository that holds the app (the app directory when the app is its own repository; commit it with the run's commit), prints its absolute path (`smoke: evidence: /…/validation/cloudflare/<id>.json`) and prints the day's log location. Only claim that the app works on Cloudflare after `smoke` has passed there.
+
+**Scripting a deploy.** Add `--json` to `deploy`, `smoke`, `remove`, `secrets` or `verify`: standard output is then exactly one JSON object (`status` `ok`, `failed` or `usage-error`, `exitCode`, and on failure `reason` and `step`), and the human text goes to standard error. Act on `reason`, never on the text: `missing-secrets` comes with `missingSecrets` (the names to set), a successful deploy with `resources` and `publicOrigin`, `smoke` with `evidence` (absolute path) and `tests`. The other codes are listed in [troubleshooting.md](troubleshooting.md).
+
+```sh
+npm run deploy --silent -- --target cloudflare --stage "$STAGE" --json > deploy.json
+```
 
 ## 3. Deploy a production stage
 
