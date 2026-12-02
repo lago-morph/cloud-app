@@ -21,6 +21,11 @@
  * instructions and exit 1, plan-setup-wizard §3.2). Every command here runs with the four Cloudflare
  * settings empty, so no run reads or uses a Cloudflare token of the operator's environment
  * (compliance.md §2, DEC-0604).
+ *
+ * `doctor` and `setup` (PL-38, PL-39; DEC-0958, DEC-0959): `doctor` changes nothing, so it runs with
+ * the local commands and must succeed. `setup` writes in the app (it adds `.env.cloudflare` to
+ * `.gitignore`, as `cloudflare-setup` does), so it runs after `smoke`, with the dispatched commands,
+ * and must succeed in both forms; without `--install-browser` it never installs a browser.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tag } from "../../harness/index.js";
@@ -32,13 +37,13 @@ type Form = "npx" | "npm";
 const FORMS: readonly Form[] = ["npx", "npm"];
 
 /** Commands that run fully locally: they must succeed. */
-const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "probe", "version-check"] as const;
+const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "probe", "version-check", "doctor"] as const;
 /**
  * Commands that need a cloud, a token or the npm registry: dispatched only (the cloud ones with
  * `--target local`, `upgrade` with a version npm does not have, `cloudflare-setup` with no token).
  * A label's first word is the command.
  */
-const CLOUD_COMMANDS = ["deploy", "deploy --start", "remove", "stop", "start", "setup-account", "check-login", "upgrade", "cloudflare-setup"] as const;
+const CLOUD_COMMANDS = ["deploy", "deploy --start", "remove", "stop", "start", "setup-account", "check-login", "upgrade", "cloudflare-setup", "setup"] as const;
 
 /** A version `upgrade` cannot find on npm, so it changes nothing. */
 const NO_SUCH_RELEASE = "0.0.0-compliance.no-such-release";
@@ -67,6 +72,8 @@ const ARGS: Readonly<Record<string, readonly string[]>> = {
   "setup-account": ["--target", "local"],
   "check-login": ["--target", "local", "--stage", "local"],
   "version-check": [],
+  doctor: [],
+  setup: [],
   upgrade: [NO_SUCH_RELEASE],
   "cloudflare-setup": [],
 };
@@ -192,6 +199,15 @@ if (isLocal()) {
         expect(r?.output).toContain("CLOUDFLARE_API_TOKEN=\nCLOUDFLARE_ACCOUNT_ID=\n");
         expect(r?.output).toContain("/nonexistent/compliance-cli-ac-001/cloudflare");
         expect(r?.output).toContain("continue prototype setup");
+      }
+    });
+
+    it(tag("CLI-AC-001", "setup (no flag) succeeds in both forms and installs no browser"), () => {
+      for (const form of FORMS) {
+        const r = results.get(`${form} setup`);
+        expect(r?.status, `${form} setup:\n${r?.output.slice(-2000) ?? ""}`).toBe(0);
+        expect(r?.output).not.toMatch(/installing the pinned Chromium/);
+        expect(r?.output).toContain("setup: readiness now:");
       }
     });
 
