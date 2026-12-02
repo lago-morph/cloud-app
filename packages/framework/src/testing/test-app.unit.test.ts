@@ -107,6 +107,52 @@ describe("createTestApp", { timeout: 60_000 }, () => {
     expect(await code(await without.request("/api/secret"))).toBe("SEC.MISSING");
   });
 
+  it("gives a declared generated secret a fresh value of its declared bytes unless the secrets option sets it (SEC-REQ-006)", async () => {
+    const generatedApp = defineApp({
+      name: "testappgen",
+      config: {},
+      secrets: ["apiKey", { name: "signingKey", generate: { bytes: 48 } }],
+      tables: {},
+      routes: (api) => {
+        api.get("/key", async (c) => c.json({ value: await c.var.secrets.get("signingKey") }));
+        api.get("/api-key", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
+      },
+    });
+    const first = await createTestApp(generatedApp);
+    apps.push(first);
+    const value = ((await (await first.request("/api/key")).json()) as { value: string }).value;
+    expect(Buffer.from(value, "base64url")).toHaveLength(48);
+    // A plain secret is still missing without the option.
+    expect(await code(await first.request("/api/api-key"))).toBe("SEC.MISSING");
+    const second = await createTestApp(generatedApp);
+    apps.push(second);
+    expect(((await (await second.request("/api/key")).json()) as { value: string }).value).not.toBe(value);
+    const given = await createTestApp(generatedApp, { secrets: { signingKey: "fixed-for-test" } });
+    apps.push(given);
+    expect(await (await given.request("/api/key")).json()).toEqual({ value: "fixed-for-test" });
+  });
+
+  it("WP-05 evaluator: generated secrets at 16 and 256 bytes get exactly that many; 15 or 257 is refused as CORE.MISCONFIGURED (PAR-504, PAR-505)", async () => {
+    const bounded = defineApp({
+      name: "testappbounds",
+      config: {},
+      secrets: [{ name: "minKey", generate: { bytes: 16 } }, { name: "maxKey", generate: { bytes: 256 } }],
+      tables: {},
+      routes: (api) => {
+        api.get("/lengths", async (c) =>
+          c.json({ min: Buffer.from(await c.var.secrets.get("minKey"), "base64url").length, max: Buffer.from(await c.var.secrets.get("maxKey"), "base64url").length }),
+        );
+      },
+    });
+    const t = await createTestApp(bounded);
+    apps.push(t);
+    expect(await (await t.request("/api/lengths")).json()).toEqual({ min: 16, max: 256 });
+    for (const bytes of [15, 257]) {
+      const wrong = defineApp({ name: "testappwrong", config: {}, secrets: [{ name: "badKey", generate: { bytes } }], tables: {}, routes: () => undefined });
+      await expect(createTestApp(wrong), String(bytes)).rejects.toMatchObject({ code: "CORE.MISCONFIGURED" });
+    }
+  });
+
   it("returns log entries in order, with the request ID", async () => {
     const t = await open();
     await t.request("/api/log");

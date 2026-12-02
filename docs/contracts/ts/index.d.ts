@@ -27,7 +27,7 @@ export type {
 } from "./files";
 export { configString, configInteger, configBoolean, configStringList } from "./config";
 export type { ConfigDeclaration, ConfigKey, ConfigService } from "./config";
-export type { SecretsService } from "./secrets";
+export type { GeneratedSecret, SecretDeclaration, SecretNames, SecretsService } from "./secrets";
 export type { LogService, Severity } from "./log";
 export { requireUser, requireAdmin, requireCurrentUser } from "./auth";
 export type { AccessLevel, CurrentUser, LoggedInUser } from "./auth";

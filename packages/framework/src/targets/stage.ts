@@ -24,7 +24,7 @@ import type { LoginProvider } from "../auth/login-provider.js";
 import { createKv } from "../kv/service.js";
 import { createFilesService, type FilesStore, type TicketIssuer } from "../files/service.js";
 import { createFrameworkSecrets, createSecretsService, type SecretReader } from "../secrets/service.js";
-import type { FrameworkSecretName } from "../secrets/names.js";
+import { declaredSecretNames, type FrameworkSecretName } from "../secrets/names.js";
 import { requestLogFactory } from "../log/request.js";
 import type { LogSink } from "../log/writer.js";
 import type { LogService } from "../log/public.js";
@@ -104,7 +104,7 @@ function requestLog(deployment: ResolvedConfig["deployment"], options: StageOpti
 export function assembleStage<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): Hono<RuntimeEnv> {
   const { resolved } = options;
   const deployment = resolved.deployment;
-  const declared = defined.definition.secrets as readonly string[];
+  const declared = declaredSecretNames(defined.definition.secrets);
   const config = createConfigService(resolved);
 
   const frameworkSecrets = (env: Env, log?: LogService) =>

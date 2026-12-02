@@ -12,14 +12,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** leave routes open where no sign-in is needed (no guard); public sign-up or another provider is a blocked requirement.
 - **Status:** planned for 0.2.0.
 
-## LIM-05 No generated app secrets; no list of which secrets are set
-
-<!-- limit: LIM-05 · removed-by: WP-05 · decisions: DEC-0854..DEC-0861 -->
-
-- **Cannot:** have the framework generate a random secret for the app, or show which declared secrets a stage has ([secrets.md](secrets.md)).
-- **Instead:** the owner sets each secret with `secrets set`; the first `deploy` names the missing ones.
-- **Status:** planned for 0.2.0.
-
 ## LIM-06 No scheduled jobs
 
 <!-- limit: LIM-06 · removed-by: WP-09 · decisions: DEC-0886..DEC-0893 -->

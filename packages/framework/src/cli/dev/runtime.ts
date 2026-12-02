@@ -328,7 +328,7 @@ export function realDevDeps(): DevDeps {
   return {
     build: async (appDir) => {
       const built = await buildApp({ appDir, target: "local", stage: "local" });
-      return { app: built.deployment.app, ...(built.headers === undefined ? {} : { headers: built.headers }) };
+      return { app: built.deployment.app, generatedSecrets: built.generatedSecrets, ...(built.headers === undefined ? {} : { headers: built.headers }) };
     },
     ensureDevSecrets,
     migrate,

@@ -30,7 +30,8 @@ import { deriveUserId } from "../auth/user-id.js";
 import type { Role } from "../auth/roles.js";
 import type { CurrentUser } from "../auth/public.js";
 import { appUrl } from "./connect.js";
-import { checkSecretDeclarations, FRAMEWORK_SECRETS } from "../secrets/names.js";
+import { checkSecretDeclarations, declaredSecretNames, FRAMEWORK_SECRETS, generatedSecrets } from "../secrets/names.js";
+import { randomSecret } from "../secrets/dev-vars.js";
 import { LOCAL_FRAMEWORK_SECRETS, LOCAL_TICKET_KEY } from "../secrets/local-names.js";
 import { envSecretReader, type SecretReader } from "../secrets/service.js";
 import { createMemorySink } from "../log/memory.js";
@@ -202,7 +203,7 @@ function resolveTestConfig(defined: DefinedApp<ConfigDeclaration, string>, deplo
   const { framework, ...values } = config;
   const file = "createTestApp options.config";
   const stage = parseStageConfig(JSON.stringify({ values, framework: framework ?? {} }), file);
-  return resolveConfig({ deployment, declaration: defined.definition.config, secrets: defined.definition.secrets, file, config: stage });
+  return resolveConfig({ deployment, declaration: defined.definition.config, secrets: declaredSecretNames(defined.definition.secrets), file, config: stage });
 }
 
 /** A store whose every operation fails, for `unavailable: ["files"]`. */
@@ -398,6 +399,8 @@ export async function createTestAppWithInternals<C extends ConfigDeclaration, S 
     [secretLocation("local", FRAMEWORK_SECRETS.sessionKey)]: randomKey(),
     [secretLocation("local", LOCAL_TICKET_KEY)]: randomKey(),
   };
+  // A declared generated secret gets a fresh value of its length, as `dev` would generate (SEC-REQ-006); the secrets option wins.
+  for (const g of generatedSecrets(defined.definition.secrets)) secretEnv[secretLocation("local", g.name)] = randomSecret(g.bytes);
   for (const [name, value] of Object.entries(options.secrets ?? {})) secretEnv[secretLocation("local", name)] = value;
   const frameworkReader = envSecretReader(secretEnv, "local");
   const failingReader: SecretReader = async () => {

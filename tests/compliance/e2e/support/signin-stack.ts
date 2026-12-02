@@ -123,6 +123,8 @@ export async function startSignInStack(): Promise<SignInStack> {
             FRAMEWORK_FILES_BUCKET: text("reference-prodcheck-files"),
             SECRET_FRAMEWORK_SESSION_KEY: text(sessionKey),
             SECRET_API_KEY: text(`e2e-${crypto.randomUUID()}`),
+            // The reference app's generated secret, as deploy would write it (SEC-REQ-006).
+            SECRET_SIGNING_KEY: text(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")),
             AUTH: { type: "worker" as const, worker: "gate", exportName: "AuthApp" },
           },
         },

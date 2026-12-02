@@ -80,6 +80,22 @@ describe("dev (local.md §2)", () => {
     expect(received).toEqual(option);
   });
 
+  it("passes the app's declared generated secrets to the secret step on every start and names the ones generated (SEC-REQ-006)", async () => {
+    const calls: string[] = [];
+    const seen: unknown[] = [];
+    const { d, stop } = deps(calls, {
+      build: async () => ({ app: "one", generatedSecrets: [{ name: "signingKey", bytes: 32 }] }),
+      ensureDevSecrets: async (_dir, generated) => (seen.push(generated), ["signingKey"]),
+    });
+    const io = captureIo(tempAppDir());
+    const running = devCommand(d)([], io);
+    await new Promise((r) => setTimeout(r, 10));
+    stop.resolve();
+    expect(await running).toBe(0);
+    expect(seen).toEqual([[{ name: "signingKey", bytes: 32 }]]);
+    expect(io.out).toContain("dev: generated secrets in .dev.vars: signingKey\n");
+  });
+
   it("passes no pre-picked port to Wrangler (MIG-AC-002 root cause)", async () => {
     const calls: string[] = [];
     const { d, stop } = deps(calls);

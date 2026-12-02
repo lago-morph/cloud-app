@@ -47,7 +47,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   remove: { summary: "remove --target <t> --stage <s> [--confirm-production <s>]: remove a stage (a production stage is backed up first)", run: removeBinding },
   stop: { summary: "stop --target <t> --stage <s>: stop a stage; deploy leaves it stopped", run: stopBinding },
   start: { summary: "start --target <t> --stage <s>: start a stopped stage", run: startBinding },
-  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input", run: secretsBinding },
+  secrets: { summary: "secrets set <name> --target <t> --stage <s>: set a secret from standard input; secrets list --target <t> --stage <s>: which secrets are set, never values", run: secretsBinding },
   "setup-account": { summary: "setup-account --target <t>: one-time account setup", run: setupAccountBinding },
   "cloudflare-setup": { summary: "cloudflare-setup: the re-runnable Cloudflare setup (your one token, the account, everything the framework needs on it)", run: cloudflareSetupBinding },
   "check-login": { summary: "check-login --target <t> --stage <s>: automated real-login check on a production stage", run: checkLoginBinding },
