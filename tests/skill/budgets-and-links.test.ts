@@ -105,7 +105,7 @@ describe("SKILL: size budgets and links", () => {
     "local-development.md": ["configuration.md", "endpoint-and-page.md"],
     "log.md": ["notes-sql.md"],
     "owner-tasks.md": ["configuration.md"],
-    "pages-and-headers.md": ["endpoint-and-page.md"],
+    "pages-and-headers.md": ["endpoint-and-page.md", "page-and-headers.md"],
     "secrets.md": ["secrets.md"],
     "sql-and-migrations.md": ["notes-sql.md"],
     "testing.md": ["tests.md", "probe.md"],

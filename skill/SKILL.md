@@ -33,7 +33,6 @@ Read this page, then only the references your task needs (task map below).
 
 Check your requirements against these before you build; each entry in [limits.md](reference/limits.md) says what to do instead.
 
-- LIM-02 No security headers on the page; page headers can't be set.
 - LIM-03 Only Cloudflare-account members sign in; sign-in can't be turned off.
 - LIM-06 No scheduled jobs.
 - LIM-07 No custom domains.
@@ -74,7 +73,7 @@ Every `verify` diagnostic ends with `(read skill/reference/<file>.md)`; that fil
 
 ## Examples and templates
 
-Examples are whole files from the template and reference app, tested in CI: [endpoint-and-page](examples/endpoint-and-page.md), [notes-sql](examples/notes-sql.md), [status-kv](examples/status-kv.md), [files-tickets](examples/files-tickets.md), [admin-and-current-user](examples/admin-and-current-user.md), [secrets](examples/secrets.md), [configuration](examples/configuration.md), [tests](examples/tests.md), [probe](examples/probe.md). Start from the template, not from any other app.
+Examples are whole files from the template and reference app, tested in CI: [endpoint-and-page](examples/endpoint-and-page.md), [notes-sql](examples/notes-sql.md), [status-kv](examples/status-kv.md), [files-tickets](examples/files-tickets.md), [admin-and-current-user](examples/admin-and-current-user.md), [secrets](examples/secrets.md), [configuration](examples/configuration.md), [tests](examples/tests.md), [probe](examples/probe.md), [page-and-headers](examples/page-and-headers.md). Start from the template, not from any other app.
 
 A new app starts from the template: `npm create @lago-morph/prototype-app@latest <dir>` (`@next` for a release candidate), or `skill/scripts/scaffold <dir>` in the framework repository ([local-development.md](reference/local-development.md)); [templates/](templates/README.md) holds the files you fill in.
 

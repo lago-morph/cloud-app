@@ -18,6 +18,8 @@ import { d1MigrationDatabase, migrateLocal, type D1Like } from "../../mig/apply.
 import { ensureDevSecrets } from "../../secrets/local.js";
 import { ClientPortInUseError, type ClientServer, type DevDeps, type WorkerProcess } from "../commands/dev.js";
 import { createDevLogCapture } from "./logs.js";
+import { clientServerHeaders, HOP_BY_HOP, workerHeadersToSend } from "./headers.js";
+import { ADJUSTABLE_HEADERS } from "../../http/headers.js";
 import { devPaths, devServerReadyPort, isAllowedHost, LOOPBACK, readyLinePort } from "./plan.js";
 
 const require = createRequire(import.meta.url);
@@ -147,19 +149,24 @@ async function serveClientHtml(vite: ViteDevServer, res: ServerResponse, file: s
   res.end(html);
 }
 
-/** Hop-by-hop headers a proxy does not pass on. */
-const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer"]);
+/** Removes the security headers the client server pre-set: the Worker's answer carries its own (HTTP-REQ-009). */
+function clearPresetHeaders(res: ServerResponse): void {
+  for (const name of ADJUSTABLE_HEADERS) res.removeHeader(name);
+}
 
 /**
  * Sends the request to the Worker on its loopback port and pipes the answer back; a response with
- * the client-page marker is replaced by `clientPage()` (false: no entry page, 404). `Host` names the
- * Worker, as for the `/api` proxy; the Worker sees the URL on the public origin (`onPublicOrigin`).
+ * the client-page marker is replaced by `clientPage()` (false: no entry page, 404), keeping the
+ * Worker's headers other than the marker's body headers (security headers, DEC-0929). `Host` names
+ * the Worker, as for the `/api` proxy; the Worker sees the URL on the public origin (`onPublicOrigin`).
  */
 function forwardToWorker(req: IncomingMessage, res: ServerResponse, port: number, clientPage: () => boolean, fail: (error: unknown) => void): void {
   const headers: Record<string, string | string[]> = {};
   for (const [name, value] of Object.entries(req.headers)) if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
   headers.host = `${LOOPBACK}:${String(port)}`;
   const upstream = httpRequest({ host: LOOPBACK, port, method: req.method, path: req.url, headers }, (answer) => {
+    clearPresetHeaders(res);
+    for (const [name, value] of workerHeadersToSend(answer.headers)) res.setHeader(name, value);
     if (answer.headers[LOCAL_CLIENT_PAGE_HEADER] !== undefined) {
       answer.resume();
       if (clientPage()) return;
@@ -169,14 +176,13 @@ function forwardToWorker(req: IncomingMessage, res: ServerResponse, port: number
       return;
     }
     res.statusCode = answer.statusCode ?? 502;
-    for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && !HOP_BY_HOP.has(name)) res.setHeader(name, value);
     answer.pipe(res);
   });
   upstream.on("error", fail);
   req.pipe(upstream);
 }
 
-const startClient: DevDeps["startClient"] = async ({ root, cacheDir }) => {
+const startClient: DevDeps["startClient"] = async ({ root, cacheDir, headers }) => {
   const { createServer } = await import("vite");
   const pkgRoot = frameworkRoot();
   // Known once Vite has bound its port; no request arrives before that.
@@ -214,6 +220,9 @@ const startClient: DevDeps["startClient"] = async ({ root, cacheDir }) => {
               res.end("The Worker is not running yet\n");
               return;
             }
+            // The security headers on what Vite answers (the shell, client files) and what is
+            // forwarded to the Worker, as Cloudflare's `_headers` file sets them (HTTP-REQ-009).
+            for (const [name, value] of Object.entries(clientServerHeaders(req.url, headers))) res.setHeader(name, value);
             next();
           });
           // Runs after Vite's own middlewares (module transforms, static files): what is left is an
@@ -319,7 +328,7 @@ export function realDevDeps(): DevDeps {
   return {
     build: async (appDir) => {
       const built = await buildApp({ appDir, target: "local", stage: "local" });
-      return { app: built.deployment.app, generatedSecrets: built.generatedSecrets };
+      return { app: built.deployment.app, generatedSecrets: built.generatedSecrets, ...(built.headers === undefined ? {} : { headers: built.headers }) };
     },
     ensureDevSecrets,
     migrate,
