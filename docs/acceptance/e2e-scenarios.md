@@ -266,6 +266,22 @@ Pass:
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
 
+#### E2E-033 — App-chosen error responses reach the browser client
+Verifies: SYS-REQ-008, SYS-REQ-010
+Where: Local, cloud
+Origin: ai-proposed
+
+On the reference app (DEC-0846, DEC-0848, DEC-0849):
+1. Call `GET /api/ref/app-error`, whose route throws `AppError(502, { message, retryAfter })`, over HTTP, twice.
+2. Call the same route through the package's `/client` `api()` helper.
+
+Expected errors:
+- a route whose `AppError` body carries its own `requestId` (`/api/ref/app-error-own-id`, 422);
+- a framework error (`/api/errors/HTTP.NOT_FOUND`) through `api()`.
+
+Edge cases: an unknown `/api` path still answers the framework's 404 `ErrorResponse`.
+
+Pass: each HTTP response is 502 with exactly the route's body plus that request's own `requestId`, JSON, and `Cache-Control: no-store`; `api()` throws `ApiError` with code `HTTP.APP_ERROR`, status 502, the body (with its `requestId`) as `body` and that ID as `requestId`; the 422 keeps the app's `requestId`, and `api()` reports it as the request ID; the framework error is still `HTTP.NOT_FOUND` with its `ErrorResponse` as `body`; the unknown path is a schema-valid 404 `ErrorResponse`.
 #### E2E-025 — Pages, redirects and the client fallback outside `/api`
 Verifies: SYS-REQ-008
 Where: Local, cloud

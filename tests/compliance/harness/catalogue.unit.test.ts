@@ -136,8 +136,9 @@ describe("[COMPL-AC-002] the real documents", () => {
     // 16, plus E2E-017 (v0.2.0 setup, DEC-0763) and E2E-018 (sign-in, DEC-0764). E2E-019 (upgrade, DEC-0767) is retired (DEC-0804).
     // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19.
     // Then plus E2E-065 (probe, DEC-0914): 20. Then plus E2E-025 (pages outside /api, DEC-0833): 21.
-    // Then plus E2E-073 (security headers, DEC-0931): 22.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(22);
+    // Then plus E2E-033 (app error bodies, DEC-0849): 22. Then plus E2E-073 (security headers, DEC-0931): 23.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(23);
+    expect(ids).toContain("E2E-033");
     expect(ids).toContain("E2E-020");
     expect(ids).toContain("E2E-025");
     expect(ids).not.toContain("E2E-019");
@@ -151,8 +152,9 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus SKILL-AC-009 (--force keeps every existing file, DEC-0818): 140.
     // Then plus HTTP-AC-008 (the server html helper, DEC-0838): 141.
     // Then plus CLI-AC-010 (probe, DEC-0914): 142.
-    // Then plus HTTP-AC-009 and HTTP-AC-010 (security headers, DEC-0931): 144.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(144);
+    // Then plus HTTP-AC-009 (app errors, DEC-0846): 143.
+    // Then plus HTTP-AC-010 and HTTP-AC-011 (security headers, DEC-0931): 145.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(145);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");

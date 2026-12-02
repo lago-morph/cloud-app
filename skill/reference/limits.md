@@ -12,14 +12,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** leave routes open where no sign-in is needed (no guard); public sign-up or another provider is a blocked requirement.
 - **Status:** planned for 0.2.0.
 
-## LIM-04 Four error codes for app errors; the browser reads only the error envelope
-
-<!-- limit: LIM-04 · removed-by: WP-04 · decisions: DEC-0846..DEC-0853 -->
-
-- **Cannot:** throw an error with another status or a body of your own; `api()` in the browser cannot read a body that is not the framework's error envelope ([http-and-validation.md](http-and-validation.md)).
-- **Instead:** throw one of the four codes, or return the response you need from the handler yourself.
-- **Status:** planned for 0.2.0.
-
 ## LIM-05 No generated app secrets; no list of which secrets are set
 
 <!-- limit: LIM-05 · removed-by: WP-05 · decisions: DEC-0854..DEC-0861 -->
