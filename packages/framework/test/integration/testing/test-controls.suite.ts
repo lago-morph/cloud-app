@@ -168,6 +168,23 @@ export function defineTestControlsSuite(dialect: Dialect): void {
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe("SQL.INVALID_VALUE");
     });
 
+    // Added by the WP-08 evaluator, from DEC-0879 "Access" (state-changing requests pass the forgery
+    // check) and AUTH-REQ-007's purpose: a page on another site that the developer visits must not
+    // be able to wipe the local data or move the clock with an anonymous cross-site POST (a
+    // `text/plain` fetch needs no preflight). Expected: refused as AUTH.REQUEST_FORGERY, nothing changed.
+    it(tag("CORE-AC-010", `an anonymous reset or clock POST from another origin is refused (AUTH.REQUEST_FORGERY) and changes nothing ${on}`), async () => {
+      const a = await open();
+      await a.request("/api/fill", { method: "POST" });
+      clock.useRealTime();
+      for (const [path, body] of [["/api/__framework/test/reset", "{}"], ["/api/__framework/test/clock", JSON.stringify({ advance: 86_400_000 })]] as const) {
+        const res = await a.request(path, { method: "POST", headers: { origin: "http://evil.example", "content-type": "text/plain" }, body });
+        expect(res.status, `${path}: ${await res.clone().text()}`).toBe(403);
+        expect(((await res.json()) as { error: { code: string } }).error.code).toBe("AUTH.REQUEST_FORGERY");
+      }
+      expect(await state(a)).toMatchObject({ owners: ["Ann"], pets: ["Pup", "Rex"], kv: "v", files: 2 });
+      expect(clock.offset).toBe(0);
+    });
+
     it(`an unknown table key in the seed is refused and nothing is cleared ${on}`, async () => {
       const a = await open();
       await a.request("/api/fill", { method: "POST" });

@@ -7,6 +7,11 @@
  * a URL (refused before anything is sent); 127.0.0.1 and [::1] (allowed); a 404 (a server without
  * controls: a deployed stage or an older framework); an error envelope; a Date and a number for
  * `set`; a negative step (refused before sending); no seed and an empty seed.
+ * Added by the WP-08 evaluator (from CORE-REQ-009 and testing.d.ts `localTestControls`): base
+ * URLs that only look local (a loopback name as a subdomain, as userinfo, after a backslash or a
+ * fragment; `localhost.`; 0.0.0.0; an IPv4-mapped IPv6 loopback; another scheme; no scheme) are
+ * refused before sending; a redirect from the server is never followed (it would let a local URL
+ * lead elsewhere).
  */
 import { describe, expect, it } from "vitest";
 import { tag } from "../../../../tests/support/tags.js";
@@ -42,6 +47,45 @@ describe("localTestControls", () => {
       expect(sent).toEqual([]);
     }
     expect(() => localTestControls("https://notes-prod.example.workers.dev")).toThrow(/only.*local `dev` server/);
+  });
+
+  it(tag("CORE-AC-010", "refuses, before sending anything, base URLs that only look like the local server"), () => {
+    for (const url of [
+      "http://localhost.evil.example:5173",
+      "http://127.0.0.1.nip.io:5173",
+      "http://localhost@evil.example:5173",
+      "http://localhost:5173@evil.example/",
+      "http://evil.example\\@localhost:5173",
+      "http://evil.example#@localhost:5173",
+      "http://localhost.:5173",
+      "http://0.0.0.0:5173",
+      "http://[::ffff:127.0.0.1]:5173",
+      "ws://localhost:5173",
+      "file:///localhost",
+      "//localhost:5173",
+      "localhost:5173",
+    ]) {
+      const { sent, fetch } = fakeFetch();
+      expect(() => createLocalTestControls(url, fetch), url).toThrow(/only.*local `dev` server/);
+      expect(sent, url).toEqual([]);
+    }
+  });
+
+  it(tag("CORE-AC-010", "never follows a redirect: it asks fetch not to, and a 3xx answer rejects without a second request"), async () => {
+    const inits: (RequestInit | undefined)[] = [];
+    const urls: string[] = [];
+    const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      urls.push(String(input));
+      inits.push(init);
+      return new Response(null, { status: 302, headers: { location: "https://notes-prod.example.workers.dev/api/__framework/test/reset" } });
+    };
+    const controls = createLocalTestControls("http://localhost:5173", fetch);
+    await expect(controls.resetState()).rejects.toThrow(/302/);
+    await expect(controls.clock.advance(1)).rejects.toThrow(/302/);
+    await expect(controls.clock.now()).rejects.toThrow(/302/);
+    expect(urls).toHaveLength(3);
+    for (const url of urls) expect(url.startsWith("http://localhost:5173/api/__framework/test/"), url).toBe(true);
+    for (const init of inits) expect(init?.redirect).toBe("manual");
   });
 
   it("accepts localhost, 127.0.0.1 and [::1] on any port, and ignores a trailing path", async () => {

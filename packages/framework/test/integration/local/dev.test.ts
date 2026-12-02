@@ -187,6 +187,30 @@ describe("local test controls under dev, on workerd (CORE-REQ-009)", () => {
     expect((await json("/api/state")).body).toEqual({ rows: 1, kv: null, file: null });
     expect((await json("/api/__framework/test/reset", {})).status).toBe(200);
   });
+
+  // Added by the WP-08 evaluator, from DEC-0879 "Access" and AUTH-REQ-007's purpose: the local
+  // server listens on loopback, but any site the developer visits can send it an anonymous
+  // cross-site POST (`text/plain`, no preflight; a DNS-rebound name also carries a foreign Origin).
+  // The controls must refuse a POST whose Origin is not the local server's, or that has none.
+  it(tag("CORE-AC-010", "a reset or clock POST from another origin, or with no Origin, is refused (AUTH.REQUEST_FORGERY) and changes nothing"), async () => {
+    if (dev === undefined) throw new Error("dev did not start");
+    const port = dev.port;
+    expect((await json("/api/state", {})).status).toBe(204);
+    expect((await json("/api/__framework/test/clock", { real: true })).status).toBe(200);
+    const attempts: { path: string; body: string; headers: Record<string, string> }[] = [];
+    for (const headers of [{ origin: "http://evil.example", "content-type": "text/plain" }, { "content-type": "text/plain" }]) {
+      attempts.push({ path: "/api/__framework/test/reset", body: "{}", headers });
+      attempts.push({ path: "/api/__framework/test/clock", body: JSON.stringify({ set: Date.UTC(2001, 0, 1) }), headers });
+    }
+    for (const { path, body, headers } of attempts) {
+      const res = await http(port, path, { method: "POST", headers, body });
+      expect(res.status, `${path} ${JSON.stringify(headers)}: ${res.body}`).toBe(403);
+      expect((JSON.parse(res.body) as { error: { code: string } }).error.code).toBe("AUTH.REQUEST_FORGERY");
+    }
+    expect((await json("/api/state")).body).toMatchObject({ rows: 1, kv: "kept", file: "kept" });
+    expect(Math.abs(((await json("/api/clock")).body["now"] as number) - Date.now())).toBeLessThan(60_000);
+    expect((await json("/api/__framework/test/reset", {})).status).toBe(200);
+  });
 });
 
 describe("consistent local origin (LOCAL-REQ-004)", () => {
