@@ -1,54 +1,106 @@
 /**
  * What the demo `Recorder` (demo.ts) keeps when forwarding a request throws (root-cause record
- * ai/review/rc02-feedback/04-rc03/diagnoses/demo-ac-008-one-off.md, link 4): the error's name,
- * message, cause and stack, so that a failing assertion on a status 0 says which hop broke and why.
+ * ai/review/rc02-feedback/04-rc03/diagnoses/demo-ac-008-one-off.md, link 4), so that a failing
+ * assertion on a status 0 says which hop broke and why.
  *
  * The text goes into assertion messages, which reach the public CI job log and the test's report.
- * It therefore keeps no query string, origin, cookie, token or request body (the ca-cvw.41
- * evaluation, B-1): a URL is reduced to its path, any `?query` is dropped, and the values of
- * credential-bearing header lines and request-data lines in Playwright's call log are redacted.
+ * A denylist of secret shapes could not be made safe (the ca-cvw.43 evaluation, B-1 to B-4:
+ * Playwright's coloured call log lists every request and response header, cookies included), so
+ * this keeps an allowlist only:
+ * - the error's name and `code`;
+ * - the first line of its message, without ANSI codes, with every URL reduced to its path, every
+ *   query, fragment and userinfo removed, and the line cut before anything quoted, bracketed,
+ *   `name=value`-like or credential-like;
+ * - its stack frames, reduced to `file:line`;
+ * - the name and `code` of each cause (up to 3 deep), never their messages.
+ * Playwright's call log, header lines, cookies and bodies are never kept. The method and path of
+ * the request come from the Recorder itself (`describeRecorded`).
  */
 
-const MAX_LENGTH = 4000;
+const MAX_LINE = 300;
+const MAX_FRAMES = 10;
 const MAX_CAUSE_DEPTH = 3;
-const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>()]+/gi;
-const QUERY_PATTERN = /\?[^\s"'<>()]*/g;
-const SENSITIVE_LINE = /^(\s*(?:-\s*)*)(cookie|set-cookie|authorization|proxy-authorization|[\w-]*(?:token|secret|key|session|password)[\w-]*|post data|request body|body)\s*:.*$/gim;
-const BEARER = /\b(Bearer|Basic)\s+\S+/gi;
+const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
+/** The line is cut at the first of these: quoted or bracketed text, `name=value`, `;`-lists. */
+const CUT_AT_CHAR = /["'`{}[\]=;<>]/;
+/** …and at the first credential word, should one appear outside the above. */
+const CUT_AT_WORD = /\b(?:set-cookie|cookie|authorization|proxy-authorization|bearer|basic|token|password|secret)\b/i;
 
-/** Removes origins, query strings and credential or body values from `text`. */
-function redact(text: string): string {
-  return text
-    .replace(URL_PATTERN, (url) => {
-      try {
-        return new URL(url).pathname;
-      } catch {
-        return "<url>";
-      }
-    })
-    .replace(QUERY_PATTERN, "")
-    .replace(SENSITIVE_LINE, "$1$2: <redacted>")
-    .replace(BEARER, "$1 <redacted>");
+function stripAnsi(text: string): string {
+  return text.replace(ANSI, "");
 }
 
-function describe(error: unknown, depth: number): string {
-  if (!(error instanceof Error)) return String(error);
-  const code = (error as { code?: unknown }).code;
-  const lines = [`${error.name}: ${error.message}${typeof code === "string" || typeof code === "number" ? ` (code ${String(code)})` : ""}`];
-  const frames = (error.stack ?? "").split("\n").filter((line) => /^\s+at\s/.test(line));
-  if (frames.length > 0) lines.push(...frames);
-  if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH) lines.push(`cause: ${describe(error.cause, depth + 1)}`);
-  return lines.join("\n");
+/** Removes any query or fragment from a path or path-like token. */
+function withoutQuery(token: string): string {
+  const end = token.search(/[?#]/);
+  return end === -1 ? token : token.slice(0, end);
 }
 
-/** The name, message (with its `code`), stack frames and causes of `error`, without secrets. */
+/** A whitespace-free token, with a URL (with or without a scheme) reduced to its path. */
+function cleanToken(token: string): string {
+  let t = token;
+  const authority = t.indexOf("//");
+  if (authority !== -1 && /^[a-z][a-z0-9+.-]*:$|^$/i.test(t.slice(0, authority).replace(/^\W+/, ""))) {
+    const rest = t.slice(authority + 2);
+    const slash = rest.indexOf("/");
+    t = `${t.slice(0, authority).replace(/[a-z][a-z0-9+.-]*:$/i, "")}${slash === -1 ? "" : rest.slice(slash)}`;
+  }
+  t = withoutQuery(t);
+  return t.includes("@") ? "<…>" : t;
+}
+
+/** The first line of `text`, kept only as far as it is safe to show. */
+function safeFirstLine(text: string): string {
+  const first = (stripAnsi(text).split(/\r?\n/)[0] ?? "").trim();
+  let line = first
+    .split(/(\s+)/)
+    .map((part) => (/^\s+$/.test(part) ? part : cleanToken(part)))
+    .join("");
+  for (const pattern of [CUT_AT_CHAR, CUT_AT_WORD]) {
+    const at = line.search(pattern);
+    if (at !== -1) line = `${line.slice(0, at).trimEnd()} …`;
+  }
+  line = line.trim();
+  return line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line;
+}
+
+function safeName(error: Error): string {
+  const name = stripAnsi(String(error.name)).replace(/[^\w.$-]/g, "");
+  return name === "" ? "Error" : name;
+}
+
+function codeSuffix(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if ((typeof code !== "string" && typeof code !== "number") || !/^[\w.-]{1,40}$/.test(String(code))) return "";
+  return ` (code ${String(code)})`;
+}
+
+/** A stack line reduced to `at file:line`, or undefined when it has no file location. */
+function safeFrame(line: string): string | undefined {
+  if (!/^\s+at\s/.test(line)) return undefined;
+  const match = /([^\s()]+?):(\d+)(?::\d+)?\)?\s*$/.exec(stripAnsi(line));
+  if (match === null) return undefined;
+  let file = withoutQuery((match[1] ?? "").replace(/^file:\/\//, ""));
+  if (file.includes("://") || file.includes("@")) return undefined;
+  file = file.replace(/[^\w./\\:-]/g, "");
+  return `    at ${file}:${match[2] ?? ""}`;
+}
+
+/** The allowlisted description of a thrown value (see the file comment). */
 export function describeFetchError(error: unknown): string {
-  const text = redact(describe(error, 0));
-  return text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text;
+  if (!(error instanceof Error)) return safeFirstLine(String(error));
+  const lines = [`${safeName(error)}: ${safeFirstLine(error.message)}${codeSuffix(error)}`];
+  const frames = (error.stack ?? "").split("\n").map(safeFrame).filter((f): f is string => f !== undefined);
+  lines.push(...frames.slice(0, MAX_FRAMES));
+  let cause: unknown = error.cause;
+  for (let depth = 0; cause !== undefined && cause !== null && depth < MAX_CAUSE_DEPTH; depth += 1) {
+    lines.push(`cause: ${cause instanceof Error ? safeName(cause) : typeof cause}${codeSuffix(cause)}`);
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return lines.join("\n");
 }
 
 /** A recorded request as `METHOD /path STATUS`, the path without its query, plus the kept error. */
 export function describeRecorded(r: { readonly method: string; readonly path: string; readonly status: number; readonly error?: string }): string {
-  const path = r.path.replace(QUERY_PATTERN, "");
-  return `${r.method} ${path} ${String(r.status)}${r.error === undefined ? "" : ` (no response: ${r.error})`}`;
+  return `${r.method} ${withoutQuery(r.path)} ${String(r.status)}${r.error === undefined ? "" : ` (no response: ${r.error})`}`;
 }

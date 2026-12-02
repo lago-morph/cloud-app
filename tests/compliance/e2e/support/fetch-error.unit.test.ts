@@ -32,14 +32,13 @@ function playwrightError(): Error {
 }
 
 describe("describeFetchError (DEMO-AC-008 diagnostics)", () => {
-  it("keeps the error's name, message, cause and stack", () => {
+  it("keeps the error's name, the first line of its message, its stack frames as file:line, and the cause's name and code", () => {
     const text = describeFetchError(playwrightError());
-    expect(text).toContain("FetchError");
-    expect(text).toContain("read ECONNRESET");
-    expect(text).toContain("socket hang up");
-    expect(text).toContain("code ECONNRESET");
-    expect(text).toContain("at Recorder.start (/repo/tests/compliance/e2e/support/demo.ts:306:40)");
-    expect(text).toContain("DELETE /api/posts/abc");
+    expect(text).toContain("FetchError: apiRequestContext._wrapApiCall: read ECONNRESET");
+    expect(text).toContain("at /repo/tests/compliance/e2e/support/demo.ts:306");
+    expect(text).toContain("cause: Error (code ECONNRESET)");
+    expect(text).not.toContain("socket hang up");
+    expect(text).not.toContain("Call log");
   });
 
   it("keeps no query string, cookie, token, request body or origin", () => {
@@ -51,6 +50,36 @@ describe("describeFetchError (DEMO-AC-008 diagnostics)", () => {
 
   it("describes a thrown value that is not an Error", () => {
     expect(describeFetchError("timed out after /api/x?code=SECRETCODE")).toBe("timed out after /api/x");
+  });
+});
+
+describe("describeFetchError keeps an allowlist only (ca-cvw.43 evaluation B-1 to B-4)", () => {
+  it("drops an ANSI-coloured multi-line Playwright call log, its cookies and auth headers, and keeps the diagnosis", () => {
+    const red = (s: string): string => `\u001b[31m${s}\u001b[39m`;
+    const dim = (s: string): string => `\u001b[2m${s}\u001b[22m`;
+    const cause = Object.assign(new Error("connect ECONNREFUSED cookie=CAUSECOOKIE"), { name: "SystemError", code: "ECONNREFUSED" });
+    const error = Object.assign(
+      new Error(
+        [
+          red("route.fetch: socket hang up at http://127.0.0.1:5173/api/posts/abc?code=SECRETCODE"),
+          dim("Call log:"),
+          dim("  - → DELETE http://127.0.0.1:5173/api/posts/abc?code=SECRETCODE"),
+          dim("    - cookie: session_local=SESSIONSECRET"),
+          dim("    - Authorization: Bearer BEARERSECRET"),
+          dim("    - x-whatever-auth: CUSTOMSECRET"),
+          dim("  - ← 200 OK"),
+          dim("    - set-cookie: session_local=SETCOOKIESECRET; HttpOnly"),
+        ].join("\n"),
+        { cause },
+      ),
+      { name: "Error", code: "ECONNRESET" },
+    );
+    error.stack = `Error: ${error.message}\n    at Recorder.start (file:///repo/tests/compliance/e2e/support/demo.ts:320:38)\n    at async Promise.all (index 0)`;
+    const text = describeFetchError(error);
+    for (const secret of ["SECRETCODE", "SESSIONSECRET", "BEARERSECRET", "CUSTOMSECRET", "SETCOOKIESECRET", "CAUSECOOKIE", "127.0.0.1"]) expect(text).not.toContain(secret);
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("Call log");
+    expect(text).toBe("Error: route.fetch: socket hang up at /api/posts/abc (code ECONNRESET)\n    at /repo/tests/compliance/e2e/support/demo.ts:320\ncause: SystemError (code ECONNREFUSED)");
   });
 });
 
