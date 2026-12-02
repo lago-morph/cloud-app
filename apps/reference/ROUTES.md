@@ -51,6 +51,19 @@ Every other path outside `/api` that is not a static file of the client: a navig
 | `GET /levels/admin`, `POST /levels/admin` | admin | `{ level, id }` | AUTH-AC-004, E2E-005, E2E-013 |
 | `GET /levels/current` | none as middleware; the handler calls `requireCurrentUser(c)` | `{ level, id }`; anonymous → 401 `AUTH.UNAUTHENTICATED` | AUTH-AC-004 |
 
+## App-verified sign-in (AUTH-REQ-012, AUTH-REQ-013; E2E-077, E2E-078; DEC-0939)
+
+The committed app signs in with Cloudflare (`src/server/auth-mode.ts`: `"cloudflare"`). E2E-077 and E2E-078 run copies with that file set to `"none"` or `"app"`. These routes exist in every mode; only a copy with `auth: "app"` can sign in (otherwise `signIn` answers 500 `CORE.MISCONFIGURED`). The app keeps its own accounts (a salted PBKDF2 hash per username in KV), its own admin list (KV) and its own lockout (`MAX_FAILURES` = 5 wrong passwords in a row lock the name for `LOCK_MS` = 15 minutes on `c.var.clock`). Every route marked **sign-in** has `signInRoute()`: `Cache-Control: no-store`, and a POST whose `Origin` is not the public origin gets 403 `AUTH.REQUEST_FORGERY` before the handler runs.
+
+| Method and path | Access | Does | Response | For |
+| --- | --- | --- | --- | --- |
+| `POST /ref/accounts` | sign-in | Body `{ username, password, displayName? }` (username `^[a-z0-9][a-z0-9._-]{0,31}$`, password 8–200 characters); creates the account | 201 `{ username }`; taken: 409 `HTTP.CONFLICT` | E2E-078 |
+| `POST /ref/signin` | sign-in | Body `{ username, password }`; checks them, then `c.var.session.signIn({ id: username, level, displayName })`, level `admin` when the name is in the app's admin list | `{ user }`; wrong name or password: 401 `{ message: "wrong username or password" }` (one answer for both); locked: 429 | E2E-078, AUTH-AC-018, AUTH-AC-020 |
+| `POST /ref/signout` | sign-in | `c.var.session.signOut()` | 204 | E2E-078 |
+| `POST /ref/admins` | admin | Body `{ username }`; adds the name to the app's admin list (it takes effect at that person's next sign-in) | 204 | E2E-078 |
+| `GET /signin` (page) | sign-in | The sign-in form | 200 HTML | E2E-078 (browser) |
+| `POST /signin` (page) | sign-in | The form post (`username`, `password`), as `POST /ref/signin` | 303 `Location: /status`; failure: 401 or 429 HTML | E2E-078 (browser) |
+
 ## Error routes (HTTP-AC-002, HTTP-AC-007, CORE-AC-008, E2E-013)
 
 One literal route per catalogue code that has an HTTP status: `/errors/<CODE>` (for example `GET /errors/SQL.CONFLICT`). There are no path parameters, so the route path in the HTTP-REQ-007 log entry equals the request path. App code may throw only the CORE-REQ-007 codes (`app-error-codes`), so every other code is raised by the framework itself, by really doing what causes it.
