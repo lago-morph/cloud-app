@@ -4,7 +4,7 @@ Diagnosis for 0.2.0-rc03. Form: `skill/templates/ROOT-CAUSE.md`, full lane, sect
 
 ## Full lane
 
-- **Status:** awaiting review
+- **Status:** reviewed — accepted
 
 ### Symptom
 
@@ -96,4 +96,30 @@ The same race can hit any compliance file that runs the CLI (E7: `example-pages.
 
 ### Review
 
-<written by the reviewer, who did not find this cause: `accepted` or `rejected`, with reasons>
+Reviewer: root-cause reviewer subagent (did not diagnose this failure or write the code), 2026-12-02.
+
+**Verdict: accepted.**
+
+What I checked myself:
+
+- **Symptom:** `gh run view 46884680485 --attempt 1 --job 143472731123 --log`. The message is at log line 1308. `scaffold.test.ts` finished at 12:58:41.10 (33 137 ms; its two tests took 16.6 s and 16.5 s). `commands.test.ts` finished at 12:59:54.47 (403 455 ms). Attempt 2 succeeded in all jobs.
+- **E2:** I reproduced it in a scratch directory, with `build.mjs` importing `{ bundleWorker }` from an empty `bundle.js`. Node gives exactly `SyntaxError: The requested module './bundle.js' does not provide an export named 'bundleWorker'`.
+- **E3 (the writer):**
+  - `skill/scripts/scaffold.mjs:19-28` runs `npm pack` without `--ignore-scripts`. `prepack` = `npm run build && node scripts/bundle-skill.mjs`, and `build` = `tsc -p tsconfig.build.json` with `outDir: dist` and no temporary directory.
+  - No other writer of `packages/framework/dist` exists during the vitest run. The other `npm pack` callers use `--ignore-scripts` or pack other packages. The framework's type checks force `noEmit` (`test/fixtures/support/typecheck.ts:11`). The harness builds `dist` once before any runner (`driver.ts:440`). The runner selections run one after another (`driver.ts:489-503`, `await` in a `for` loop), so no Playwright run overlaps the vitest run.
+- **E5 (the window):** I repeated it on this host. A tight reader on `dist/build/bundle.js` ran while `npm pack` ran 3 times in `packages/framework`: `{"reads":17784801,"empty":8,"partial":0}`. The empty reads came at 14:09:58, 14:10:24 and 14:10:42 UTC, one burst during each of the three packs (08:09:42, 08:10:04, 08:10:27 local, UTC−6). No read was partial and non-empty. So every pack's rebuild empties the file for a moment, as the record says.
+- **E7:** run 42437101662 at head `f996f70c`. There `skill/scripts/scaffold` also runs `npm pack` without `--ignore-scripts`, and `prepack` is the same. `example-pages.test.ts` failed (`SecretsSetUsageError`, the same message shape). That file took 408 ms and ended at 02:14:26.38. `scaffold.test.ts` (17 918 ms) ended at 02:14:27.51, so its window began at about 02:14:09.6. The failure lies inside that window. Supported.
+
+**The timing link (E6).** The record is right that no per-command timestamp exists; I found none in the log either. The link does not rest on the estimate alone, though, because the explanation is the only one that fits. The message needs a `bundle.js` that is empty, or has no export, at the moment it is read (E2). The only thing that empties it during the run is a pack rebuild (E3 and E5, checked above). So the read must have fallen inside a scaffold rebuild. The estimate (`npm dev` at about 12:58–12:59) agrees with that, and E7 shows the same race with an exact time match. I accept the link on this basis.
+
+Alternatives: WP-17, a stale dist, a missing export, and Vite are ruled out with evidence. Load is correctly treated as widening the window, not as the cause.
+
+Fix: it addresses the cause by removing the writer from the shared dist, not by guarding one reader. Retry and longer timeouts are correctly rejected. Two notes for the fixer:
+
+1. **The red test.** The Verification plan's reproduction (a reader racing a scaffold run) is itself timing-dependent and slow. A deterministic red test is better: run the scaffold step as SKILL-AC-005 does, and assert that `packages/framework/dist` is not rewritten. Compare the files' mtimes, or their inodes plus contents, before and after. It fails today, every time, and passes after the fix.
+2. **Rule 8.** If SKILL-AC-005 moves to a separate sequential invocation, or its pack step changes, list it under rule 8 with its reason. Keep the criterion's assertions as they are.
+
+Must be done:
+
+- Land the fix, red-green, in the PR of whoever owns `scaffold.test.ts` and `skill/scripts/scaffold*`.
+- Until then, treat the failure signature `does not provide an export named` in compliance logs as this known race. Name this record when it appears, and don't re-run it away silently.
