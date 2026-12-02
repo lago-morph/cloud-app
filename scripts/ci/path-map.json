@@ -111,6 +111,7 @@
       "apps/template/**", "apps/reference/**", "apps/demo/**",
       "packages/create-prototype-app/bin/**", "packages/create-prototype-app/lib/**", "packages/create-prototype-app/scripts/**", "packages/create-prototype-app/package.json",
       "skill/scripts/**", "package-lock.json", "playwright.config.ts", "tests/compliance/harness/playwright.ts", "tests/compliance/e2e/support/**", "tests/support/**", "tests/compliance/e2e/*.txt",
+      "tests/compliance/criteria/_cloud/custom-domains.ts", "tests/compliance/criteria/_cloud/test-zone.ts",
       "!**/*.test.ts", "!apps/*/tests/**"
     ]
   },

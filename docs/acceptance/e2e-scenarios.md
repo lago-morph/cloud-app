@@ -333,6 +333,25 @@ Pass:
 - locally, the app's clock shows each set and step; the session is still signed in just before its lifetime and anonymous just past it; after a reset the app reads no fixture rows, files or KV entry and its clock is real time again; after the seeded reset it reads exactly the seeded rows;
 - on a test stage, the helper refuses the stage's URL before sending anything, the stage answers every control request 404, and its clock is real time.
 
+#### E2E-081 — Give a stage its own domain
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, on a copy of the reference app (PL-15, DEC-0942, DEC-0947):
+1. Declare two custom domains with one canonical in `config/cloudflare/test.json` and run `build --target cloudflare --stage test-<id>`.
+2. Make the canonical one not in the list; then list a `workers.dev` address; build each.
+3. Declare a custom domain in `config/local.json` and run `build --target local --stage local`.
+
+On a cloud run, in the operator's test zone (`COMPLIANCE_CLOUDFLARE_TEST_ZONE`, a zone of the test account the owner assigned to these tests; without it the scenario is `blocked`, never skipped or passed):
+4. Give a further `test-` stage a hostname in no zone of the account and deploy it.
+5. Give it `<stage>.<zone>` instead and deploy it; request `/api/ref/deployment` on that domain.
+6. Read the zone's page-altering settings the way deploy does (the test changes none).
+
+Expected errors: step 2's builds and step 3's build fail naming `framework.domains`; step 4's deploy stops at step 1 naming the hostname, before anything is created.
+
+Pass: step 1 builds; step 5's deploy prints `public origin: https://<stage>.<zone>` and `custom domains: <stage>.<zone>`, the app answers on the domain with `publicOrigin` naming it, and deploy printed a `warning:` line for exactly the page-altering features step 6 found on. Keeping, detaching and signing in on the domain are CF-AC-004's.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

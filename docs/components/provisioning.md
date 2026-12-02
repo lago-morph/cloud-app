@@ -89,6 +89,8 @@ Amendment (Origin: owner, 2026-11-27 · Decision: DEC-0795, DEC-0796, DEC-0797, 
 | Account | Account API Tokens Edit | Account API Tokens Write | `5bc3f8b21c554832afc660159ab75fa4` |
 <!-- /permission-table -->
 
+Amendment (Origin: owner, G3 Q3-12 (a) · Decision: DEC-0942): **opt-in zone permissions.** Only an app whose values files declare `framework.domains` also needs two zone groups, on each custom domain's zone (or all zones): Zone Read (`c8fed203ed3043cba015a93ad1616f1f`, to find the hostname's zone) and Zone Settings Read (`517b21aee92c4d89936c976ba6e4be55`, to read the page-altering settings; ID *unverified* live). The Write group of each also counts. `cloudflare-setup` asks for them, by zone name, only for such an app, and every token link it prints then ticks them too (`deepLink("token", { domains: true })`); `deploy`'s preflight checks them per zone. An app without custom domains keeps the six account groups above and sends no zone request. The table above stays generated from `TOKEN`; the zone groups are `DOMAIN_ZONE_GROUPS` in the same list.
+
 The admin app's Everyday token page can still make a narrower token named `prototype-framework` for a person who wants one; nothing needs it:
 <!-- permission-table: everyday -->
 | Scope | On the dashboard | API name | Permission group ID |
@@ -134,6 +136,8 @@ If anything cannot be deleted, `remove` prints each leftover resource by name an
 **Test and production stages.** Whether a stage is a test stage follows from its name alone (PROV-REQ-005), so it is fixed when the deployment is built and cannot change between deploys of the same stage. There is no flag or configuration setting for it.
 
 **First Cloudflare deploy.** Worker secrets belong to the Worker, so they can be set only once the stage's Worker exists. On a stage's first Cloudflare deploy, the preflight therefore checks everything except the Worker secrets, and the CLI checks the required secrets right after step 5 has created the Worker. If any is unset, it stops the app (`stopApp`), names the missing secrets, and exits with failure status; the owner sets them with `secrets set` and runs deploy again.
+
+**Custom domains** (Amendment, Origin: owner, G3 Q3-12 (a) · Decision: DEC-0942, DEC-0944, DEC-0945; reverses DEC-0073). A stage whose values file declares `framework.domains` (CFG §2) is published on them: the public origin is `https://<canonical>`, step 1 also checks the domains (cloudflare.md §2 "Custom domains"), step 5 attaches them, every later deploy keeps them, and `remove` detaches them. After the public origin, deploy prints `custom domains: <hostnames>` and one `warning:` line for each page-altering zone feature that is on (PL-16); warnings never fail the deploy.
 
 **Publishing the result.** After a successful deploy, the CLI prints the public origin; in v0.2.0 a production stage has no sign-in page and no sender address to print (DEC-0698). In v0.2.0 a production deploy also registers the stage's callback URL `<public origin>/api/auth/callback` for its app ID `<app>-<stage>` in the account's auth app's registry, and `remove` clears that entry after the production backup and before it deletes anything (DEC-0725, DEC-0701); with the password provider there was nothing to register (DEC-0513).
 
