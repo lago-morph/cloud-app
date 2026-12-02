@@ -3,9 +3,12 @@
 // `npm ci --offline` (from the npm cache the repository's `npm ci` filled), then build and verify
 // the new app, after the local setup the starter runs once npm install has (plan-setup-wizard §3.1).
 // Needs the framework built (`npm run build -w packages/framework`); the pack does
-// not rebuild it, so it never rewrites dist/ under other suites running at the same time.
+// not rebuild it, so it never rewrites dist/ under other suites running at the same time. The
+// starter is not packed in its own folder either, whose `prepack` and `postpack` write and remove
+// the bundle and the pinned README there while other suites read it: its package files are staged
+// in a temporary folder with the bundle its `prepack` makes (`bundle(<dir>)`), then packed from there.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -22,6 +25,24 @@ afterAll(() => rmSync(root, { recursive: true, force: true }), 120_000);
 const npm = (args: string[], cwd: string): string =>
   execFileSync("npm", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, npm_config_update_notifier: "false" } });
 
+/**
+ * Every path of this package except node_modules, with its inode, size and modification time.
+ * Other test files read this folder (its README, and its bin, which uses a bundled template/ when
+ * there is one) while this file runs, so packing must not write here.
+ */
+function packageFiles(dir = PKG_DIR, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    if (prefix === "" && name === "node_modules") continue;
+    const full = join(dir, name);
+    const rel = prefix === "" ? name : `${prefix}/${name}`;
+    const stat = lstatSync(full);
+    if (stat.isDirectory()) out.push(...packageFiles(full, rel));
+    else out.push(`${rel} ino=${String(stat.ino)} size=${String(stat.size)} mtime=${String(stat.mtimeMs)}`);
+  }
+  return out;
+}
+
 function pack(dir: string, ignoreScripts: boolean): string {
   const out = npm(["pack", "--json", "--pack-destination", root, ...(ignoreScripts ? ["--ignore-scripts"] : [])], dir);
   const [packed] = JSON.parse(out) as { filename: string }[];
@@ -33,8 +54,15 @@ describe("npm create, offline, against a packed framework", () => {
     "creates an app that installs offline, builds and passes verify",
     async () => {
       expect(existsSync(join(REPO, "packages", "framework", "dist", "index.js")), "build the framework first").toBe(true);
+      const starterBefore = packageFiles();
       const fw = pack(join(REPO, "packages", "framework"), true);
-      const starter = pack(PKG_DIR, false); // prepack bundles the template and the skill
+      const stage = join(root, "starter-src");
+      mkdirSync(stage);
+      for (const part of ["package.json", "bin", "lib", "README.md", "LICENSE"]) if (existsSync(join(PKG_DIR, part))) cpSync(join(PKG_DIR, part), join(stage, part), { recursive: true });
+      const { bundle } = (await import(pathToFileURL(join(PKG_DIR, "scripts", "bundle.mjs")).href)) as { bundle(out: string): unknown };
+      bundle(stage); // what prepack does in place: the template, the skill and the pinned README
+      const starter = pack(stage, true);
+      expect(packageFiles(), "packing the starter wrote into packages/create-prototype-app").toEqual(starterBefore);
       const ext = join(root, "starter");
       mkdirSync(ext);
       execFileSync("tar", ["xzf", starter, "-C", ext]);
