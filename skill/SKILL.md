@@ -35,7 +35,6 @@ Check your requirements against these before you build; each entry in [limits.md
 
 - LIM-02 No security headers on the page; page headers can't be set.
 - LIM-03 Only Cloudflare-account members sign in; sign-in can't be turned off.
-- LIM-05 No generated app secrets or secret list.
 - LIM-06 No scheduled jobs.
 - LIM-11 No fakes for outside services.
 - LIM-13 No stage contract description.
@@ -62,7 +61,7 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Handle files (upload, download) | [files.md](reference/files.md) |
 | Add an admin page; restrict who may log in | [current-user.md](reference/current-user.md), [http-and-validation.md](reference/http-and-validation.md) |
 | Add a per-stage setting | [configuration.md](reference/configuration.md) |
-| Use an API key; sign or verify data | [secrets.md](reference/secrets.md) |
+| Use an API key; a generated key; which secrets are set; sign or verify data | [secrets.md](reference/secrets.md) |
 | Record what happened | [log.md](reference/log.md) |
 | Test (TDD, in-process, e2e, smoke, fuzz); a test or check fails; a test must change | [testing.md](reference/testing.md) and the file it names |
 | Check a production stage from outside | [testing/probe.md](reference/testing/probe.md) |

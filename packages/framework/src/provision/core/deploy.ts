@@ -21,12 +21,20 @@
  * A database copy's method (native export/import or row by row, DEC-0545) is printed as soon as the
  * copy returns, so also when a later migration step fails (DEC-0561). After a failed migration the
  * previous version is reported restarted only once step 7's health wait finds it answering (DEC-0561).
+ *
+ * Generated secrets (SEC-REQ-006, DEC-0854): right after step 5, once the stage's runtime exists,
+ * each declared generated secret the stage has no value for is written with fresh random bytes of
+ * its declared length; one that is set is never written again. Only its name and length are
+ * printed. This runs before the first deploy's deferred check of the owner's secrets, so a deploy
+ * that stops there has already written them. Generated secrets are never missing prerequisites.
  */
 import { applyMigrations, MigrationFailedError, type Histories } from "../../mig/apply.js";
 import { databaseName, matchStageDatabases, nextDatabaseName } from "./databases.js";
 import type { DeployedCode, HealthOutcome, Stage, StageDatabase, TargetOperations } from "./operations.js";
 import { EXIT, errorLine, line, messageOf, type ProvisionIo, type ProvisionStatus } from "./output.js";
 import { foreignResourcesMessage } from "./setup-account.js";
+import { randomSecret } from "../../secrets/dev-vars.js";
+import type { GeneratedSecretSpec } from "../../secrets/names.js";
 
 export type DeployStep = "preflight" | "databases" | "infrastructure" | "migrate" | "code" | "start" | "health";
 
@@ -47,8 +55,10 @@ export interface DeployRequest {
   readonly stage: Stage;
   /** The framework and app migration histories for the target's dialect. */
   readonly migrations: Histories;
-  /** The app's declared secret names; all must be set on the stage. */
+  /** The app's declared secret names the owner sets; all must be set on the stage. */
   readonly requiredSecrets: readonly string[];
+  /** The app's declared generated secrets: written after step 5 when the stage has no value (SEC-REQ-006). */
+  readonly generatedSecrets?: readonly GeneratedSecretSpec[];
   /** Configuration problems (empty when valid), checked in step 1. */
   readonly validateConfiguration?: () => Promise<readonly string[]>;
   /** Set only by the compliance runner. */
@@ -115,6 +125,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       );
       if (request.abortAt === "after-code") throw abort("after the code deploy", `code deployed against database ${database.name}; the app is not started`);
 
+      await ensureGeneratedSecrets(ops, request, database, io);
       if (firstSecretsCheckDeferred) await checkSecretsAfterFirstCode(ops, request);
     } catch (error) {
       // The code deploy may have turned the route on (DEC-0091) before it failed: a stage recorded
@@ -404,6 +415,26 @@ function healthSummary(outcome: Extract<HealthOutcome, { ok: false }>): string {
     (d): d is string => d !== undefined,
   );
   return details.length > 0 ? details.join(", ") : outcome.message;
+}
+
+/** SEC-REQ-006: after step 5, writes each declared generated secret the stage has no value for; never rewrites one. */
+async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequest, database: StageDatabase, io: ProvisionIo): Promise<void> {
+  const generated = request.generatedSecrets ?? [];
+  if (generated.length === 0) return;
+  const { stage } = request;
+  const state = `code deployed against database ${database.name}`;
+  const set = await step("code", `${state}; the generated secrets could not be checked`, "run deploy again", async () => (await ops.listSetSecrets(stage)) ?? new Set<string>());
+  for (const { name, bytes } of generated) {
+    if (set.has(name)) continue;
+    await step("code", `${state}; generated secret ${name} is not set`, "run deploy again", async () => {
+      try {
+        await ops.setSecret(stage, name, randomSecret(bytes));
+      } catch (error) {
+        throw new Error(`generating secret ${name} failed: ${messageOf(error)}`);
+      }
+    });
+    line(io, `generated secret ${name} (${bytes} random bytes)`);
+  }
 }
 
 /** provisioning.md §2 "First Cloudflare deploy": the secrets are checked once step 5 created the runtime. */

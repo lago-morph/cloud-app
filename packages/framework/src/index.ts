@@ -26,7 +26,7 @@ export type {
 } from "./files/public.js";
 export { configString, configInteger, configBoolean, configStringList } from "./config/public.js";
 export type { ConfigDeclaration, ConfigKey, ConfigService } from "./config/public.js";
-export type { SecretsService } from "./secrets/public.js";
+export type { GeneratedSecret, SecretDeclaration, SecretNames, SecretsService } from "./secrets/public.js";
 export type { LogService, Severity } from "./log/public.js";
 export { requireUser, requireAdmin, requireCurrentUser } from "./auth/public.js";
 export type { AccessLevel, CurrentUser, LoggedInUser } from "./auth/public.js";

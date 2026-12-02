@@ -7,7 +7,7 @@ import type { PortableDb, TableDefinitions } from "./sql";
 import type { KvService } from "./kv";
 import type { FilesService } from "./files";
 import type { ConfigDeclaration, ConfigService } from "./config";
-import type { SecretsService } from "./secrets";
+import type { SecretDeclaration, SecretsService } from "./secrets";
 import type { LogService } from "./log";
 import type { CurrentUser } from "./auth";
 
@@ -90,8 +90,11 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
   readonly name: string;
   /** Non-secret configuration keys the app reads (see config.d.ts). */
   readonly config: C;
-  /** Logical names of secrets the app reads. */
-  readonly secrets: readonly S[];
+  /**
+   * Secrets the app reads: logical names, or `{ name, generate: { bytes } }` for a secret the
+   * framework generates (see secrets.d.ts).
+   */
+  readonly secrets: readonly SecretDeclaration<S>[];
   /** App tables (see sql.d.ts). Framework tables are added by the framework. */
   readonly tables: TableDefinitions;
   /**

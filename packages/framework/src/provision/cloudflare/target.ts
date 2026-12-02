@@ -25,8 +25,8 @@
  *   program is bucket-only and the run is untargeted, refused when the Worker exists.
  *   SST resolves `--target` only in the stage's state (root cause 2026-10-23-pass1).
  * - `deployCode` (step 5): a full `sst deploy` with the current database as an input, then the
- *   framework-internal secrets the CLI creates: the session key and the password provider's
- *   secret `frameworkAuthSecret` (each generated when absent, PAR-253), and the account's R2
+ *   framework-internal secrets the CLI creates: the session key (generated when absent, PAR-253;
+ *   no `frameworkAuthSecret` since v0.2.0, DEC-0698, DEC-0856), and the account's R2
  *   signing credential as S3 credentials, copied from its record on every deploy (DEC-0550) or,
  *   when the record says it is in Secrets Store, bound from there under the same `SECRET_*` names
  *   in the upload itself, after deleting any copies (DEC-0727, DEC-0729; step 3's targeted run
@@ -111,7 +111,7 @@ export interface CloudflareTargetOptions {
   readonly sst?: SstExec;
   /** For the health check (needs `NODE_USE_ENV_PROXY=1` in the sandbox). */
   readonly fetch?: typeof fetch;
-  /** A new generated framework key: the session key or the auth secret (PAR-253: 32 random bytes, base64url). */
+  /** A new generated framework key: the session key (PAR-253: 32 random bytes, base64url). */
   readonly randomKey?: () => string;
   /** The subdomain `setup-account` registers on an account without one (default random, DEC-0552). */
   readonly newSubdomain?: SharedResourceOptions["newSubdomain"];
@@ -194,9 +194,8 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
 
   async function ensureFrameworkSecrets(stage: Stage, placement: SigningPlacement): Promise<void> {
     const set = (await listSetSecrets(api, accountId, stage)) ?? new Set<string>();
-    for (const name of [FRAMEWORK_SECRETS.sessionKey, FRAMEWORK_SECRETS.authSecret]) {
-      if (!set.has(name)) await setSecret(api, accountId, stage, name, randomKey());
-    }
+    // No frameworkAuthSecret: retired with the password provider; a stage's existing one is left in place (DEC-0698, DEC-0856).
+    if (!set.has(FRAMEWORK_SECRETS.sessionKey)) await setSecret(api, accountId, stage, FRAMEWORK_SECRETS.sessionKey, randomKey());
     // Bound from Secrets Store by the upload itself (DEC-0729); otherwise the Worker-secret fallback.
     if (placement.kind === "secrets-store") return;
     // Written on every deploy, so a stage with a legacy per-stage token, or one deployed before the

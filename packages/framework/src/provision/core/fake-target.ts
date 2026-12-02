@@ -94,6 +94,8 @@ export class FakeTarget implements TargetOperations {
   readonly backups: { stage: string; databases: string[] }[] = [];
   /** The method `copyDatabase` reports (DEC-0545). */
   copyMethod: string | undefined = "fake copy";
+  /** Every value `setSecret` wrote, by `<app>/<stage> <name>` (tests only; the stage state keeps names). */
+  readonly secretValues = new Map<string, string>();
   private readonly failures = new Map<OperationName, { error: Error; times: number }>();
   private nextId = 1;
 
@@ -208,10 +210,10 @@ export class FakeTarget implements TargetOperations {
 
   async setSecret(stage: Stage, name: string, value: string): Promise<void> {
     this.enter("setSecret", `${key(stage)} ${name}`);
-    void value;
     const s = this.stageState(stage);
     if (s.secrets === null) throw new Error("the stage's runtime does not exist yet");
     s.secrets.add(name);
+    this.secretValues.set(`${key(stage)} ${name}`, value);
   }
 
   async listSetSecrets(stage: Stage): Promise<ReadonlySet<string> | null> {

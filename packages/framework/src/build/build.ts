@@ -25,7 +25,7 @@ import { createDeployment, type Deployment, type Target } from "../core/identity
 import { nodeFileReader, resolveStageConfig } from "../config/files.js";
 import { generateConfigModule } from "../config/embed.js";
 import type { ResolvedConfig } from "../config/resolve.js";
-import { checkSecretDeclarations } from "../secrets/names.js";
+import { checkSecretDeclarations, declaredSecretNames, generatedSecrets, type GeneratedSecretSpec } from "../secrets/names.js";
 import { checkAppRoutes } from "../core/routes.js";
 import { BINDINGS } from "../targets/cloudflare/bindings.js";
 import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
@@ -71,6 +71,8 @@ export interface BuildResult {
   readonly wranglerConfig?: string;
   /** Every module bundled. */
   readonly modules: readonly string[];
+  /** The app's declared generated secrets, which `deploy` and `dev` generate when absent (SEC-REQ-006). */
+  readonly generatedSecrets: readonly GeneratedSecretSpec[];
 }
 
 function importPath(fromDir: string, file: string): string {
@@ -144,7 +146,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   checkSecretDeclarations(definition.secrets);
   checkAppRoutes(definition);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
-  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: definition.secrets }, nodeFileReader(appDir));
+  const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets) }, nodeFileReader(appDir));
 
   const outDir = join(appDir, BUILD_DIR, options.target);
   clearBuildOutput(outDir);
@@ -183,5 +185,5 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     wranglerConfig = join(outDir, "wrangler.jsonc");
     writeFileSync(wranglerConfig, localWranglerConfig(deployment));
   }
-  return { deployment, resolved, outDir, entry, configModule, bundle, modules, ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
+  return { deployment, resolved, outDir, entry, configModule, bundle, modules, generatedSecrets: generatedSecrets(definition.secrets), ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
 }
