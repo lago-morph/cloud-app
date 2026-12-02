@@ -334,6 +334,14 @@ describe("version-check: the Node in use against the supported range (PAR-111)",
     expect(nodeInRange("not a version")).toBe(false);
   });
 
+  // Evaluation N-3: `>=22.22.0 <23` as npm's semver reads it (Q3-09 (a): the range is what
+  // engines states and CI tests): a pre-release Node is outside it, even one above 22.22.0.
+  it("nodeInRange: a pre-release Node is outside the range, as npm's semver reads >=22.22.0 <23", () => {
+    expect(nodeInRange("22.23.0-nightly20261201")).toBe(false);
+    expect(nodeInRange("v22.30.0-rc.1")).toBe(false);
+    expect(nodeInRange("22.30.0")).toBe(true);
+  });
+
   it("the range is the one every package.json states in engines.node: framework, workspace root, starter and template", () => {
     const repo = join(import.meta.dirname, "..", "..", "..", "..", "..");
     for (const pkg of ["packages/framework", ".", "packages/create-prototype-app", "apps/template"]) {

@@ -326,7 +326,7 @@ const RC_NOTE = " (`@next` for a release candidate)";
 const RC_PARAGRAPH = /^If you are evaluating a development release \(release candidate\), use `@next` instead of `@latest`[^\n]*\n\n?/gm;
 
 /** A release's exact version: X.Y.Z or a release candidate's X.Y.Z-rcNN (DEC-0792). */
-const RELEASE_VERSION = /^\d+\.\d+\.\d+(-rc\d{2})?$/;
+const RELEASE_VERSION = /^\d+\.\d+\.\d+(-rc(0[1-9]|[1-9]\d))?$/;
 
 /**
  * `text` (a repository copy of the skill or a README) with every `@latest` create line naming
@@ -395,7 +395,15 @@ export function pinReadme(dir, version) {
     if (!existsSync(file)) return;
     cpSync(file, backup);
   }
-  writeFileSync(file, pinCreateLines(readFileSync(backup, "utf8"), version));
+  let pinned;
+  try {
+    pinned = pinCreateLines(readFileSync(backup, "utf8"), version);
+  } catch (error) {
+    // A failed prepack leaves the repository's README as it was, with no backup (evaluation N-6).
+    restoreReadme(dir);
+    throw error;
+  }
+  writeFileSync(file, pinned);
 }
 
 /** `postpack`: put the repository's README back (no-op when `pinReadme` did not run). */

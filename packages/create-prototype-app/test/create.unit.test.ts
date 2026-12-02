@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, keptDependencies, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, pinCreateLines, SKILL_TARGET, SKIP } from "../lib/create.mjs";
+import { appNameFrom, copySkill, copyTree, create, firstCommit, FRAMEWORK_PACKAGE, initRepo, keptDependencies, localSetupLines, mergePackage, mergeSettings, nextStep, packageNameFrom, pinCreateLines, pinReadme, README_BACKUP, restoreReadme, SKILL_TARGET, SKIP } from "../lib/create.mjs";
 import { bundle } from "../scripts/bundle.mjs";
 
 const PKG_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -179,7 +179,14 @@ describe("create", () => {
     expect(got.filter((f) => f.startsWith("scripts/") || f.startsWith(".claude-plugin/"))).toEqual([]);
     // The repository's SKILL.md with its create line naming the skill's release (PL-37, DEC-0896).
     const plugin = JSON.parse(readFileSync(join(SKILL, ".claude-plugin", "plugin.json"), "utf8")) as { version: string };
-    expect(readFileSync(join(target, SKILL_TARGET, "SKILL.md"), "utf8")).toBe(pinCreateLines(readFileSync(join(SKILL, "SKILL.md"), "utf8"), plugin.version));
+    // A literal expected line, not pinCreateLines' own output (evaluation N-4).
+    const repoLine = "`npm create @lago-morph/prototype-app@latest <dir>` (`@next` for a release candidate)";
+    const copyLine = `\`npm create @lago-morph/prototype-app@${plugin.version} <dir>\``;
+    const repoSkill = readFileSync(join(SKILL, "SKILL.md"), "utf8");
+    expect(repoSkill).toContain(repoLine);
+    const copied = readFileSync(join(target, SKILL_TARGET, "SKILL.md"), "utf8");
+    expect(copied).toContain(copyLine);
+    expect(copied).toBe(repoSkill.replace(repoLine, copyLine));
     // The template's committed Claude Code settings come along, with the rule that keeps the agent out of .env.cloudflare (DEC-0599).
     const settings = JSON.parse(readFileSync(join(target, ".claude", "settings.json"), "utf8")) as { permissions: { deny: string[] } };
     expect(settings.permissions.deny).toContain("Read(.env.cloudflare)");
@@ -1025,6 +1032,10 @@ describe("the create line names the release (PL-37)", () => {
   it("pinCreateLines refuses a version that is not exact, and text it would leave naming @latest", () => {
     expect(() => pinCreateLines("x", "latest")).toThrow(/exact version/);
     expect(() => pinCreateLines("x", "^0.2.0")).toThrow(/exact version/);
+    // DEC-0792: rc01 to rc99 only (evaluation N-1).
+    expect(() => pinCreateLines("x", "0.2.0-rc00")).toThrow(/exact version/);
+    expect(() => pinCreateLines("x", "0.2.0-rc100")).toThrow(/exact version/);
+    expect(pinCreateLines("x", "0.2.0-rc99")).toBe("x");
     expect(() => pinCreateLines("Use `@next` instead of `@latest` here.\n", RC)).toThrow(/@latest/);
   });
 
@@ -1106,6 +1117,34 @@ describe("the create line names the release (PL-37)", () => {
     expect(cleaned.status, cleaned.stderr).toBe(0);
     expect(readFileSync(join(pkgDir, "README.md"), "utf8")).toBe(readme);
     expect(readdirSync(pkgDir).sort()).toEqual(before);
+  });
+
+  // Evaluation N-6: a prepack that fails leaves the repository's README as it was, with no backup.
+  it.each([
+    ["create-prototype-app", "scripts/bundle.mjs"],
+    ["framework", "scripts/bundle-skill.mjs"],
+  ])("a failed prepack of %s leaves its README as the repository has it", (pkg, script) => {
+    const repo = rcRepo();
+    const pkgDir = join(repo, "packages", pkg);
+    const stale = `${readFileSync(join(pkgDir, "README.md"), "utf8")}\nUse \`@next\` instead of \`@latest\` here.\n`;
+    writeFileSync(join(pkgDir, "README.md"), stale);
+    const packed = spawnSync(process.execPath, [join(pkgDir, script)], { encoding: "utf8" });
+    expect(packed.status).not.toBe(0);
+    expect(packed.stderr).toMatch(/@latest/);
+    expect(readFileSync(join(pkgDir, "README.md"), "utf8")).toBe(stale);
+    expect(existsSync(join(pkgDir, README_BACKUP))).toBe(false);
+  });
+
+  it("restoreReadme puts back a README a failed pack left pinned (prepack ran, postpack did not)", () => {
+    const dir = join(root, "pkg");
+    mkdirSync(dir);
+    const text = `# x\n\n\`\`\`sh\n${CREATE}@latest my-app\n\`\`\`\n`;
+    writeFileSync(join(dir, "README.md"), text);
+    pinReadme(dir, RC);
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toContain(`${CREATE}@${RC} my-app`);
+    restoreReadme(dir);
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toBe(text);
+    expect(existsSync(join(dir, README_BACKUP))).toBe(false);
   });
 
   it("prepack of the skill package names the release candidate in its bundled skill", () => {

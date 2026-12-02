@@ -73,7 +73,8 @@ const NODE_MAJOR = 22;
 /** True when the Node version `v` (`22.22.0` or `v22.22.0`) is in NODE_RANGE. */
 export function nodeInRange(v: string): boolean {
   const parsed = parseVersion(v);
-  return parsed !== undefined && parsed.core[0] === NODE_MAJOR && compareVersions(v, NODE_LOWEST) >= 0;
+  // As npm's semver reads the range: a pre-release (22.23.0-nightly…) is outside it (evaluation N-3).
+  return parsed !== undefined && parsed.pre.length === 0 && parsed.core[0] === NODE_MAJOR && compareVersions(v, NODE_LOWEST) >= 0;
 }
 
 /** The suggestion for a Node outside NODE_RANGE; undefined when `v` is in it. */

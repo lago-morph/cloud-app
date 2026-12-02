@@ -53,7 +53,7 @@ Each release candidate and each final version goes through these steps, with its
    git push origin v<version>
    ```
    A release candidate (`v0.2.0-rc01`) is published under the npm dist-tag `next` and marked as a GitHub pre-release; a final version goes to `latest`.
-   Nothing to do by hand for the create line: each package's `prepack` writes the release's exact version into the bundled skill's create line and into the starter's and the framework's READMEs (`npm create @lago-morph/prototype-app@<version>`), and `postpack` puts the READMEs back (DEC-0896). A line still naming `@latest` that the substitution would miss stops the pack; word it as the other create lines are (`` `…@latest <dir>` (`@next` for a release candidate) ``).
+   Nothing to do by hand for the create line: each package's `prepack` writes the release's exact version into the bundled skill's create line and into the starter's and the framework's READMEs (`npm create @lago-morph/prototype-app@<version>`), and `postpack` puts the READMEs back (DEC-0896). A line still naming `@latest` that the substitution would miss stops the pack; word it as the other create lines are (`` `…@latest <dir>` (`@next` for a release candidate) ``); the README is then left as it was. If a pack or publish fails after `prepack` succeeded, `postpack` does not run: put the READMEs back with `node packages/create-prototype-app/scripts/bundle.mjs --clean` and `node packages/framework/scripts/bundle-skill.mjs --clean`.
 5. Watch the **Release** workflow in the Actions tab. Check https://www.npmjs.com/package/@lago-morph/prototype-framework shows the version with a provenance badge.
 
 ## Release candidates
