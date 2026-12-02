@@ -34,6 +34,15 @@
  *   production stage the Worker also binds `AUTH` to the auth app (with its origin), and once the
  *   code is deployed the stage's return URL `<public origin>/api/auth/callback` is registered with
  *   the auth app under the app ID `<app>-<stage>` (DEC-0667, DEC-0725; `worker.ts`).
+ * - Custom domains (PL-15, PL-16; DEC-0942…DEC-0946; `domains.ts`): with the stage's
+ *   `framework.domains` (option `domains`, read from the stage's values file), the public origin is
+ *   the canonical domain's (`FRAMEWORK_PUBLIC_ORIGIN`, the bucket's CORS origin, the health check,
+ *   the auth app's return URL); `preflight` also needs each hostname's zone in the account, the
+ *   opt-in zone permissions on it, and no other Worker holding the hostname; step 5's SST program
+ *   declares the domains (`sst.ts`), so every full deploy keeps them and drops one that left the
+ *   list; then the zones' page-altering features are read and returned as warnings. `remove`
+ *   detaches whatever custom domain the Worker still has after `sst remove`, and the leftover
+ *   listing names them.
  * - `setSecret`, `listSetSecrets`, `stopApp`, `startApp`: `worker.ts`.
  * - `readStageRecord`, `writeStageRecord`: the stage record in `sst-state` (`stage-record.ts`,
  *   DEC-0544); `removeStage` deletes it with the stage's state objects.
@@ -55,6 +64,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import type { StageDomains } from "../../config/schema.js";
 import { secretLocation } from "../../config/secret-locations.js";
 import { FRAMEWORK_SECRETS } from "../../secrets/names.js";
 import type { DeployedCode, DeployInput, HealthOutcome, Stage, StageDatabase, StageResource, StageResources, TargetOperations } from "../core/operations.js";
@@ -68,6 +78,7 @@ import { readStageRecord, writeStageRecord } from "./stage-record.js";
 import type { CloudflareDatabases } from "./databases.js";
 import { missingCredentials, type Environment } from "./environment.js";
 import { checkStageHealth } from "./health.js";
+import { attachedDomains, canonicalOrigin, detachDomains, domainOwnerProblems, domainPermissionProblems, pageAlteringWarnings, resolveDomainZones, type DomainZone } from "./domains.js";
 import { accountResourceClash, filesBucketName, isStageStateObject, legacySigningTokenName, publicOrigin, SETUP_COMMAND, STATE_BUCKET, workerName } from "./names.js";
 import { deleteObjects, listObjectKeys } from "./objects.js";
 import { deleteSigningToken, findLegacySigningToken, readSigningPlacement, SIGNING_RESOURCE, SIGNING_SECRET_NAMES, signingCredentialState, tokenWriteProblems, type SigningPlacement } from "./r2-token.js";
@@ -122,6 +133,8 @@ export interface CloudflareTargetOptions {
   readonly lockHolder?: string;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** The stage's custom domains from its values file (`framework.domains`, DEC-0942); none by default. */
+  readonly domains?: (stage: Stage) => StageDomains | undefined;
 }
 
 /** The directory of the stage's generated SST app. */
@@ -135,7 +148,20 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
   const sst = options.sst ?? processSstExec();
   const dir = sstAppDir(options.appDir);
   const randomKey = options.randomKey ?? (() => randomBytes(32).toString("base64url"));
-  const origin = async (stage: Stage) => publicOrigin(stage, await accountSubdomain(api, accountId));
+  const domainsOf = (stage: Stage): StageDomains | undefined => options.domains?.(stage);
+  /** The stage's public origin: the canonical custom domain's, else its `workers.dev` address (DEC-0944). */
+  const origin = async (stage: Stage) => {
+    const d = domainsOf(stage);
+    return d ? canonicalOrigin(d) : publicOrigin(stage, await accountSubdomain(api, accountId));
+  };
+  /** Each declared hostname with its zone; throws naming a hostname without one (preflight said so first). */
+  async function stageZones(stage: Stage): Promise<readonly DomainZone[]> {
+    const d = domainsOf(stage);
+    if (!d) return [];
+    const { zones, problems } = await resolveDomainZones(api, accountId, d);
+    if (problems.length > 0) throw new Error(problems.join("; "));
+    return zones;
+  }
   const authApp = options.authApp ?? cloudflareAuthAppLink(api, accountId);
   /** Production stages sign in through the auth app; test stages use the mock only (plan §4.3, DEC-0667). */
   const production = (stage: Stage) => !stage.stage.startsWith("test-");
@@ -144,10 +170,12 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
   /** A production stage of an app with Cloudflare sign-in: the auth app's binding, preflight and return URL. */
   const signsInWithAuthApp = (stage: Stage) => production(stage) && cloudflareSignIn;
   /** The stage Worker as SST declares it: on a production stage with the auth app's binding and origin (DEC-0667). */
-  async function workerInput(input: DeployInput, database: StageDatabase, code: WorkerCode) {
+  async function workerInput(input: DeployInput, database: StageDatabase, code: WorkerCode, zones: readonly DomainZone[]) {
     const subdomain = await accountSubdomain(api, accountId);
     const authAppSettings = signsInWithAuthApp(input.stage) ? { authApp: { service: AUTH_APP_SCRIPT, origin: appOrigin("signin", subdomain) } } : {};
-    return { publicOrigin: publicOrigin(input.stage, subdomain), database, code, ...authAppSettings };
+    const declared = domainsOf(input.stage);
+    const domains = declared ? { domains: zones.map((z) => ({ hostname: z.hostname, zoneId: z.zoneId })) } : {};
+    return { publicOrigin: declared ? canonicalOrigin(declared) : publicOrigin(input.stage, subdomain), database, code, ...authAppSettings, ...domains };
   }
   const sstRun = (stage: Stage) => ({ dir, env: options.env, stage });
   /** Whether this setup-account run created a shared resource, so the setup record's time is renewed. */
@@ -212,8 +240,15 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       if (missing.length > 0) return missing;
       const verify = await api("GET", `/accounts/${accountId}/tokens/verify`);
       if (!succeeded(verify)) return [`CLOUDFLARE_API_TOKEN is not usable: ${describeFailure(verify)}`];
+      // Custom domains (DEC-0942): each hostname's zone, the opt-in zone permissions, no other Worker holding it.
+      const declared = domainsOf(stage);
+      const domainProblems: string[] = [];
+      if (declared) {
+        const { zones, problems } = await resolveDomainZones(api, accountId, declared);
+        domainProblems.push(...problems, ...(await domainPermissionProblems(api, accountId, zones)), ...(await domainOwnerProblems(api, accountId, workerName(stage), declared.hostnames)));
+      }
       // PROV-REQ-002 step 1, a production stage's sign-in prerequisite: the auth app and its registry (DEC-0725).
-      return signsInWithAuthApp(stage) ? await authApp.problems() : [];
+      return [...domainProblems, ...(signsInWithAuthApp(stage) ? await authApp.problems() : [])];
     },
 
     inspectAccount: () => inspectSharedResources(api, accountId),
@@ -267,7 +302,7 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       }
       const stageOrigin = await origin(input.stage);
       if (database && options.code) {
-        writeSstApp(dir, { stage: input.stage, worker: await workerInput(input, database, options.code) });
+        writeSstApp(dir, { stage: input.stage, worker: await workerInput(input, database, options.code, await stageZones(input.stage)) });
         await runSst(sst, sstRun(input.stage), "deploy", { target: INFRASTRUCTURE_COMPONENT });
       } else {
         writeSstApp(dir, { stage: input.stage });
@@ -282,7 +317,8 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       refuseAccountResourceClash(input.stage);
       const placement = await signingPlacement();
       const fromStore = placement.kind === "secrets-store" ? { secretsStore: signingBindings(placement.storeId) } : {};
-      const worker = { ...(await workerInput(input, input.database, options.code)), ...fromStore };
+      const zones = await stageZones(input.stage);
+      const worker = { ...(await workerInput(input, input.database, options.code, zones)), ...fromStore };
       // Written (and so validated) before anything is deleted.
       writeSstApp(dir, { stage: input.stage, worker });
       // A Worker cannot hold a secret and a binding of one name: copies an earlier deploy made go first,
@@ -295,7 +331,10 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       if (signsInWithAuthApp(input.stage)) await authApp.register(workerName(input.stage), `${worker.publicOrigin}${AUTH_CALLBACK_PATH}`);
       // An app without Cloudflare sign-in keeps no return URL: one from an earlier deploy goes (none without an auth app).
       else if (production(input.stage)) await authApp.unregister(workerName(input.stage));
-      return { publicOrigin: worker.publicOrigin };
+      if (worker.domains === undefined) return { publicOrigin: worker.publicOrigin };
+      // PL-16 (DEC-0945): the zones' page-altering features, read on every deploy, reported, never changed.
+      const warnings = await pageAlteringWarnings(api, accountId, zones);
+      return { publicOrigin: worker.publicOrigin, domains: worker.domains.map((d) => d.hostname), warnings };
     },
 
     setSecret: (stage, name, value) => setSecret(api, accountId, stage, name, value),
@@ -350,6 +389,7 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       if (await exists(bucketPath(stage), `R2 bucket ${filesBucketName(stage)}`)) resources.push({ kind: "R2 bucket", id: filesBucketName(stage) });
       const token = await findLegacySigningToken(api, accountId, stage);
       if (token) resources.push({ kind: "R2 API token", id: token.id });
+      for (const d of await attachedDomains(api, accountId, workerName(stage))) resources.push({ kind: "Worker custom domain", id: d.hostname });
       for (const key of await stateObjects(stage)) resources.push({ kind: key.startsWith("framework/") ? "stage record" : "SST state object", id: key });
       return { resources, databases: await databases.listDatabases() };
     },
@@ -393,6 +433,9 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
         // A successful `sst remove` leaves `app/` behind as an empty checkpoint.
         await deleteObjects(api, accountId, STATE_BUCKET, [appState]);
       });
+      // A custom domain SST did not detach (its removal failed, or the domain was attached outside the
+      // framework) goes before the Worker, by the Worker's name (DEC-0943).
+      await attempt(async () => void (await detachDomains(api, accountId, workerName(stage))));
       await attempt(async () => {
         if (!(await exists(`${workerPath(stage)}/settings`, `Worker ${workerName(stage)}`))) return;
         const r = await api("DELETE", `${workerPath(stage)}?force=true`);

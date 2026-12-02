@@ -34,7 +34,6 @@ Read this page, then only the references your task needs (task map below).
 Check your requirements against these before you build; each entry in [limits.md](reference/limits.md) says what to do instead.
 
 - LIM-06 No scheduled jobs.
-- LIM-07 No custom domains.
 - LIM-11 No fakes for outside services.
 - LIM-13 No stage contract description.
 - LIM-14 App names have no dashes (permanent).
@@ -64,7 +63,7 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Record what happened | [log.md](reference/log.md) |
 | Test (TDD, in-process, subset runs, e2e, smoke, fuzz); a test or check fails; a test must change | [testing.md](reference/testing.md) and the file it names |
 | Check a production stage from outside | [testing/probe.md](reference/testing/probe.md) |
-| Deploy, run the smoke test on a cloud, remove a stage | [deploying.md](reference/deploying.md) |
+| Deploy, run the smoke test on a cloud, remove a stage; give a stage its own domain | [deploying.md](reference/deploying.md) |
 | Diagnose a failing request or deploy; a `verify` diagnostic | [troubleshooting.md](reference/troubleshooting.md), and the reference the diagnostic names |
 | Set up Cloudflare; steps the owner performs (the one token, secrets, sign-in, admins, deploy and remove, logs) | [owner-tasks.md](reference/owner-tasks.md) |
 

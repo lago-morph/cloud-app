@@ -24,6 +24,28 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "domains": {
+          "description": "Custom domains of a cloud stage (PL-15, DEC-0942; docs/components/cloudflare.md §2 \"Custom domains\"). Optional; without it the stage's public origin is its generated address. `deploy` attaches every hostname to the stage's Worker on every deploy and detaches one that leaves the list; `remove` detaches them all. The stage's public origin (`FRAMEWORK_PUBLIC_ORIGIN`, `c.var.deployment.publicOrigin`, the sign-in return URL) is `https://<canonical>`. `canonical` MUST be one of `hostnames` (checked by the framework). Refused in `config/local.json`. The token needs zone permissions on each hostname's zone (provisioning.md §2 \"Credentials\").",
+          "type": "object",
+          "required": ["hostnames", "canonical"],
+          "additionalProperties": false,
+          "properties": {
+            "hostnames": {
+              "description": "Hostnames in zones of the stage's Cloudflare account, each once; no `workers.dev` address (checked by the framework). At most PAR-548.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": { "type": "string", "maxLength": 253, "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$" }
+            },
+            "canonical": {
+              "description": "The hostname whose `https://` origin is the stage's public origin; one of `hostnames`.",
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+            }
+          }
+        },
         "email": {
           "description": "Settings of the framework's own email (verification and reset links). Optional. Holds no address or domain: the sender is always `no-reply@<emailDomain>`, derived from the account's single email-domain setting (docs/components/mail.md, MAIL-REQ-003).",
           "type": "object",

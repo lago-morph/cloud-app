@@ -441,6 +441,25 @@ Expected errors: the 403, 404 and 500 responses carry the same headers as succes
 
 Pass: every response in steps 1–3 (except where step 3 says otherwise) carries `Content-Security-Policy-Report-Only` with the default policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Robots-Tag: noindex`, and neither `Content-Security-Policy` nor `X-Frame-Options` (both off until enforcement, DEC-0926); `/status` alone has `Referrer-Policy: no-referrer`; the client page for a `/reports/*` deep link has `Referrer-Policy: same-origin` and no `X-Content-Type-Options`, its pattern's headers rather than the shell's (DEC-0932); on Cloudflare the policy also names the stage's own R2 host, never a wildcard; in step 4 the browser reports no content security policy violation (on Cloudflare the upload and preview use the account's R2 host).
 
+#### E2E-081 — Give a stage its own domain
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, on a copy of the reference app (PL-15, DEC-0942, DEC-0947):
+1. Declare two custom domains with one canonical in `config/cloudflare/test.json` and run `build --target cloudflare --stage test-<id>`.
+2. Make the canonical one not in the list; then list a `workers.dev` address; build each.
+3. Declare a custom domain in `config/local.json` and run `build --target local --stage local`.
+
+On a cloud run, in the operator's test zone (`COMPLIANCE_CLOUDFLARE_TEST_ZONE`, a zone of the test account the owner assigned to these tests; without it the scenario is `blocked`, never skipped or passed):
+4. Give a further `test-` stage a hostname in no zone of the account and deploy it.
+5. Give it `<stage>.<zone>` instead and deploy it; request `/api/ref/deployment` on that domain.
+6. Read the zone's page-altering settings the way deploy does (the test changes none).
+
+Expected errors: step 2's builds and step 3's build fail naming `framework.domains`; step 4's deploy stops at step 1 naming the hostname, before anything is created.
+
+Pass: step 1 builds; step 5's deploy prints `public origin: https://<stage>.<zone>` and `custom domains: <stage>.<zone>`, the app answers on the domain with `publicOrigin` naming it, and deploy printed a `warning:` line for exactly the page-altering features step 6 found on. Keeping, detaching and signing in on the domain are CF-AC-004's.
+
 #### E2E-077 — An app with no sign-in
 Verifies: SYS-REQ-017, SYS-REQ-019
 Where: Local, cloud

@@ -7,7 +7,8 @@
  * Release 1 has the one cloud target; the AWS factory is deferred to a later release (DEC-0508,
  * branch `aws`). A target never falls through to another target's factory.
  */
-import type { Target } from "../../core/identity.js";
+import { nodeFileReader, readStageConfig, stageConfigPath } from "../../config/files.js";
+import { createDeployment, type Target } from "../../core/identity.js";
 import type { AuthMode } from "../../core/public.js";
 import { bucketCorsPolicy, checkStorageCors } from "../../files/cloudflare/cors.js";
 import { createCloudflareApi, createCloudflareBytesApi } from "../../provision/cloudflare/api.js";
@@ -18,7 +19,7 @@ import { missingCredentials } from "../../provision/cloudflare/environment.js";
 import { ACCOUNT_SETUP_VERSION } from "../../provision/cloudflare/permissions.js";
 import type { WorkerCode } from "../../provision/cloudflare/sst.js";
 import { createCloudflareTarget } from "../../provision/cloudflare/target.js";
-import type { TargetOperations } from "../../provision/core/operations.js";
+import type { Stage, TargetOperations } from "../../provision/core/operations.js";
 import type { ProcessEnvironment } from "./smoke-cloud.js";
 
 export interface OperationsOptions {
@@ -49,6 +50,20 @@ export type StageOperations = (input: OperationsInput) => TargetOperations;
 export type OperationsFactory = (options: OperationsOptions) => StageOperations;
 
 export type CloudTarget = Exclude<Target, "local">;
+
+/**
+ * The stage's custom domains from its committed values file (`framework.domains`, DEC-0942), read
+ * when an operation needs them. No file: none (deploy's build already refused a missing file, and
+ * remove needs none); an invalid file throws, naming it.
+ */
+export function stageDomainsReader(appDir: string, target: Target) {
+  const read = nodeFileReader(appDir);
+  return (stage: Stage) => {
+    const deployment = createDeployment({ app: stage.app, stage: stage.stage, target });
+    if (read(stageConfigPath(deployment)) === undefined) return undefined;
+    return readStageConfig(deployment, read).config.framework.domains;
+  };
+}
 
 /** The cloud target's PROV operations from the process environment (Cloudflare: D-03 with D-04's databases and D-02's CORS parts). */
 export const cloudflareOperations: OperationsFactory =
@@ -81,6 +96,7 @@ export const cloudflareOperations: OperationsFactory =
       },
       ...(code === undefined ? {} : { code: code as WorkerCode }),
       ...(authMode === undefined ? {} : { authMode }),
+      domains: stageDomainsReader(appDir, target),
       // setup-account records this release's account setup version (DEC-0577, PAR-332).
       setupVersion: ACCOUNT_SETUP_VERSION,
       ...withFetch,

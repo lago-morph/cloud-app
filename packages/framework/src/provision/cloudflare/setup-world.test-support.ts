@@ -10,7 +10,7 @@
  */
 import type { ApiReply, CloudflareApi } from "./api.js";
 import { ACCOUNT, FakeCloud } from "./fake-cloud.test-support.js";
-import { comparePolicies, EVERYDAY, EVERYDAY_V2, TOKEN, TOKEN_NAMES, type PermissionGroup, type TokenPolicy } from "./permissions.js";
+import { comparePolicies, DOMAIN_ZONE_GROUPS, EVERYDAY, EVERYDAY_V2, TOKEN, TOKEN_NAMES, type PermissionGroup, type TokenPolicy } from "./permissions.js";
 
 export const OTHER_ACCOUNT = "fedcba9876543210fedcba9876543210";
 
@@ -21,7 +21,7 @@ const UNAUTHORIZED = err(403, 9109, "Unauthorized to access requested resource")
 
 /** A group of the lists, by name (`EVERYDAY_V2` too: its Secrets Store Read, root cause 2026-10-31-C-34a-fake-secrets-store-read). */
 export function groupNamed(name: string): PermissionGroup {
-  const found = [...EVERYDAY, ...EVERYDAY_V2, ...TOKEN].find((x) => x.name === name);
+  const found = [...EVERYDAY, ...EVERYDAY_V2, ...TOKEN, ...DOMAIN_ZONE_GROUPS].find((x) => x.name === name);
   if (found === undefined) throw new Error(`no permission group ${name}`);
   return found;
 }
