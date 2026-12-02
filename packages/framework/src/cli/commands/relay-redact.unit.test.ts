@@ -56,6 +56,16 @@ describe("redactSecrets", () => {
     expect(redactSecrets("only EEEEFFFFGGGG2222 here", [pem])).toBe(`only ${REDACTED} here`);
   });
 
+  it("masks any Basic or Bearer credential outright, and the base64 of every known user:password pair printed alone (DEC-0965)", () => {
+    expect(redactSecrets("Authorization: Basic dXNlcjpwdw== next", [])).toBe(`Authorization: Basic ${REDACTED} next`);
+    expect(redactSecrets("authorization: bearer abc next", [])).toBe(`authorization: bearer ${REDACTED} next`);
+    const pair = Buffer.from("user:pw-secret-1").toString("base64");
+    const values = secretValuesOf({ HTTPS_PROXY: "http://user:pw-secret-1@proxy:3128", DATABASE_URL: "postgres://app:p%40ss-word-2@db/x" });
+    expect(values).toContain(pair);
+    expect(values).toContain(Buffer.from("app:p@ss-word-2").toString("base64"));
+    expect(redactSecrets(`header was ${pair}`, values)).toBe(`header was ${REDACTED}`);
+  });
+
   it("keeps values shorter than 8 characters", () => {
     expect(redactSecrets("value abc", ["abc"])).toBe("value abc");
   });

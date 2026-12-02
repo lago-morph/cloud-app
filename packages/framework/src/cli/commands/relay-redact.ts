@@ -11,7 +11,8 @@
  *   `.dev.vars`);
  * - each value also in its JSON-escaped, shell-escaped (`\$`, `\"`, `\\`, `` \` ``) and
  *   percent-encoded forms;
- * - bearer tokens and the userinfo of any URL anywhere in the text, known or not.
+ * - the base64 of every known `user:password` pair (as HTTP Basic sends it);
+ * - any `Basic` or `Bearer` credential and the userinfo of any URL anywhere in the text, known or not.
  * Only path-like variables (`…_FILE`, `…_PATH`, `…_DIR`, `…_HOME`) are skipped: their values say
  * where a secret is, not what it is. Values shorter than 8 characters are not replaced: they would
  * match ordinary words.
@@ -40,6 +41,8 @@ function urlParts(value: string): string[] {
   const userinfo = /^[a-z][a-z0-9+.-]*:\/\/([^@/?#\s]*)@/i.exec(value)?.[1];
   if (userinfo !== undefined && userinfo !== "") {
     out.push(userinfo, decoded(userinfo));
+    // The pair as an HTTP Basic credential sends it: base64 of `user:password`, raw and decoded.
+    for (const pair of new Set([userinfo, decoded(userinfo)])) out.push(Buffer.from(pair).toString("base64"));
     if (userinfo.includes(":")) {
       const password = userinfo.slice(userinfo.indexOf(":") + 1);
       out.push(password, decoded(password));
@@ -89,5 +92,6 @@ export function redactSecrets(text: string, values: Iterable<string>): string {
   const all = [...new Set(base.flatMap(formsOf))].sort((a, b) => b.length - a.length);
   let out = text;
   for (const v of all) out = out.split(v).join(REDACTED);
-  return out.replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, `$1${REDACTED}`).replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^@/?#\s]+@/gi, `$1${REDACTED}@`);
+  // Any Basic or Bearer credential is masked outright, whatever its length.
+  return out.replace(/\b((?:Basic|Bearer)\s+)(?!\[redacted\])[A-Za-z0-9._~+/=-]+/gi, `$1${REDACTED}`).replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^@/?#\s]+@/gi, `$1${REDACTED}@`);
 }
