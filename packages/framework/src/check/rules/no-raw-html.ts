@@ -14,7 +14,12 @@
  * - the same constructs without visible markup when they are the body of `c.html()` (Hono's
  *   `Context`) or of a `new Response()` whose `content-type` header is HTML, directly or through
  *   a `const` in the same file (also inside `?:`, `&&`, `||`, `??`).
- * Each construct is reported once. Shared and test code are not judged by this half.
+ * Each construct is reported once. Test code is not judged.
+ *
+ * Shared code (DEC-0842; WP-03 evaluation N-2): the markup half only. Shared code cannot import
+ * the `html` helper and the browser cannot insert HTML, so markup built from values there has no
+ * safe use: shared code returns data, and server code (with `html`) or browser code (with
+ * elements and `textContent`) builds the HTML.
  */
 import type { TSESTree } from "@typescript-eslint/utils";
 import { codeKind, createRule, report, typeInfo, type RuleContext } from "../rule-kit.js";
@@ -25,6 +30,8 @@ const METHOD_SINKS = new Set(["insertAdjacentHTML", "createContextualFragment", 
 const HINT = "raw HTML in the page can run injected script; set textContent or build elements instead";
 const SERVER_HINT =
   "values inserted this way are not escaped, so user text can run as script in the page; build it with the framework's html tagged template (html`<p>${value}</p>`), which escapes each value (skill/reference/pages-and-headers.md)";
+const SHARED_HINT =
+  "shared code cannot import the framework's html helper, so values inserted this way are not escaped and user text can run as script in the page; return the data from shared code and build the HTML in server code with the html tagged template, or in browser code with elements and textContent (skill/reference/pages-and-headers.md)";
 
 /** Text that looks like an HTML tag, comment or doctype. */
 const MARKUP = /<[a-z][a-z0-9-]*(?=[\s/>]|$)|<\/[a-z]|<!--|<!doctype/i;
@@ -66,7 +73,7 @@ function isConcat(node: TSESTree.Node | undefined): node is TSESTree.BinaryExpre
   return node?.type === "BinaryExpression" && node.operator === "+";
 }
 
-function serverListener(context: RuleContext): ReturnType<Parameters<typeof createRule>[1]> {
+function serverListener(context: RuleContext, shared: boolean): ReturnType<Parameters<typeof createRule>[1]> {
   const found = new Map<TSESTree.Node, string>();
 
   /** How a tagged template is built; undefined for the framework's `html`. */
@@ -112,7 +119,7 @@ function serverListener(context: RuleContext): ReturnType<Parameters<typeof crea
   };
 
   const flag = (node: TSESTree.Node, how: string): void => {
-    if (!found.has(node)) found.set(node, `HTML built with ${how}: ${SERVER_HINT}.`);
+    if (!found.has(node)) found.set(node, `HTML built with ${how}${shared ? " in shared code" : ""}: ${shared ? SHARED_HINT : SERVER_HINT}.`);
   };
 
   /** The built strings an expression may evaluate to, following `const`s in this file. */
@@ -195,11 +202,11 @@ function serverListener(context: RuleContext): ReturnType<Parameters<typeof crea
       judgeMarkup(node);
     },
     CallExpression(node) {
-      if (node.callee.type !== "MemberExpression" || memberName(node.callee) !== "html") return;
+      if (shared || node.callee.type !== "MemberExpression" || memberName(node.callee) !== "html") return;
       if (isHonoType(typeInfo(context), node.callee.object, ["Context"])) judgeBody(node.arguments[0]);
     },
     NewExpression(node) {
-      if (node.callee.type === "Identifier" && node.callee.name === "Response" && declaresHtml(node.arguments[1])) judgeBody(node.arguments[0]);
+      if (!shared && node.callee.type === "Identifier" && node.callee.name === "Response" && declaresHtml(node.arguments[1])) judgeBody(node.arguments[0]);
     },
     "Program:exit"() {
       for (const [node, message] of found) report(context, node, message);
@@ -207,9 +214,9 @@ function serverListener(context: RuleContext): ReturnType<Parameters<typeof crea
   };
 }
 
-export const noRawHtml = createRule("No raw-HTML insertion in browser code; HTML from server code only through the html helper", (context) => {
+export const noRawHtml = createRule("No raw-HTML insertion in browser code; HTML from server code only through the html helper; no HTML built from values in shared code", (context) => {
   const kind = codeKind(context);
   if (kind === "browser") return browserListener(context);
-  if (kind === "server") return serverListener(context);
+  if (kind === "server" || kind === "shared") return serverListener(context, kind === "shared");
   return {};
 });

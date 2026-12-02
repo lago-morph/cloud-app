@@ -79,7 +79,7 @@ API responses are never cached (`Cache-Control: no-store`); you need not set cac
 - `prototype-framework/allowed-imports`: the import is not allowed in this kind of file (table above); the diagnostic says what the boundary protects. Node built-ins (`node:fs`, `fs`, `crypto`, `buffer`, …), platform SDKs, database drivers, `drizzle-orm/*` subpaths, Hono platform adapters and framework subpaths such as `/targets/*`, `/provision` and `/check` are never allowed. Replace a Node API with its Web API equivalent; replace a platform service with the framework capability (`c.var.sql`, `kv`, `files`, `secrets`, `config`, `log`).
 - `prototype-framework/browser-api-only`: browser code used `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource`, or imported the framework other than `/client`. Use `api`, `uploadFile`, `downloadUrl`.
 - `prototype-framework/app-error-codes`: a `FrameworkError` with a code outside the table above. Pick the row that matches the reason.
-- `prototype-framework/no-raw-html`: a raw-HTML sink in browser code (build elements and set `textContent`), or HTML built in server code without the `html` helper ([pages-and-headers.md](pages-and-headers.md)).
+- `prototype-framework/no-raw-html`: a raw-HTML sink in browser code (build elements and set `textContent`), HTML built in server code without the `html` helper, or HTML built from values in shared code (return the data instead) ([pages-and-headers.md](pages-and-headers.md)).
 - Do not disable a rule, add `eslint-disable` or `@ts-…` comments, or edit lint configuration: `verify` ignores and rejects them. If the framework truly leaves no way to do the task, record a `FRAMEWORK-ISSUE.md` entry as the router says.
 
 ## Examples

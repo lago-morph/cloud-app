@@ -1,0 +1,3 @@
+// HTML built in shared code: shared code cannot import the framework's `html` helper, so the value
+// is never escaped (fails `no-raw-html`; CHECK-AC-001, DEC-0842).
+export const card = (name: string): string => `<div class="card">${name}</div>`;
