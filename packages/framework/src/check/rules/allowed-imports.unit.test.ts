@@ -37,6 +37,8 @@ const FILES: Record<string, string> = {
   "src/client/page.ts": `import { z } from "zod";\nimport { api } from "${FW}/client";\nimport type { S } from "../shared/shape";\nimport { type Other } from "../shared/other";\nimport { helper } from "./helper";\nexport const page = [z, api, helper];\nexport type P = S | Other;\n`,
   "src/client/helper.ts": `export const helper = 1;\n`,
   "src/client/shared-value.ts": `import { shape } from "../shared/shape";\nexport const x = shape;\n`,
+  "src/client/shared-runtime.ts": `import { shape } from "../shared/shape";\nimport * as other from "../shared/other";\nexport { shape as again } from "../shared/shape";\nexport async function load(): Promise<unknown> {\n  const m = await import("../shared/shape");\n  return [shape.parse({ a: "x" }), other, m.shape];\n}\n`,
+  "src/client/via-shared-server.ts": `import { s } from "../shared/bad-server";\nexport const x = s;\n`,
   "src/client/server-value.ts": `import type { t } from "../server/ok";\nexport type X = typeof t;\n`,
   "tests/ok.test.ts": `import { expect, it } from "vitest";\nimport { createTestApp, mockUsers } from "${FW}/testing";\nimport { defineApp } from "${FW}";\nimport { page } from "../src/client/page";\nimport { t } from "../src/server/ok";\nit("x", () => { expect([createTestApp, mockUsers, defineApp, page, t]).toBeDefined(); });\n`,
   "tests/node.test.ts": `import { readFileSync } from "node:fs";\nexport const r = readFileSync;\n`,
@@ -82,7 +84,6 @@ describe("[CHECK-AC-001] allowed-imports", () => {
     ["src/shared/bad-framework.ts", /prototype-framework/],
     ["src/shared/bad-server.ts", /server\/ok/],
     ["src/shared/bad-package.ts", /hono/],
-    ["src/client/shared-value.ts", /shared\/shape/],
     ["src/client/server-value.ts", /server\/ok/],
     ["tests/node.test.ts", /node:fs/],
   ];
@@ -95,11 +96,57 @@ describe("[CHECK-AC-001] allowed-imports", () => {
     });
   }
 
-  for (const file of ["src/server/ok.ts", "src/shared/shape.ts", "src/shared/other.ts", "src/client/page.ts", "src/client/helper.ts", "tests/ok.test.ts"]) {
+  for (const file of ["src/server/ok.ts", "src/shared/shape.ts", "src/shared/other.ts", "src/client/page.ts", "src/client/helper.ts", "src/client/shared-value.ts", "src/client/shared-runtime.ts", "tests/ok.test.ts"]) {
     it(`accepts ${file}`, () => {
       expect(rulesFor(diagnostics, file)).not.toContain("allowed-imports");
     });
   }
+});
+
+/**
+ * PL-18 (G3 Q3-04 (a), DEC-0840): browser code may value-import shared code; shared code still imports
+ * only `zod` and shared code, so no server code reaches the browser bundle through it. PL-19 (DEC-0841):
+ * each boundary's diagnostic states what it protects.
+ */
+describe("[CHECK-AC-001] allowed-imports: runtime-shared code and the reason each boundary states", () => {
+  let app: CheckApp;
+  let diagnostics: CheckDiagnostic[];
+
+  beforeAll(async () => {
+    app = await createCheckApp(FILES);
+    diagnostics = await app.lint();
+  }, 120_000);
+
+  afterAll(async () => {
+    await app.dispose();
+  });
+
+  const messages = (file: string): string => forFile(diagnostics, file).filter((d) => d.rule === "prototype-framework/allowed-imports").map((d) => d.message).join("\n");
+
+  it("value, namespace, re-export and dynamic imports of shared code in browser code pass", () => {
+    expect(rulesFor(diagnostics, "src/client/shared-value.ts")).not.toContain("allowed-imports");
+    expect(rulesFor(diagnostics, "src/client/shared-runtime.ts")).not.toContain("allowed-imports");
+  });
+
+  it("shared code that imports server code is still refused, so a browser import of it cannot carry server code", () => {
+    expect(messages("src/shared/bad-server.ts")).toMatch(/server\/ok/);
+    expect(rulesFor(diagnostics, "src/client/via-shared-server.ts")).not.toContain("allowed-imports");
+  });
+
+  it("the shared-code diagnostics say that shared code reaches the browser bundle", () => {
+    for (const file of ["src/shared/bad-server.ts", "src/shared/bad-package.ts", "src/shared/bad-framework.ts"]) {
+      expect(messages(file), file).toMatch(/browser bundle/);
+    }
+  });
+
+  it("the browser-imports-server diagnostic says it would put server code into the browser bundle and names src/shared", () => {
+    expect(messages("src/client/server-value.ts")).toMatch(/browser bundle/);
+    expect(messages("src/client/server-value.ts")).toMatch(/src\/shared/);
+  });
+
+  it("the server-imports-browser diagnostic says why", () => {
+    expect(messages("src/server/server-imports-client.ts")).toMatch(/\bDOM\b/);
+  });
 });
 
 describe("[CHECK-AC-001] allowed-imports: npm aliases", () => {

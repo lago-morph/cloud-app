@@ -1,6 +1,6 @@
 /**
  * The stage Worker's settings (cloudflare.md §2 "Worker settings"; config.md §2 "Delivery";
- * DEC-0087): the bundle, static assets with entry-page fallback, the Worker first for `/api`
+ * DEC-0087): the bundle, static assets with no asset-layer fallback (unmatched paths run the Worker, DEC-0831), the Worker first for `/api`
  * and `/api/*`, the D1, R2 and log-bucket bindings, and the framework variables. D-03 turns them
  * into the SST Worker's arguments; `wranglerWorkerConfig` gives the same settings in Wrangler's
  * form, used to run them under local workerd.

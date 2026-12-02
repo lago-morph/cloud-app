@@ -28,7 +28,21 @@ pages: (app) => {
 
 <!-- section owner: WP-03 -->
 
-Server code returns JSON. Never insert user text as HTML (hard rule 2): in browser code, build elements and set `textContent`.
+Never insert user text as HTML (hard rule 2). Browser code builds elements and sets `textContent`. Server code that returns HTML builds it with the framework's `html` tagged template, which escapes every value it inserts:
+
+```ts
+import { html } from "@lago-morph/prototype-framework";
+
+api.get("/hello", (c) => {
+  const name = c.req.query("name") ?? "there";
+  const items = ["a", "b"].map((i) => html`<li>${i}</li>`);
+  return c.html(html`<h1 title="${name}">Hello ${name}</h1><ul>${items}</ul>`);
+});
+```
+
+- Each value is escaped (`&`, `<`, `>`, `"`, `'`). An `html` result inside another is inserted as it is; arrays render item by item; `null`, `undefined`, `true` and `false` render nothing, so ``${done && html`<b>done</b>`}`` works.
+- Quote every attribute value. Never put a value inside `<script>` or `<style>`, an `on…` attribute or a URL attribute (`href`, `src`): escaping does not make those safe.
+- `verify` rejects server HTML built any other way (`no-raw-html`): concatenation (`"<p>" + name`), a template literal without the `html` tag, `String.raw` or another tag, and such a string given to `c.html()` or to an HTML `new Response()`. Wrap it in `html` instead.
 
 ## Headers on pages and files
 

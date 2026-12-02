@@ -1,0 +1,10 @@
+// Server code that returns HTML builds it with the framework's `html` tagged template (passing
+// fixture for `no-raw-html` in server code; CHECK-AC-001, DEC-0839).
+import { html, type SafeHtml } from "@lago-morph/prototype-framework";
+
+export function greetingPage(name: string, tags: readonly string[]): SafeHtml {
+  const items = tags.map((tag) => html`<li>${tag}</li>`);
+  return html`<!doctype html><title>Hello</title><h1 title="${name}">Hello ${name}</h1><ul>${items}</ul>`;
+}
+
+export const greetingResponse = (name: string): Response => new Response(greetingPage(name, []), { headers: { "content-type": "text/html; charset=utf-8" } });

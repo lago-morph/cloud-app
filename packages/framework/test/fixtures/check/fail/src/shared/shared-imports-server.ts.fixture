@@ -1,0 +1,5 @@
+// Shared code importing server code: still refused, so a browser value import of shared code never
+// carries server code into the bundle (fails `allowed-imports`; CHECK-AC-001, DEC-0840).
+import { authors } from "../server/fail/tables";
+
+export const authorTable = authors;

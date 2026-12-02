@@ -58,6 +58,16 @@ const RULES: readonly Rule[] = [
       /\b(?:do not|don't|never|not)\b (?:yet )?declare the app done\b/i,
     ],
   },
+  // SKILL-REQ-003 amendment (G3 Q3-11 (a), plan PL-03, DEC-0839): rule 2 says where it applies, in browser
+  // code (elements and `textContent`) and in server code that returns HTML (the framework's `html` helper).
+  {
+    name: "never insert user text as HTML, in browser code with textContent and in server code with the framework's html helper",
+    clauses: [
+      new RegExp(`\\b${NOT}\\b[^.]*\\binsert\\w*\\b[^.]*\\buser(?:-supplied|-provided)? (?:text|input)\\b[^.]*\\bHTML\\b`, "i"),
+      /\bbrowser code\b[^.]*\btextContent\b/i,
+      /\bserver code\b[^.]*\bHTML\b[^.]*\bframework's `?html`? (?:helper|tagged template)\b/i,
+    ],
+  },
   // SKILL-REQ-003 amendment (G3 Q3-05 (a), DEC-0823): the owner, and only the owner, may approve an
   // adapted outcome; it is recorded in the entry and the requirement counts as finished with a deviation.
   {

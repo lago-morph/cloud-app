@@ -52,14 +52,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
 - **Status:** planned for 0.2.0.
 
-## LIM-09 Browser code imports shared code for types only
-
-<!-- limit: LIM-09 · removed-by: WP-03 · decisions: DEC-0838..DEC-0845 -->
-
-- **Cannot:** run shared code (a Zod schema, a helper in `src/shared`) in the browser: browser code imports it with `import type` only.
-- **Instead:** repeat small checks in browser code; the server's validation is the one that counts.
-- **Status:** planned for 0.2.0.
-
 ## LIM-10 No app clock or test-state control in e2e tests
 
 <!-- limit: LIM-10 · removed-by: WP-08 · decisions: DEC-0878..DEC-0885 -->
