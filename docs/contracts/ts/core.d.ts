@@ -76,9 +76,9 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
 }
 
 /**
- * One scheduled job. `cron` is five fields in UTC as Cloudflare Cron Triggers read them
- * (minute, hour, day of month, month, day of week with 1 = Sunday); the build rejects anything
- * else.
+ * One scheduled job. `cron` is five fields separated by single spaces, in UTC: minute 0-59,
+ * hour 0-23, day of month 1-31, month 1-12 or JAN-DEC, day of week 1-7 or SUN-SAT with
+ * 1 = Sunday (core.md §2 "Scheduled jobs"); the build rejects anything else.
  */
 export interface ScheduleDefinition<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> {
   readonly cron: string;

@@ -8,6 +8,7 @@ import { HEARTBEAT_KEY } from "../schedules";
 const logRequest = z.object({ severity: z.enum(["debug", "info", "warn", "error"]), message: z.string() });
 const echoBody = z.object({ text: z.string() });
 const echoQuery = z.object({ text: z.string().min(1) });
+const heartbeat = z.object({ runId: z.string(), scheduledTime: z.string(), stage: z.string() });
 
 const COOKIE_ATTRIBUTES = "Path=/; HttpOnly; SameSite=Lax";
 
@@ -65,6 +66,6 @@ export function refRoutes(api: Api): void {
 
   api.get("/ref/schedule", async (c) => {
     const stored = await c.var.kv.get(HEARTBEAT_KEY);
-    return c.json({ heartbeat: stored === null ? null : (JSON.parse(stored) as unknown) });
+    return c.json({ heartbeat: stored === null ? null : heartbeat.parse(JSON.parse(stored)) });
   });
 }
