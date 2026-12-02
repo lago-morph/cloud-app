@@ -36,6 +36,13 @@ describe("per-stage values file selection (CFG-REQ-002, DEC-0081)", () => {
     expect(read).toEqual({ file: "config/cloudflare/test.json", config: { values: {}, framework: {} } });
   });
 
+  it("custom domains are refused in config/local.json, which has no Worker to attach them to (DEC-0942)", () => {
+    const text = JSON.stringify({ values: {}, framework: { domains: { hostnames: ["app.example.com"], canonical: "app.example.com" } } });
+    expect(() => readStageConfig(deployment("local", "dev"), repo({ "config/local.json": text }))).toThrow(/config\/local\.json.*"framework\.domains".*cloud stage/s);
+    const cloud = readStageConfig(deployment("cloudflare", "prod"), repo({ "config/cloudflare/prod.json": text }));
+    expect(cloud.config.framework.domains).toEqual({ hostnames: ["app.example.com"], canonical: "app.example.com" });
+  });
+
   it(
     tag("CFG-AC-002", "a stage not named test-* without its own committed file fails naming the missing file, even when test.json exists"),
     () => {
