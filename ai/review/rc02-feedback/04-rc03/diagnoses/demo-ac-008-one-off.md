@@ -4,7 +4,7 @@ Diagnosis for 0.2.0-rc03. Form: `skill/templates/ROOT-CAUSE.md`, full lane, sect
 
 ## Full lane
 
-- **Status:** awaiting review
+- **Status:** reviewed — rejected (incomplete: link 4 open; awaiting diagnostics and next occurrence)
 
 ### Symptom
 
@@ -98,4 +98,27 @@ At the next occurrence, a second diagnosis attempt (2 of 3) closes link 4.
 
 ### Review
 
-<written by the reviewer, who did not find this cause: `accepted` or `rejected`, with reasons>
+Reviewer: root-cause reviewer subagent (did not diagnose this failure or write the code), 2026-12-02.
+
+**Verdict: rejected** — as a finished root cause. Link 4 (which exception, on which hop) is unproven, and failure-diagnosis.md accepts only a chain whose every link has evidence. This is a rejection for incompleteness, not for error: links 1–3 hold, and nothing more can be gathered now without the diagnostics below. So step 1 continues through the proposed diagnostics; it does not start over. This is the same situation as `e2e005-018-front-502.md`.
+
+What I checked myself:
+
+- **Job log** (`gh run view 46805193261 --attempt 1 --job 143201425680 --log`): `Running 61 tests using 2 workers`; `deleting the post: DELETE /api/posts/825976ea… succeeded`, `Received: 0`. The grep for `http proxy error|ECONNRESET|socket hang up|other side closed|EPIPE` matches nothing. Attempt 2 succeeded in all jobs.
+- **E1:** `support/demo.ts` lines 306–315. A bare `catch {}` writes `status: 0` and discards the error; `theMutation` (358–368) asserts `>= 200` on that status. Supported.
+- **E3:** Vite is 8.3.4. `node.js` line 19936 shows the proxy's `res.writeHead(502)` only when no headers have been sent. `startLocalDemo` returns `dev.origin`, so the recorder's `route.fetch()` goes through the dev server. Supported.
+- **E4 and the in-process FILES line:** on the log's line, the `F` comes just before the `"app":"demo"` FILES error at 04:09:05.797. I checked whether that is concurrency. GitHub stamps a line when its newline arrives, so the dot reporter's `F` was written earlier on that line. Playwright here is not `fullyParallel`, so the tests of `demo-criteria.spec.ts` run one after another. The FILES entry comes from the next test in that file (line 652, DEMO-AC-003's clause). By then it is in its in-process `demoTestApp({ unavailable: ["files"] })` stage, with its own post. It is not concurrent with this delete, and it does not touch the dev copy. `deletePost` catches the file error and writes a warn (`posts.ts` 113–119). The `error` entry is the framework's own FILES entry, and that test passed.
+- **E6 (WP-11):** `git diff --name-only origin/main...1188eacb` touches nothing under `demo`, `cli/dev` or `commands/dev`. CI declares no proxy. Supported.
+
+Alternatives: WP-11, an app 4xx/5xx or Vite 502, DEMO-AC-003, the session, and record A's front are all ruled out with evidence. "Timing" and "flaky" are correctly not claimed.
+
+One gap in E3: the list of ways to get status 0 leaves out Playwright-side errors of `route.fetch()`/`response.text()` that involve no network hop. Examples are the context closing or a route-handling error while the page moves on after the click. This does not change any proven link, because link 4 already leaves the exception open. The diagnostics must record the error's message and its stack, not only a network code, so that the next occurrence can tell these cases apart.
+
+Partial status and next step: acceptable. One occurrence was seen, the server logs were deleted with the copy, and the job kept no artifacts, so no further evidence can be gathered now. Proposed fix 1 (keep the error in the record and print it in `theMutation`'s message) changes no expected result, so rule 8 does not apply. It is still a code change, and goes through implementer and evaluator. Fix 2, keeping `.logs/` or uploading `test-results/` on failure, is recommended, and can be shared with record A's artifact suggestion.
+
+Required before this record can close:
+
+1. Land diagnostic 1, and do it before rc03 relies on more DEMO-AC CI runs.
+2. At the next occurrence, open diagnosis attempt 2 of 3 from the error text.
+
+Until then, a recurrence is not re-run away without a record. The record stays open. It does not block other rc03 work, because no product or test expectation changes on its basis.
