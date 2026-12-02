@@ -79,8 +79,10 @@ export async function domainPermissionProblems(api: CloudflareApi, accountId: st
   let policies;
   try {
     policies = await tokenPolicies(api, accountId);
-  } catch (error) {
-    return [`the zone permissions for custom domains could not be checked: ${error instanceof Error ? error.message : String(error)}`];
+  } catch {
+    // A token that cannot read its own policies (a user token, DEC-0795) is not stopped here: the zone
+    // lookup already needed Zone Read, and a refused zone-settings read is a warning (DEC-0945).
+    return [];
   }
   const required = DOMAIN_ZONE_GROUPS.map((g) => ({ name: g.name, scope: "zone" as const, alsoSatisfiedBy: g.alsoSatisfiedBy }));
   const problems: string[] = [];

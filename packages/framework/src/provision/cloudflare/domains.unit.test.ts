@@ -96,12 +96,12 @@ describe("domainPermissionProblems (opt-in zone permissions, DEC-0942)", () => {
     expect(problems[0]).toContain("zone notes.example");
   });
 
-  it("no zones, no reads; a token that cannot read its own policies is one problem", async () => {
+  it("no zones, no reads; a token that cannot read its own policies (a user token) is not stopped here", async () => {
     const cloud = new FakeCloud();
     expect(await domainPermissionProblems(cloud.api, ACCOUNT, [])).toEqual([]);
     expect(cloud.requests).toEqual([]);
     cloud.override.set(`GET /accounts/${ACCOUNT}/tokens/selftoken`, { status: 403, body: { success: false, errors: [{ code: 9109, message: "Unauthorized" }] } });
-    expect((await domainPermissionProblems(cloud.api, ACCOUNT, zones))[0]).toMatch(/could not be checked/);
+    expect(await domainPermissionProblems(cloud.api, ACCOUNT, zones)).toEqual([]);
   });
 });
 
