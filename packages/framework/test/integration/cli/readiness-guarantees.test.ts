@@ -1,5 +1,5 @@
 /**
- * Independent evaluator's tests for `doctor` and `setup` (WP-18; CLI-REQ-009, CLI-REQ-004; PL-38,
+ * Independent evaluator's tests for `doctor` and `setup` (WP-18; CLI-REQ-011, CLI-REQ-004; PL-38,
  * PL-39; pair P-22 r1, r3, r6). Written from the requirements, not from the implementation: what
  * must hold for the read-only check and the explicit setup, through the package binary, on the
  * real file system, with real child processes and a real local TCP listener standing in for a
@@ -8,18 +8,18 @@
  * What must hold (and where it comes from):
  * - doctor writes nothing anywhere: not in the app (its `node_modules` link included), the home
  *   folder, the temporary folder, the XDG folders, npm's cache, the browsers folder or the
- *   framework's own build; also when the app declares a read-only `doctor:app` (CLI-REQ-009,
+ *   framework's own build; also when the app declares a read-only `doctor:app` (CLI-REQ-011,
  *   P-22 r1, r6);
  * - doctor needs no network and sends nothing: offline it gives the same report, and a declared
  *   proxy receives no connection (P-22 r1 "this check changes nothing");
  * - doctor prints no secret value, credential or proxy address/userinfo, from any source: the
  *   environment, the secrets file, an old `.env.cloudflare`, `.dev.vars`, and the output of the
- *   app's own check that it relays (CLI-REQ-009, CLI-REQ-004);
+ *   app's own check that it relays (CLI-REQ-011, CLI-REQ-004);
  * - Node without TypeScript stripping is reported, and a Node with it is not (P-20 r2, DEC-0958);
- * - setup writes only inside the app, except npm's own cache when it has to install (CLI-REQ-009,
+ * - setup writes only inside the app, except npm's own cache when it has to install (CLI-REQ-011,
  *   P-22 r3), and a second run writes nothing new anywhere (P-22 r2);
  * - exit statuses: setup exits 1 when the app's setup step or the browser install fails, and still
- *   ends with the readiness report (CLI-REQ-009, DEC-0959).
+ *   ends with the readiness report (CLI-REQ-011, DEC-0959).
  *
  * Edge cases (testing-standards resources/edge-cases.md):
  * - boundaries: a checkout missing exactly one dependency; a secrets file readable by others (a
@@ -187,7 +187,7 @@ afterAll(async () => {
 
 describe("doctor: read-only everywhere, no network, no secret in its output", () => {
   it(
-    tag("CLI-AC-013", "doctor, with a read-only doctor:app, writes nothing in the app, its node_modules link, home, TMPDIR, the XDG folders, npm's cache, the browsers folder or the framework's build; offline it gives the same report"),
+    tag("CLI-AC-015", "doctor, with a read-only doctor:app, writes nothing in the app, its node_modules link, home, TMPDIR, the XDG folders, npm's cache, the browsers folder or the framework's build; offline it gives the same report"),
     async () => {
       await setScripts(app, { "doctor:app": `node -e "process.exit(require('fs').existsSync('package.json') ? 0 : 1)"`, "setup:app": undefined });
       const o = outside();

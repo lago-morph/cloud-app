@@ -1,5 +1,5 @@
 /**
- * Masking secrets in text `doctor` relays from the app's own check (CLI-REQ-009, CLI-REQ-004;
+ * Masking secrets in text `doctor` relays from the app's own check (CLI-REQ-011, CLI-REQ-004;
  * DEC-0964, DEC-0965, after WP-18's evaluations B-1, R-1, R-2). Masking is by value: the framework
  * cannot know every secret an app's script may print, but it masks every one it does know, in every
  * form a careless message prints it, and anything shaped like one:

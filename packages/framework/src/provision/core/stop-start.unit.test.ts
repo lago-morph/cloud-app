@@ -192,7 +192,7 @@ describe("production remove: backup first (DEC-0543)", () => {
   it("a stop that fails while the app still exists deletes nothing and backs up nothing; one whose app is already gone (a retry) goes on", async () => {
     const t = deployed(prod).fail("stopApp", new Error("route API down"));
     const io = captureIo();
-    expect(await runRemove(t, prod, io)).toEqual({ status: 1, leftovers: [] });
+    expect(await runRemove(t, prod, io)).toEqual({ status: 1, leftovers: [], reason: "step-failed" });
     expect(t.calls.some((c) => /^(listStageBackups|backupStage|dropDatabase|removeStage)/.test(c))).toBe(false);
     expect(io.err).toMatch(/stopping the app for the backup failed: route API down/);
     expect(io.err).toMatch(/nothing was deleted/);
@@ -207,7 +207,7 @@ describe("production remove: backup first (DEC-0543)", () => {
   it("a backup listing that cannot be read deletes nothing and exits 1", async () => {
     const t = deployed(prod).fail("listStageBackups", new Error("listing failed"));
     const io = captureIo();
-    expect(await runRemove(t, prod, io)).toEqual({ status: 1, leftovers: [] });
+    expect(await runRemove(t, prod, io)).toEqual({ status: 1, leftovers: [], reason: "backup-failed", message: "listing failed" });
     expect(t.calls.some((c) => /^(backupStage|dropDatabase|removeStage)/.test(c))).toBe(false);
     expect(io.err).toMatch(/listing failed/);
     expect(io.err).toMatch(/nothing was deleted; remove stopped the stage for the backup, and it stays stopped/);
@@ -219,7 +219,7 @@ describe("production remove: backup first (DEC-0543)", () => {
   it("a failed backup deletes nothing and exits 1", async () => {
     const t = deployed(prod).fail("backupStage", new Error("the R2 bucket prototype-backups is missing; run npm run cloudflare-setup first"));
     const io = captureIo();
-    expect(await runRemove(t, prod, io)).toEqual({ status: 1, leftovers: [] });
+    expect(await runRemove(t, prod, io)).toEqual({ status: 1, leftovers: [], reason: "backup-failed", message: "the R2 bucket prototype-backups is missing; run npm run cloudflare-setup first" });
     expect(t.calls.some((c) => /^(dropDatabase|removeStage)/.test(c))).toBe(false);
     expect(io.err).toMatch(/the backup failed: the R2 bucket prototype-backups is missing/);
     expect(io.err).toMatch(/nothing was deleted; remove stopped the stage for the backup, and it stays stopped/);

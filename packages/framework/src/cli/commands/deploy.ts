@@ -36,6 +36,7 @@ import { BINDINGS } from "../../targets/cloudflare/bindings.js";
 import { UsageError } from "../args.js";
 import { describeFailure } from "../failure.js";
 import { EXIT, type Command } from "../io.js";
+import { report } from "../outcome.js";
 import { targetOperations } from "./operations.js";
 import { recordDeployOutput } from "./smoke.js";
 import { parseCloudTargetStage, refuseUnreachableCloud, type ProcessEnvironment } from "./smoke-cloud.js";
@@ -77,6 +78,7 @@ export function deployCommand(deps: DeployDeps): Command {
   return async (args, io) => {
     const start = args.includes("--start");
     const { target, stage } = parseCloudTargetStage("deploy", args.filter((a) => a !== "--start"));
+    report(io, { target, stage });
     const abortAt = abortPoint(deps.env);
     const refused = refuseUnreachableCloud("deploy", deps.env, io);
     if (refused !== undefined) return refused;
@@ -85,7 +87,9 @@ export function deployCommand(deps: DeployDeps): Command {
     try {
       prepared = await deps.prepare(io.cwd, target, stage);
     } catch (error) {
-      io.stderr(`deploy failed before step 1 (building the deployment): ${describeFailure(error)}\n  stage state: nothing was created or changed\n  next action: fix the problem and run deploy again\n`);
+      const message = describeFailure(error);
+      io.stderr(`deploy failed before step 1 (building the deployment): ${message}\n  stage state: nothing was created or changed\n  next action: fix the problem and run deploy again\n`);
+      report(io, { step: "build", reason: "build-failed", message });
       return EXIT.failed;
     }
 
@@ -102,7 +106,17 @@ export function deployCommand(deps: DeployDeps): Command {
       },
       io,
     );
-    if (result.status !== EXIT.ok || result.publicOrigin === undefined) return EXIT.failed;
+    if (result.status !== EXIT.ok || result.publicOrigin === undefined) {
+      const f = result.failure;
+      if (f !== undefined) report(io, { step: f.step, reason: f.reason, message: f.message, ...(f.missingSecrets === undefined ? {} : { missingSecrets: f.missingSecrets }) });
+      return EXIT.failed;
+    }
+    report(io, {
+      publicOrigin: result.publicOrigin,
+      ...(result.resources === undefined ? {} : { resources: result.resources }),
+      ...(result.stopped === true ? { stopped: true } : {}),
+      ...(result.generatedSecrets === undefined ? {} : { generatedSecrets: result.generatedSecrets }),
+    });
 
     deps.recordDeployOutput(io.cwd, target, stage, result.publicOrigin);
     return EXIT.ok;

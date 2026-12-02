@@ -118,6 +118,17 @@ export interface DeployedCode {
   readonly domains?: readonly string[];
   /** Page-altering features of the domains' zones, each with its fix (PL-16, DEC-0945); printed as warnings. */
   readonly warnings?: readonly string[];
+  /**
+   * The stage's resources by the target's kind and name (the runtime, its bucket, the database the
+   * code runs against), printed after a successful deploy (PL-32, DEC-0952).
+   */
+  readonly resources?: readonly NamedResource[];
+}
+
+/** A resource by kind and name, as the owner finds it in the target's console (`Worker`, `R2 bucket`, `D1 database`). */
+export interface NamedResource {
+  readonly kind: string;
+  readonly name: string;
 }
 
 /** Result of step 7. On failure, the error code and requestId the stage answered with, where it gave them. */

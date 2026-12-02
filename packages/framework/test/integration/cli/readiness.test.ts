@@ -1,5 +1,5 @@
 /**
- * `doctor` and `setup` (CLI-REQ-009, CLI-AC-013; PL-38, PL-39; DEC-0958…DEC-0960), run as
+ * `doctor` and `setup` (CLI-REQ-011, CLI-AC-015; PL-38, PL-39; DEC-0958…DEC-0960), run as
  * `npx <package> doctor|setup` in a copy of the template on the real file system: the app's
  * definition loaded by esbuild in memory, the real `.dev.vars`, a browsers folder
  * (`PLAYWRIGHT_BROWSERS_PATH`) left empty so the pinned Chromium is missing, an empty home folder,
@@ -91,7 +91,7 @@ afterAll(async () => {
 
 describe("doctor and setup on a copy of the template", () => {
   it(
-    tag("CLI-AC-013", "doctor on a fresh copy lists the misses with their fixes, exits 0, and changes nothing in the app, the home folder or the browsers folder, run twice"),
+    tag("CLI-AC-015", "doctor on a fresh copy lists the misses with their fixes, exits 0, and changes nothing in the app, the home folder or the browsers folder, run twice"),
     async () => {
       const before = [snapshot(app.dir), snapshot(home), snapshot(browsers)];
       const first = await cli(["doctor"]);
@@ -113,7 +113,7 @@ describe("doctor and setup on a copy of the template", () => {
   );
 
   it(
-    tag("CLI-AC-013", "setup without --install-browser fills the local secrets and runs the app's setup:app, installs no browser, warns outside git without failing; doctor then shows only the browser missing"),
+    tag("CLI-AC-015", "setup without --install-browser fills the local secrets and runs the app's setup:app, installs no browser, warns outside git without failing; doctor then shows only the browser missing"),
     async () => {
       const r = await cli(["setup"]);
       expect(r.code, show(r)).toBe(0);
@@ -138,7 +138,7 @@ describe("doctor and setup on a copy of the template", () => {
   );
 
   it(
-    tag("CLI-AC-013", "setup run again changes nothing: every step already done and .dev.vars the same; with an override browser that exists, doctor says ready"),
+    tag("CLI-AC-015", "setup run again changes nothing: every step already done and .dev.vars the same; with an override browser that exists, doctor says ready"),
     async () => {
       const devVars = await app.read(".dev.vars");
       const again = await cli(["setup"]);
@@ -157,7 +157,7 @@ describe("doctor and setup on a copy of the template", () => {
   );
 
   it(
-    tag("CLI-AC-013", "usage mistakes exit 2 without echoing the argument and write nothing"),
+    tag("CLI-AC-015", "usage mistakes exit 2 without echoing the argument and write nothing"),
     async () => {
       const before = snapshot(app.dir);
       for (const args of [["doctor", "--fix"], ["setup", "--yes"], ["setup", "wp18-not-echoed"]]) {
@@ -171,7 +171,7 @@ describe("doctor and setup on a copy of the template", () => {
   );
 
   it(
-    tag("CLI-AC-013", "in a checkout without its dependencies, doctor reports them missing and leaves the secrets and the app's check unchecked"),
+    tag("CLI-AC-015", "in a checkout without its dependencies, doctor reports them missing and leaves the secrets and the app's check unchecked"),
     async () => {
       const bare = await FixtureApp.copyOf(TEMPLATE);
       try {

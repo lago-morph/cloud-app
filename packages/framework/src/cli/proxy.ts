@@ -14,6 +14,7 @@
  * Child processes (SST) keep getting `NODE_USE_ENV_PROXY=1` (`sstEnvironment`, DEC-0107).
  */
 import { EnvHttpProxyAgent, ProxyAgent, setGlobalDispatcher, type Dispatcher } from "undici";
+import { quietNodeOptions } from "./child-output.js";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -67,6 +68,7 @@ export function childProxyEnvironment(env: Environment): Record<string, string> 
   if (options === undefined) return {};
   return {
     NODE_USE_ENV_PROXY: "1",
+    NODE_OPTIONS: quietNodeOptions(env.NODE_OPTIONS),
     HTTPS_PROXY: options.httpsProxy,
     https_proxy: options.httpsProxy,
     ...(options.httpProxy === undefined ? {} : { HTTP_PROXY: options.httpProxy, http_proxy: options.httpProxy }),

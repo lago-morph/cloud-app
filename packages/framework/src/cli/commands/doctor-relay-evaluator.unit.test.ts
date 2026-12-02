@@ -1,6 +1,6 @@
 /**
  * Independent evaluator's tests for the masking of a failing `doctor:app`'s relayed output
- * (WP-18 re-evaluation; CLI-REQ-009 "MUST NOT print a secret's value … also in the app check output
+ * (WP-18 re-evaluation; CLI-REQ-011 "MUST NOT print a secret's value … also in the app check output
  * it relays", CLI-REQ-004; DEC-0964). Written from the requirement and from the cases that broke
  * WP-17's `redact.ts` (its evaluation R-1, R-2), through `readiness` with a real `.dev.vars` and a
  * fake app check that prints what it was given, as a careless error message would.

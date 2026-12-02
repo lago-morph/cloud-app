@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { FakeTarget } from "../../provision/core/fake-target.js";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
+import { jsonMode } from "../outcome.js";
+import { parseOutcome } from "../outcome.test-support.js";
 import { removeCommand, type RemoveDeps } from "./remove.js";
 
 const STAGE = { app: "notes", stage: "test-abc" };
@@ -80,5 +82,51 @@ describe("remove (CLI-REQ-001, PROV-REQ-003, CLI-REQ-003)", () => {
     expect(await removeCommand(h.deps)(["--target", "cloudflare", "--stage", "test-abc"], io)).toBe(1);
     expect(io.err).toContain("NODE_USE_ENV_PROXY=1");
     expect(h.fake.calls).toEqual([]);
+  });
+});
+
+async function removeJson(h: ReturnType<typeof harness>, args: readonly string[]): Promise<{ code: number; err: string; outcome: Record<string, unknown> }> {
+  const io = captureIo("/apps/notes");
+  const json = jsonMode(io);
+  const code = await removeCommand(h.deps)(args, json.io);
+  json.emit("remove", code);
+  return { code, err: io.err, outcome: parseOutcome(io.out) };
+}
+
+describe("remove --json (CLI-REQ-009, PL-13; DEC-0950, DEC-0951)", () => {
+  it("success: status ok with the target and stage; the human lines go to stderr", async () => {
+    const r = await removeJson(harness(), ["--target", "cloudflare", "--stage", "test-abc"]);
+    expect(r.code).toBe(0);
+    expect(r.outcome).toEqual({ schema: "prototype-framework/command-outcome/1", command: "remove", status: "ok", exitCode: 0, target: "cloudflare", stage: "test-abc" });
+    expect(r.err).toContain("removed stage test-abc");
+  });
+
+  it("leftovers: reason leftovers with each leftover by kind and name", async () => {
+    const fake = deployed();
+    fake.undeletable.add("notes-test-abc");
+    const r = await removeJson(harness(fake), ["--target", "cloudflare", "--stage", "test-abc"]);
+    expect(r.outcome).toMatchObject({ status: "failed", reason: "leftovers", leftovers: ["Worker notes-test-abc"] });
+  });
+
+  it("a production stage: the backup location; a failed backup: reason backup-failed and nothing deleted", async () => {
+    const ok = await removeJson(harness(), ["--target", "cloudflare", "--stage", "prod", "--confirm-production", "prod"]);
+    expect(ok.outcome).toMatchObject({ status: "ok", stage: "prod" });
+    expect(typeof ok.outcome.backup).toBe("string");
+    expect(ok.err).toContain(`backed up stage prod to ${String(ok.outcome.backup)}`);
+
+    const fake = deployed().fail("backupStage", new Error("the R2 bucket prototype-backups is missing"));
+    const failed = await removeJson(harness(fake), ["--target", "cloudflare", "--stage", "prod", "--confirm-production", "prod"]);
+    expect(failed.outcome).toMatchObject({ status: "failed", reason: "backup-failed", message: "the R2 bucket prototype-backups is missing" });
+  });
+
+  it("a failed step without leftovers: reason step-failed", async () => {
+    const fake = deployed().fail("listStageResources", new Error("API down"));
+    const r = await removeJson(harness(fake), ["--target", "cloudflare", "--stage", "test-abc"]);
+    expect(r.outcome).toMatchObject({ status: "failed", reason: "step-failed" });
+  });
+
+  it("a process that would bypass the declared proxy: reason proxy-bypass", async () => {
+    const r = await removeJson(harness(deployed(), { HTTPS_PROXY: "http://proxy:1" }), ["--target", "cloudflare", "--stage", "test-abc"]);
+    expect(r.outcome).toMatchObject({ status: "failed", reason: "proxy-bypass" });
   });
 });

@@ -7,6 +7,8 @@ import type { GitState, WriteEvidenceInput } from "../../evidence/writer.js";
 import { SMOKE_CONNECTION_ENV, type SmokeConnection } from "../../testing/connect.js";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
+import { jsonMode } from "../outcome.js";
+import { parseOutcome } from "../outcome.test-support.js";
 import {
   clearDevServer,
   deployRecordPath,
@@ -100,7 +102,7 @@ describe("smoke --target local (CLI-REQ-001; CLI-AC-005 local part)", () => {
     });
     expect(Object.keys(input?.raw ?? {})).toEqual(["smoke.log", "tests.json"]);
     expect(input?.raw?.["smoke.log"]).toContain("2 passed, 0 failed");
-    expect(io.out).toContain("evidence: validation/local/abcdefghijklmno.json");
+    expect(io.out).toContain("evidence: /repo/validation/local/abcdefghijklmno.json");
   });
 
   it("a failing test exits 1 and is recorded failed with its first error line", async () => {
@@ -220,6 +222,67 @@ describe("smoke --target cloudflare --stage test-… (written now, exercised in 
     expect(await h.smoke(["--target", "cloudflare", "--stage", "test-abc"], io)).toBe(1);
     expect(io.err).toContain("npm run deploy -- --target cloudflare --stage test-abc");
     expect(h.ran).toEqual([]);
+  });
+});
+
+async function smokeJson(h: ReturnType<typeof harness>, args: readonly string[]): Promise<{ code: number; err: string; outcome: Record<string, unknown> }> {
+  const io = captureIo("/repo/apps/template");
+  const json = jsonMode(io);
+  const code = await h.smoke(args, json.io);
+  json.emit("smoke", code);
+  return { code, err: io.err, outcome: parseOutcome(io.out) };
+}
+
+describe("smoke's evidence path and --json (PL-32 Q3-18 (a), PL-13; CLI-REQ-009; DEC-0950, DEC-0951, DEC-0953)", () => {
+  it("prints the evidence record's absolute path, whatever directory the app is in; the record stays under the repository's validation/", async () => {
+    const h = harness({ repo: () => ({ root: "/work/repo", git: { commit: () => "c0ffee", changedTrackedFiles: () => [] } }) });
+    const io = captureIo("/work/repo/apps/deep/template");
+    expect(await h.smoke(["--target", "local"], io)).toBe(0);
+    expect(h.written[0]?.root).toBe("/work/repo");
+    expect(io.out).toContain("smoke: evidence: /repo/validation/local/abcdefghijklmno.json\n");
+  });
+
+  it("success: status ok with the evidence's absolute path, the log location and the test counts", async () => {
+    const r = await smokeJson(harness(), ["--target", "cloudflare", "--stage", "test-abc"]);
+    expect(r.code).toBe(0);
+    expect(r.outcome).toEqual({
+      schema: "prototype-framework/command-outcome/1",
+      command: "smoke",
+      status: "ok",
+      exitCode: 0,
+      target: "cloudflare",
+      stage: "test-abc",
+      evidence: "/repo/validation/cloudflare/abcdefghijklmno.json",
+      logLocation: "R2 bucket prototype-logs, keys under template/test-abc/2026/10/20/",
+      tests: { passed: 2, failed: 0, skipped: 0 },
+    });
+    expect(r.err).toContain("smoke: 2 passed, 0 failed");
+  });
+
+  it("failed tests: reason tests-failed, the counts and the evidence; no test: reason no-tests", async () => {
+    const failing = await smokeJson(harness({ run: { tests: [{ file: "tests/smoke/a.test.ts", name: "a", state: "failed", errors: ["boom"] }], fileErrors: [] } }), ["--target", "local"]);
+    expect(failing.outcome).toMatchObject({ status: "failed", reason: "tests-failed", tests: { passed: 0, failed: 1, skipped: 0 }, evidence: "/repo/validation/local/abcdefghijklmno.json" });
+    const none = await smokeJson(harness({ run: { tests: [], fileErrors: [] } }), ["--target", "local"]);
+    expect(none.outcome).toMatchObject({ status: "failed", reason: "no-tests" });
+  });
+
+  it("each refusal before the run has its own reason", async () => {
+    expect((await smokeJson(harness(), ["--target", "cloudflare", "--stage", "prodcheck"])).outcome).toMatchObject({ reason: "not-test-stage" });
+    expect((await smokeJson(harness({ dirty: ["src/app.ts"] }), ["--target", "local"])).outcome).toMatchObject({ reason: "uncommitted-changes" });
+    const noRepo = harness({
+      repo: () => {
+        throw new Error("not a git repository");
+      },
+    });
+    expect((await smokeJson(noRepo, ["--target", "local"])).outcome).toMatchObject({ reason: "no-repository" });
+    expect((await smokeJson(harness({ devServer: () => undefined }), ["--target", "local"])).outcome).toMatchObject({ reason: "no-dev-server" });
+    expect((await smokeJson(harness({ deployedOrigin: () => undefined }), ["--target", "cloudflare", "--stage", "test-abc"])).outcome).toMatchObject({ reason: "not-deployed" });
+    const unwritable = harness({
+      writeEvidence: () => {
+        throw new Error("disk full");
+      },
+    });
+    expect((await smokeJson(unwritable, ["--target", "local"])).outcome).toMatchObject({ reason: "evidence-failed" });
   });
 });
 

@@ -510,3 +510,75 @@ describe("runner-only abort points (compliance.md §2 'Deploy recovery')", () =>
     expect(t.answering(stage)).toBe(db(3));
   });
 });
+
+describe("deploy's complete output and machine-readable result (PL-32, PL-13; DEC-0951, DEC-0952)", () => {
+  const resourcesLine = `resources: runtime notes-test-abc, bucket notes-test-abc-files, database ${db(1)}`;
+
+  it("a successful deploy prints and returns every resource of the stage: the target's (Worker, bucket) and the database, by kind and name", async () => {
+    const t = new FakeTarget();
+    t.stageState(stage).secrets = new Set();
+    const io = captureIo();
+    const result = await runDeploy(t, request(), io);
+    expect(result.status, io.err).toBe(0);
+    expect(result.resources).toEqual([
+      { kind: "runtime", name: "notes-test-abc" },
+      { kind: "bucket", name: "notes-test-abc-files" },
+      { kind: "database", name: db(1) },
+    ]);
+    expect(io.out).toContain(resourcesLine);
+  });
+
+  it("a deploy that keeps a stopped stage stopped prints and returns the resources too", async () => {
+    const t = deployedTarget(1);
+    t.stageState(stage).stopped = true;
+    const io = captureIo();
+    const result = await runDeploy(t, request(), io);
+    expect(result.status, io.err).toBe(0);
+    expect(result.resources?.map((r) => r.name)).toEqual(["notes-test-abc", "notes-test-abc-files", db(1)]);
+    expect(io.out).toContain(resourcesLine);
+  });
+
+  it("returns the generated secrets it wrote, by name only", async () => {
+    const t = deployedTarget(1);
+    const result = await runDeploy(t, request({ generatedSecrets: [{ name: "signingKey", bytes: 32 }] }), captureIo());
+    expect(result.generatedSecrets).toEqual(["signingKey"]);
+    expect(JSON.stringify(result)).not.toContain(t.secretValues.get("notes/test-abc signingKey")!);
+  });
+
+  it("missing owner secrets in the preflight: reason missing-secrets with the names, in declaration order", async () => {
+    const result = await runDeploy(deployedTarget(1), request({ requiredSecrets: ["apiKey", "otherKey", "thirdKey"] }), captureIo());
+    expect(result.failure).toMatchObject({ step: "preflight", reason: "missing-secrets", missingSecrets: ["otherKey", "thirdKey"] });
+  });
+
+  it("missing secrets beside another missing prerequisite: reason missing-prerequisites, still with the secret names", async () => {
+    const t = deployedTarget(1);
+    t.missingPrerequisites = ["CLOUDFLARE_API_TOKEN"];
+    const result = await runDeploy(t, request({ requiredSecrets: ["otherKey"] }), captureIo());
+    expect(result.failure).toMatchObject({ step: "preflight", reason: "missing-prerequisites", missingSecrets: ["otherKey"] });
+  });
+
+  it("a missing prerequisite without missing secrets: reason missing-prerequisites, no secret names", async () => {
+    const result = await runDeploy(new FakeTarget({ sharedResources: { "R2 bucket prototype-logs": "absent" } }), request(), captureIo());
+    expect(result.failure?.reason).toBe("missing-prerequisites");
+    expect(result.failure?.missingSecrets).toBeUndefined();
+  });
+
+  it("a first deploy's deferred secret check: reason missing-secrets at step code, with the names", async () => {
+    const result = await runDeploy(new FakeTarget(), request({ requiredSecrets: ["apiKey", "mailKey"] }), captureIo());
+    expect(result.failure).toMatchObject({ step: "code", reason: "missing-secrets", missingSecrets: ["apiKey", "mailKey"] });
+  });
+
+  it("a failing migration: reason migration-failed; a failing health check: health-check-failed; another step: step-failed", async () => {
+    const migrating = deployedTarget(2);
+    migrating.failingMigrations.set("app/0001_more", new Error('near "TABEL": syntax error'));
+    const migration = await runDeploy(migrating, request({ migrations: histories(["app/0000_schema", "app/0001_more"]) }), captureIo());
+    expect(migration.failure).toMatchObject({ step: "migrate", reason: "migration-failed" });
+
+    const unhealthy = deployedTarget(1);
+    unhealthy.health = { ok: false, message: "health returned 500", status: 500 };
+    expect((await runDeploy(unhealthy, request(), captureIo())).failure).toMatchObject({ step: "health", reason: "health-check-failed" });
+
+    const broken = deployedTarget(1).fail("deployInfrastructure", new Error("exploded"));
+    expect((await runDeploy(broken, request(), captureIo())).failure).toMatchObject({ step: "infrastructure", reason: "step-failed" });
+  });
+});

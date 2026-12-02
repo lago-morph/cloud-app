@@ -23,6 +23,19 @@ describe("main (CLI-REQ-001; DEC-0902)", () => {
     expect(getGlobalDispatcher()).toBeInstanceOf(EnvHttpProxyAgent);
   });
 
+  it("WP-17 evaluation B-2 (DEC-0974, amending DEC-0902): a declared proxy that is not a URL stops the command with exit 1, never prints the proxy URL or its password, and under --json prints one object", async () => {
+    const password = "proxy-password-0123456789";
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { cwd: "/nowhere", stdout: (t: string) => void out.push(t), stderr: (t: string) => void err.push(t), stdin: (async function* () {})() };
+    const env = { HTTPS_PROXY: `http://owner:${password}@[not-a-host` };
+    expect(await main(["deploy", "--target", "cloudflare", "--stage", "test-a", "--json"], { env, io })).toBe(1);
+    expect(`${out.join("")}${err.join("")}`).not.toContain(password);
+    expect(`${out.join("")}${err.join("")}`).not.toContain("not-a-host");
+    expect(JSON.parse(out.join(""))).toMatchObject({ command: "deploy", status: "failed", reason: "proxy-invalid" });
+    expect(err.join("")).toMatch(/HTTPS proxy.*not a valid URL/);
+  });
+
   it("without a proxy the global dispatcher is left as it was", async () => {
     vi.stubEnv("HTTPS_PROXY", undefined);
     vi.stubEnv("https_proxy", undefined);
