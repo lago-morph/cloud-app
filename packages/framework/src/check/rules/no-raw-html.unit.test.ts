@@ -138,3 +138,68 @@ describe("[CHECK-AC-001] HTML built without the html helper in server code (no-r
     });
   }
 });
+
+/**
+ * Evaluator cases (WP-03 evaluation, testing-standards rule 1; plan PL-03, DEC-0839), written from
+ * the criterion, not the implementation. Edge cases:
+ * - a local function named `html` is not the framework's helper (it escapes nothing): rejected;
+ * - `hono/html`'s `html` tag (it has a `raw()` escape hatch, DEC-0838 "Not chosen"): rejected;
+ * - the list idiom `"<ul>" + items.map((i) => `<li>${i}</li>`).join("") + "</ul>"`: rejected;
+ * - `src/app.ts` is server code by path (CHECK-REQ-001): an untagged page there is rejected;
+ * - a `c.html()` body without markup reached through `?:`, `??` and `as` (DEC-0839 (2)): rejected;
+ * - allowed: the framework's `html` reached through a namespace import, an `html` result held in
+ *   a `const` and passed to `c.html()`, and a JSON message template with no markup.
+ */
+const EVAL_FILES: Record<string, string> = {
+  "src/server/fake-html.ts": `const html = (s: TemplateStringsArray, ...v: unknown[]): string => s.reduce((a, p, i) => a + p + String(v[i] ?? ""), "");\nexport const page = (name: string): string => html\`<p>\${name}</p>\`;\n`,
+  "src/server/hono-html.ts": `import { html } from "hono/html";\nexport const page = (name: string): unknown => html\`<p>\${name}</p>\`;\n`,
+  "src/server/map-join.ts": `export const list = (items: readonly string[]): string => "<ul>" + items.map((i) => \`<li>\${i}</li>\`).join("") + "</ul>";\n`,
+  "src/app.ts": `import { defineApp } from "${FW}";\nexport const app = defineApp({\n  name: "evalapp",\n  routes: (api) => {\n    api.get("/p", (c) => c.html(\`<p>\${c.req.query("q") ?? ""}</p>\`));\n  },\n});\n`,
+  "src/server/no-markup-cond.ts": ROUTE(
+    `  api.get("/a", (c) => {\n    const a = c.req.query("a") ?? "";\n    const b = c.req.query("b") ?? "";\n    return c.html(a.length > 0 ? a + b : "none");\n  });\n  api.get("/b", (c) => c.html(c.req.query("a") ?? \`\${c.req.query("b") ?? ""}!\`));\n  api.get("/c", (c) => {\n    const page = (c.req.query("a") ?? "") + (c.req.query("b") ?? "");\n    return c.html(page as string);\n  });`,
+  ),
+  "src/server/html-namespace-ok.ts": ROUTE(
+    `  api.get("/", (c) => {\n    const page = fw.html\`<p>\${c.req.query("q") ?? ""}</p>\`;\n    return c.html(page);\n  });\n  api.get("/j", (c) => c.json({ message: \`saved \${c.req.query("q") ?? ""}\` }));`,
+    `import * as fw from "${FW}";\n`,
+  ),
+};
+
+describe("[CHECK-AC-001] no-raw-html server code: evaluator edge cases (DEC-0839)", () => {
+  let app: CheckApp;
+  let diagnostics: CheckDiagnostic[];
+
+  beforeAll(async () => {
+    app = await createCheckApp(EVAL_FILES);
+    diagnostics = await app.lint();
+  }, 120_000);
+
+  afterAll(async () => {
+    await app.dispose();
+  });
+
+  const rule = "prototype-framework/no-raw-html";
+  const raw = (file: string): CheckDiagnostic[] => forFile(diagnostics, file).filter((d) => d.rule === rule);
+
+  for (const [file, how] of [
+    ["src/server/fake-html.ts", /tag other than the framework's html/],
+    ["src/server/hono-html.ts", /tag other than the framework's html/],
+    ["src/server/map-join.ts", /template|concatenation/],
+    ["src/app.ts", /template/],
+  ] as const) {
+    it(`rejects ${file}`, () => {
+      const found = raw(file);
+      expect(found.length, JSON.stringify(forFile(diagnostics, file))).toBeGreaterThan(0);
+      expect(found.some((d) => how.test(d.message)), JSON.stringify(found)).toBe(true);
+    });
+  }
+
+  it("rejects c.html() bodies without markup reached through ?:, ?? and as (one report each)", () => {
+    const found = raw("src/server/no-markup-cond.ts");
+    expect(found, JSON.stringify(found)).toHaveLength(3);
+  });
+
+  it("accepts the framework's html through a namespace import, held in a const, and a JSON message template", () => {
+    const file = "src/server/html-namespace-ok.ts";
+    expect(forFile(diagnostics, file), JSON.stringify(forFile(diagnostics, file))).toEqual([]);
+  });
+});

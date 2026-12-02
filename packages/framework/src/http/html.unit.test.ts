@@ -114,3 +114,25 @@ describe("[HTTP-AC-008] html: as a response body", () => {
     expect(value.length).toBe("<p>&amp;</p>".length);
   });
 });
+
+/**
+ * Evaluator cases (WP-03 evaluation; HTTP-REQ-008 "except an earlier `html` result"): only real
+ * results skip escaping, so a result turned into a plain string is escaped like any text, and a
+ * result can be inserted more than once.
+ */
+describe("[HTTP-AC-008] html: only real results are inserted unescaped (evaluator)", () => {
+  it("an html result converted to a plain string is escaped like any text", () => {
+    const inner = html`<b>x</b>`;
+    expect(str(html`${String(inner)}`)).toBe("&lt;b&gt;x&lt;/b&gt;");
+    expect(str(html`${`${inner}`}`)).toBe("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("the same html result inserted twice appears twice, unescaped", () => {
+    const br = html`<br>`;
+    expect(str(html`${br}${[br, br]}`)).toBe("<br><br><br>");
+  });
+
+  it("text at every position between template parts is escaped, and the parts stay in order", () => {
+    expect(str(html`<a href="/x?q=${"a&b"}">${"<"}</a>${"'"}`)).toBe(`<a href="/x?q=a&amp;b">&lt;</a>&#39;`);
+  });
+});
