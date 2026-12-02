@@ -68,4 +68,9 @@ if (!isLocal()) {
       60 * 60_000,
     );
   });
+} else {
+  // Untagged, so never selected as evidence: keeps the file a valid suite on local runs.
+  describe("CF-AC-004 (cloud only)", () => {
+    it("has nothing to run on local", () => undefined);
+  });
 }
