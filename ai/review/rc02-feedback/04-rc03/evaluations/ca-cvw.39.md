@@ -56,4 +56,4 @@ Non-blocking:
 
 ## CI
 
-The final evaluator push is expected to fail the unit step on F1's red test, and on nothing else. The PR comment records the actual result.
+CI did not run on the evaluator's push (`44de56fa`). The PR conflicts with `main` in `docs/decisions/decision-log.md`, because other DEC entries were merged in parallel, and GitHub does not start `pull_request` workflows for a conflicting PR. The implementer resolves the conflict when fixing F1 and F2; the evaluator did not, because that would change the implementer's decision-log text. Once the conflict is resolved, the unit step is expected to fail on F1's red test only, until F1 is fixed. The local runs above are the evidence for this verdict.
