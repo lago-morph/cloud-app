@@ -9,7 +9,9 @@
  * (CLI-REQ-003).
  */
 import type { Target } from "../../core/identity.js";
+import { redact } from "../../http/errors.js";
 import type { TargetOperations } from "../../provision/core/operations.js";
+import { messageOf } from "../../provision/core/output.js";
 import { runStart, runStop } from "../../provision/core/stop-start.js";
 import { UsageError } from "../args.js";
 import { EXIT, type Command } from "../io.js";
@@ -23,6 +25,7 @@ export interface StopStartDeps {
   /**
    * The app's scheduled jobs that run on the stage (its crons after `framework.schedules`). `stop`
    * turns off only the stage's address, so it names them in a warning (DEC-0888). Absent: no warning.
+   * If it fails, `stop` warns that it could not list them and still exits by the stop's result.
    */
   stageJobs?(appDir: string, target: Target, stage: string): Promise<readonly { readonly name: string; readonly cron: string }[]>;
 }
@@ -32,6 +35,23 @@ export function runningJobsWarning(stage: string, jobs: readonly { readonly name
   if (jobs.length === 0) return "";
   const list = jobs.map((j) => `${j.name} (${j.cron})`).join(", ");
   return `stop: warning: the scheduled jobs of stage ${stage} keep running, because stop turns off only its address: ${list}. To stop them, set each to "off" under framework.schedules in the stage's values file and deploy.\n`;
+}
+
+/** Names of environment settings whose values are credentials, never printed. */
+const CREDENTIAL_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|KEY|CREDENTIAL|AUTH/i;
+
+/**
+ * The warning `stop` prints after a successful stop: the jobs that keep running or, when they
+ * cannot be listed, why not, with every credential value of the environment redacted. Listing
+ * them never changes the exit status (ca-cvw.45).
+ */
+async function stageJobsWarning(env: ProcessEnvironment, list: () => Promise<readonly { readonly name: string; readonly cron: string }[]>, stage: string): Promise<string> {
+  try {
+    return runningJobsWarning(stage, await list());
+  } catch (error) {
+    const credentials = Object.entries(env).flatMap(([name, value]) => (CREDENTIAL_NAME.test(name) && value !== undefined ? [value] : []));
+    return `stop: warning: could not list the stage's scheduled jobs: ${redact(messageOf(error), credentials)}\n`;
+  }
 }
 
 function stageCommand(name: "stop" | "start", deps: StopStartDeps): Command {
@@ -49,8 +69,9 @@ function stageCommand(name: "stop" | "start", deps: StopStartDeps): Command {
     const app = await deps.appName(io.cwd);
     const ops = deps.operations({ appDir: io.cwd, target: parsed.target });
     const status = name === "stop" ? await runStop(ops, { app, stage }, io) : await runStart(ops, { app, stage }, io);
-    if (name === "stop" && status === EXIT.ok && deps.stageJobs !== undefined) {
-      io.stderr(runningJobsWarning(stage, await deps.stageJobs(io.cwd, parsed.target, stage)));
+    const stageJobs = deps.stageJobs;
+    if (name === "stop" && status === EXIT.ok && stageJobs !== undefined) {
+      io.stderr(await stageJobsWarning(deps.env, () => stageJobs(io.cwd, parsed.target, stage), stage));
     }
     return status === EXIT.ok ? EXIT.ok : EXIT.failed;
   };
