@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tag } from "../../../../tests/support/tags.js";
-import { ALLOWED_NODE_MODULES, disallowedNodeModules, nodeModulesIn, packageOfModule, PROVIDER_SDK_MARKERS, providerSdksIn } from "./inspect.js";
+import type { Hono } from "hono";
+import { ALLOWED_NODE_MODULES, appRoutes, disallowedNodeModules, nodeModulesIn, packageOfModule, PROVIDER_SDK_MARKERS, providerSdksIn } from "./inspect.js";
 
 describe("CF-REQ-003: the Node.js modules a Worker bundle may reference (DEC-0516)", () => {
   it("allows exactly node:crypto and node:async_hooks", () => {
@@ -68,5 +69,76 @@ describe("CF-REQ-003: no provider SDK in the Worker bundle (DEC-0554)", () => {
     const all = PROVIDER_SDK_MARKERS.flatMap((m) => m.markers);
     expect(new Set(all).size).toBe(all.length);
     for (const marker of all) expect(marker.length).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe("PL-31: route introspection for describe (DEC-0966)", () => {
+  type Register = (app: Hono) => void;
+  const ok = () => new Response("ok");
+
+  it("lists API routes under /api, with their methods, in registration order", () => {
+    const routes: Register = (api) => {
+      api.get("/notes", ok);
+      api.post("/notes", ok);
+      api.delete("/notes/:id", ok);
+      api.get("/", ok);
+    };
+    expect(appRoutes({ routes })).toEqual([
+      { method: "GET", path: "/api/notes", kind: "api" },
+      { method: "POST", path: "/api/notes", kind: "api" },
+      { method: "DELETE", path: "/api/notes/:id", kind: "api" },
+      { method: "GET", path: "/api", kind: "api" },
+    ]);
+  });
+
+  it("lists page routes outside /api at the paths given", () => {
+    const routes: Register = (api) => api.get("/status", ok);
+    const pages: Register = (app) => {
+      app.get("/help", ok);
+      app.get("/.well-known/security.txt", ok);
+      app.all("/old/*", ok);
+    };
+    expect(appRoutes({ routes, pages })).toEqual([
+      { method: "GET", path: "/api/status", kind: "api" },
+      { method: "GET", path: "/help", kind: "page" },
+      { method: "GET", path: "/.well-known/security.txt", kind: "page" },
+      { method: "ALL", path: "/old/*", kind: "page" },
+    ]);
+  });
+
+  it("leaves out middleware registered with use, and a route's own middleware, listing each method and path once", () => {
+    const guard = async (_c: unknown, next: () => Promise<void>) => {
+      await next();
+    };
+    const routes: Register = (api) => {
+      api.use("*", guard);
+      api.use("/admin/*", guard);
+      api.post("/items", guard, ok);
+      api.get("/items", ok);
+      api.get("/items", ok);
+    };
+    expect(appRoutes({ routes })).toEqual([
+      { method: "POST", path: "/api/items", kind: "api" },
+      { method: "GET", path: "/api/items", kind: "api" },
+    ]);
+  });
+
+  it("follows sub-routers mounted with route()", async () => {
+    const { Hono } = await import("hono");
+    const sub = new Hono();
+    sub.get("/:id", ok);
+    sub.patch("/:id", ok);
+    const routes: Register = (api) => {
+      api.route("/things", sub);
+    };
+    expect(appRoutes({ routes })).toEqual([
+      { method: "GET", path: "/api/things/:id", kind: "api" },
+      { method: "PATCH", path: "/api/things/:id", kind: "api" },
+    ]);
+  });
+
+  it("gives an app with no routes and no pages an empty list", () => {
+    expect(appRoutes({ routes: () => undefined })).toEqual([]);
+    expect(appRoutes({ routes: () => undefined, pages: () => undefined })).toEqual([]);
   });
 });

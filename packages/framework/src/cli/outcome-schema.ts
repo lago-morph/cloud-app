@@ -8,7 +8,7 @@ export const OUTCOME_SCHEMA = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "command-outcome.schema.json",
   "title": "Command outcome",
-  "description": "The one JSON object that deploy, remove, smoke, probe, secrets and verify print on standard output with --json (CLI-REQ-009; DEC-0950, DEC-0951). Human text goes to standard error in that mode. Never holds a secret value (CLI-REQ-004). Owner: CLI. Behavior: docs/components/cli.md.",
+  "description": "The one JSON object that deploy, remove, smoke, probe, secrets, verify and describe print on standard output with --json (CLI-REQ-009; DEC-0950, DEC-0951). Human text goes to standard error in that mode. Never holds a secret value (CLI-REQ-004). Owner: CLI. Behavior: docs/components/cli.md.",
   "type": "object",
   "required": [
     "schema",
@@ -31,7 +31,8 @@ export const OUTCOME_SCHEMA = {
         "smoke",
         "probe",
         "secrets",
-        "verify"
+        "verify",
+        "describe"
       ]
     },
     "status": {
@@ -223,6 +224,10 @@ export const OUTCOME_SCHEMA = {
         "type": "string"
       },
       "description": "verify: every check that failed."
+    },
+    "description": {
+      "type": "object",
+      "description": "describe: the stage's contract, present on success; its shape is stage-description.schema.json's description (DEC-0968)."
     }
   },
   "if": {

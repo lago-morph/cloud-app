@@ -19,7 +19,7 @@ import { redactDeep, redactSecrets } from "./redact.js";
 export const OUTCOME_SCHEMA_ID = "prototype-framework/command-outcome/1";
 
 /** The commands that accept `--json`. */
-export const JSON_COMMANDS: readonly string[] = ["deploy", "remove", "smoke", "probe", "secrets", "verify"];
+export const JSON_COMMANDS: readonly string[] = ["deploy", "remove", "smoke", "probe", "secrets", "verify", "describe"];
 
 /**
  * The stable reason codes (DEC-0951). A script acts on these, never on the human text. A code is
@@ -106,6 +106,8 @@ export interface OutcomeDetails {
   readonly secret?: { readonly name: string; readonly location: string };
   /** verify: every check that failed. */
   readonly failedSteps?: readonly string[];
+  /** describe: the stage's contract (`stage-description.schema.json`, DEC-0968). */
+  readonly description?: object;
 }
 
 export type OutcomeStatus = "ok" | "failed" | "usage-error";

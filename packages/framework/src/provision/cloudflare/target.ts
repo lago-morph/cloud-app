@@ -66,7 +66,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { StageDomains } from "../../config/schema.js";
 import { secretLocation } from "../../config/secret-locations.js";
-import { FRAMEWORK_SECRETS } from "../../secrets/names.js";
+import { cloudGeneratedFrameworkSecrets, FRAMEWORK_SECRETS } from "../../secrets/names.js";
 import type { DeployedCode, DeployInput, HealthOutcome, Stage, StageDatabase, StageResource, StageResources, TargetOperations } from "../core/operations.js";
 import type { AuthMode } from "../../core/public.js";
 import { accountSubdomain, createSharedResources, inspectSharedResources, type SharedResourceOptions } from "./account.js";
@@ -207,7 +207,7 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
     const set = (await listSetSecrets(api, accountId, stage)) ?? new Set<string>();
     // No frameworkAuthSecret: retired with the password provider; a stage's existing one is left in place (DEC-0698, DEC-0856).
     // No session key for an app with no sign-in: nothing reads it (DEC-0937, WP-15 evaluation N-5).
-    if ((options.authMode ?? "cloudflare") !== "none" && !set.has(FRAMEWORK_SECRETS.sessionKey)) await setSecret(api, accountId, stage, FRAMEWORK_SECRETS.sessionKey, randomKey());
+    for (const name of cloudGeneratedFrameworkSecrets(options.authMode)) if (!set.has(name)) await setSecret(api, accountId, stage, name, randomKey());
     // Bound from Secrets Store by the upload itself (DEC-0729); otherwise the Worker-secret fallback.
     if (placement.kind === "secrets-store") return;
     // Written on every deploy, so a stage with a legacy per-stage token, or one deployed before the

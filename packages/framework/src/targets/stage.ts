@@ -204,7 +204,30 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     },
   });
   http.attach(app);
+  observer?.(app);
   return app;
+}
+
+let observer: ((router: Hono<RuntimeEnv>) => void) | undefined;
+
+/**
+ * Runs `build` (a stage runtime's factory, such as `createLocalWorker`) and returns what it built
+ * with the router `assembleStage` assembled for it, so `describe` reads the framework's routes from
+ * the runtime itself (DEC-0967). Synchronous: the factories assemble their router before returning.
+ */
+export function withAssembledRouter<T>(build: () => T): { readonly result: T; readonly router: Hono<RuntimeEnv> } {
+  let router: Hono<RuntimeEnv> | undefined;
+  const previous = observer;
+  observer = (r) => {
+    router = r;
+  };
+  try {
+    const result = build();
+    if (router === undefined) throw new Error("the stage runtime assembled no router");
+    return { result, router };
+  } finally {
+    observer = previous;
+  }
 }
 
 /** The outcome of one scheduled run (the job's own result is not kept). */

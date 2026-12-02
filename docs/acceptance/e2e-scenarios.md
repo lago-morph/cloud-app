@@ -548,6 +548,24 @@ Pass:
 - step 4's setup says every step is already done and leaves `.dev.vars` as it was; the report with the override says ready;
 - no output holds a `.dev.vars` value.
 
+#### E2E-093 — Describe a stage's contract with `describe`
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+Someone who does not read the source learns what a stage offers from `describe --json` and checks the running stage against it (PL-31, DEC-0966, DEC-0970). Locally, with `dev` running for a copy of the reference app:
+1. run `describe --target local --json`; request every framework route it lists, signed out and without `Origin`, an unlisted path inside each reserved prefix, and a listed page route; request `/status`, `/api/ref/config` and `/reports/q3` and compare their headers with the description;
+2. stop `dev` and run `describe` again.
+
+On the run's reference test stage: run `describe --target <t> --stage <test stage> --json` where the harness deployed it from, request the health route, the listed mock sign-in, `/status` and `/reports/q3`.
+
+Expected errors: `--target local --stage prod` is a usage mistake (exit 2, outcome `usage-error`, reason `usage`); a production stage without its values file exits 1 (outcome `failed`, reason `build-failed`).
+
+Pass:
+- every `--json` run prints one object on standard output that validates against `stage-description.schema.json`;
+- step 1: the described public origin is the dev server's; no listed framework route answers the router's `HTTP.NOT_FOUND`, and each unlisted reserved path does; the page route answers 200; each response carries exactly the headers the description's defaults and patterns give for its path (`/status` the exact pattern, `/reports/*` with a default removed, `/api/ref/config` the defaults and `/*` only);
+- step 2: exit 0, the origin unknown, and a note saying to start `dev`;
+- on the test stage: the described origin is the stage's, health answers 204, the listed mock sign-in exists, and the headers match as locally.
 
 ## Retired scenarios
 

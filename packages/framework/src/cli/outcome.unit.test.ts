@@ -54,8 +54,8 @@ describe("--json outcomes (CLI-REQ-009, DEC-0950)", () => {
     expect(props.schema.enum).toEqual([OUTCOME_SCHEMA_ID]);
   });
 
-  it("exactly deploy, remove, smoke, probe, secrets and verify accept --json in the real command table", () => {
-    expect([...JSON_COMMAND_NAMES].sort()).toEqual(["deploy", "probe", "remove", "secrets", "smoke", "verify"]);
+  it("exactly deploy, remove, smoke, probe, secrets, verify and describe accept --json in the real command table", () => {
+    expect([...JSON_COMMAND_NAMES].sort()).toEqual(["deploy", "describe", "probe", "remove", "secrets", "smoke", "verify"]);
   });
 
   it("success: stdout holds only the one outcome object; every human line goes to stderr; --json is not passed to the command", async () => {

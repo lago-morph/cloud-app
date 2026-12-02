@@ -7,7 +7,10 @@
  * string handed to `process.getBuiltinModule`, a dynamic import, a bare `fs`).
  */
 import { builtinModules } from "node:module";
+import { Hono } from "hono";
+import { inspectRoutes } from "hono/dev";
 import { isDeniedPackage } from "../check/denied-packages.js";
+import { API_PREFIX } from "../core/routes.js";
 
 /** The Node.js modules a Worker bundle may reference. */
 export const ALLOWED_NODE_MODULES: readonly string[] = Object.freeze(["node:crypto", "node:async_hooks"]);
@@ -80,4 +83,40 @@ export function providerSdksIn(bundle: string, modules: readonly string[]): stri
     if (marker !== undefined) found.add(`${sdk} (marker "${marker}")`);
   }
   return [...found].sort();
+}
+
+/** One app route as `describe` lists it (PL-31, DEC-0966): `api` routes are mounted under `/api`, `page` routes at the path given. */
+export interface AppRoute {
+  /** `GET`, `POST`, … as registered; `ALL` for `all()`. A `GET` route also answers `HEAD`. */
+  readonly method: string;
+  /** The route pattern as mounted (`/api/notes/:id`, `/help`, `/docs/*`). */
+  readonly path: string;
+  readonly kind: "api" | "page";
+}
+
+/**
+ * The app's routes, read at build time by calling its registration callbacks on throwaway routers
+ * (as `checkAppRoutes` does), in registration order, each method and path once (PL-31, DEC-0966).
+ * Middleware (`use`, and a route's own middleware before its handler) is left out: Hono's route
+ * inspection counts a function that declares `next` as middleware, so a final handler written with
+ * a `next` parameter is left out too.
+ */
+export function appRoutes(definition: { readonly routes: (api: never) => void; readonly pages?: ((app: never) => void) | undefined }): AppRoute[] {
+  const out: AppRoute[] = [];
+  const seen = new Set<string>();
+  const collect = (register: (app: Hono) => void, kind: AppRoute["kind"]): void => {
+    const app = new Hono();
+    register(app);
+    for (const route of inspectRoutes(app)) {
+      if (route.isMiddleware) continue;
+      const path = kind === "api" ? `${API_PREFIX}${route.path === "/" ? "" : route.path}` : route.path;
+      const key = `${kind} ${route.method} ${path}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ method: route.method, path, kind });
+    }
+  };
+  collect(definition.routes as unknown as (app: Hono) => void, "api");
+  if (definition.pages !== undefined) collect(definition.pages as unknown as (app: Hono) => void, "page");
+  return out;
 }

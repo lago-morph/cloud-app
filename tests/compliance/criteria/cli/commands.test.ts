@@ -37,7 +37,7 @@ type Form = "npx" | "npm";
 const FORMS: readonly Form[] = ["npx", "npm"];
 
 /** Commands that run fully locally: they must succeed. */
-const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "probe", "version-check", "doctor"] as const;
+const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "probe", "describe", "version-check", "doctor"] as const;
 /**
  * Commands that need a cloud, a token, the npm registry or a running dev server: dispatched only (the cloud ones with
  * `--target local`, `upgrade` with a version npm does not have, `cloudflare-setup` with no token).
@@ -64,6 +64,8 @@ const ARGS: Readonly<Record<string, readonly string[]>> = {
   "reset-local": [],
   smoke: ["--target", "local", "--stage", "local"],
   probe: ["--target", "local", "--stage", "local"],
+  // Sends no request; with no dev server running it describes the stage with its origin unknown, exit 0 (DEC-0966).
+  describe: ["--target", "local"],
   deploy: ["--target", "local", "--stage", "local"],
   "deploy --start": ["--target", "local", "--stage", "local", "--start"],
   stop: ["--target", "local", "--stage", "local"],
