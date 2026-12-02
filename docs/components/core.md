@@ -38,6 +38,7 @@ The package MUST expose exactly the subpaths below, and the portability rules MU
 | `.` | Server-side app API ([index.d.ts](../contracts/ts/index.d.ts)) | App server code, app tests |
 | `./client` | Browser helpers ([client.d.ts](../contracts/ts/client.d.ts)) | App browser code |
 | `./testing` | Test helpers ([testing.d.ts](../contracts/ts/testing.d.ts)) | App test files |
+| `./testing/playwright` | The app's Playwright configuration ([testing-playwright.d.ts](../contracts/ts/testing-playwright.d.ts); added by DEC-0870) | The app's `playwright.config.ts` only (outside CHECK's `src/` and `tests/`) |
 | `./targets/<target>`, one subpath per supported target (`./targets/local`, `./targets/cloudflare`, `./targets/aws`) — release 1: `./targets/local` and `./targets/cloudflare` only; `./targets/aws` is deferred (branch `aws`, DEC-0508) | Target runtimes | Generated entry points only |
 | `./provision` | Provisioning | CLI only |
 | `./check` | Portability rules and migration checker | CLI and lint configuration only |

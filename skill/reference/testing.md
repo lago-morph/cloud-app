@@ -20,7 +20,7 @@ These hold for every change, without asking the user technical questions. Explai
 | --- | --- | --- | --- |
 | Unit and integration | App logic and routes, in process, with real local storage on both SQL dialects | `tests/**/*.test.ts` | `npm run verify` |
 | E2E, API | Each flow through the running app's HTTP API | `tests/e2e/api/*.spec.ts` | `npm run verify` (project `e2e-api`, no browser) |
-| E2E, UI | What only a browser shows: page rendering, the login button, file transfer in the page, cookies; a few per flow | `tests/e2e/ui/*.spec.ts` | `npm run test:e2e:ui` (project `e2e-ui`, needs Chromium) |
+| E2E, UI | What a browser shows: page rendering, the login button, file transfer in the page, cookies; a few per flow, or a UI-heavy suite where the behaviour is in the UI ([testing/e2e.md](testing/e2e.md)) | `tests/e2e/ui/*.spec.ts` | `npm run test:e2e:ui` (project `e2e-ui`, per device class; needs a browser: the pinned Chromium or `APP_E2E_BROWSER`) |
 | Fuzz | A route input at a trust boundary, from its zod schema, only where [testing/fuzzing.md](testing/fuzzing.md) says | `tests/**/*.test.ts` | `npm run verify` |
 | Smoke | A short check on a deployed `test-` stage | `tests/smoke/**/*.test.ts` | `npm run smoke` |
 | Probe | Observe any stage, production included: `GET`/`HEAD` only, signed out ([testing/probe.md](testing/probe.md)) | `tests/probe/**/*.test.ts` | `npm run probe` |
