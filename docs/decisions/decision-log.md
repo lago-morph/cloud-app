@@ -8497,3 +8497,13 @@ Origin: ai-proposed (WP-18 evaluation B-1, N-1, N-2; CLI-REQ-009, CLI-REQ-004) �
 - **N-2:** `doctor` runs app code: the top level of `src/app.ts` and its modules (`loadAppInMemory`, to read the declared secrets) and the `doctor:app` script. It is read-only as long as they are; the spec and `local-development.md` say so.
 - **To reverse:** relay the lines unmasked (not recommended: it breaks CLI-REQ-009).
 Item: v0.2.0-rc03 WP-18, bead ca-cvw.37.
+
+### DEC-0965 — `doctor`'s relay masks by value: URL-valued variables' credentials, and escaped and encoded forms
+Origin: ai-proposed (WP-18 re-evaluation R-1, R-2; the design WP-17's `redact.ts` moves to) · Status: accepted · Amends: DEC-0964 · Affects: `packages/framework/src/cli/commands/relay-redact.ts`, `docs/components/cli.md` (the `doctor` bullet)
+
+- **Values collected:** secret-named variables whole; for every URL-valued variable, whatever its name (`DATABASE_URL`, proxies, a secret-named `…_URL`), its userinfo, password and each query and fragment value, raw and decoded (a secret-named one also whole); the Cloudflare settings from either source; every `.dev.vars` value. Only path-like names (`…_FILE`, `…_PATH`, `…_DIR`, `…_HOME`) are skipped; `…_URL` no longer is.
+- **Forms masked:** each value as is, JSON-escaped, shell-escaped (`\$`, `\"`, `\\`, `` \` ``, and `$` alone), and percent-encoded (`encodeURIComponent`, with `+` for spaces, and `encodeURI`). Bearer tokens and any URL userinfo anywhere in a line are masked too. Masking runs before a line is cut to 200 characters, so no prefix of a value is left at the cut.
+- **Limits (evaluation N-9):** a value split across two lines, or with colour codes inside it, is not recognised; masking an app's own output cannot be complete (DEC-0960).
+- **Module:** `relay-redact.ts` stays self-contained; a later item merges it with WP-17's `cli/redact.ts`.
+- **Tests:** the evaluator's `doctor-relay-evaluator.unit.test.ts` (red: R-1, R-2) is green unchanged; `relay-redact.unit.test.ts` adds the URL-valued and escaped-form cases.
+Item: v0.2.0-rc03 WP-18, bead ca-cvw.37.

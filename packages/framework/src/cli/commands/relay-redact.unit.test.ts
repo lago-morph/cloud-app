@@ -24,7 +24,26 @@ describe("secretValuesOf", () => {
   });
 });
 
+describe("secretValuesOf: URL-valued variables (DEC-0965)", () => {
+  it("takes the userinfo, password and query values of any URL-valued variable, and skips only path-like names", () => {
+    const values = secretValuesOf({
+      DATABASE_URL: "postgres://app:Pg-password-1@db:5432/x?sslkey=Ssl-key-value-2",
+      KEYS_DIR: "/very/long/path/to/keys",
+      SIGNING_KEY_HOME: "/home/user/signing",
+    });
+    for (const v of ["app:Pg-password-1", "Pg-password-1", "Ssl-key-value-2"]) expect(values).toContain(v);
+    expect(values).not.toContain("/very/long/path/to/keys");
+    expect(values).not.toContain("/home/user/signing");
+  });
+});
+
 describe("redactSecrets", () => {
+  it("masks a value's JSON-escaped, shell-escaped and percent-encoded forms (DEC-0965)", () => {
+    const v = 'a"b$c d\\e-secret';
+    const text = [JSON.stringify(v), v.replace(/([\\"$`])/g, "\\$1"), encodeURIComponent(v)].join(" | ");
+    expect(redactSecrets(text, [v])).toBe(`"${REDACTED}" | ${REDACTED} | ${REDACTED}`);
+  });
+
   it("replaces known values (longest first), bearer tokens and any URL userinfo", () => {
     const out = redactSecrets("a=abcdefgh123 b=abcdefgh Bearer xyzxyzxyz12 see http://bob:pw@db:5432/x and ok", ["abcdefgh", "abcdefgh123", "tiny"]);
     expect(out).toBe(`a=${REDACTED} b=${REDACTED} Bearer ${REDACTED} see http://${REDACTED}@db:5432/x and ok`);
