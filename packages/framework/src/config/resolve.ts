@@ -26,7 +26,7 @@ export interface ResolvedConfig {
   readonly values: Readonly<Record<string, ConfigValue>>;
   /** Present exactly when `framework.email` is in the values file (MAIL: the sender's display name). */
   readonly email?: { readonly senderName?: string };
-  /** Present exactly when `framework.schedules` is in the values file: per-stage crons (or `"off"`) of declared jobs (CORE-REQ-008). */
+  /** Present exactly when `framework.schedules` is in the values file: per-stage crons (or `"off"`) of declared jobs (CORE-REQ-010). */
   readonly schedules?: Readonly<Record<string, string>>;
   readonly secrets: readonly ResolvedSecret[];
 }

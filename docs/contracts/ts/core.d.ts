@@ -7,19 +7,60 @@ import type { PortableDb, TableDefinitions } from "./sql";
 import type { KvService } from "./kv";
 import type { FilesService } from "./files";
 import type { ConfigDeclaration, ConfigService } from "./config";
-import type { SecretsService } from "./secrets";
+import type { SecretDeclaration, SecretsService } from "./secrets";
 import type { LogService } from "./log";
 import type { CurrentUser } from "./auth";
 
 /**
- * Which app and stage this code is running as. Never derived from request data.
- * Deliberately omits the target and the test-stage flag: app code must not be able
- * to behave differently per cloud or under test (CORE-REQ-003).
+ * Which app and stage this code is running as, and where people reach it. Never derived
+ * from request data. Deliberately omits the target and the test-stage flag: app code must
+ * not be able to behave differently per cloud or under test (CORE-REQ-003).
  */
 export interface DeploymentIdentity {
   readonly app: string;
   readonly stage: string;
+  /**
+   * The stage's public origin (`https://<host>`; locally `http://localhost:<port>` of `dev`):
+   * the origin the framework's request forgery check compares `Origin` with, from deployment
+   * settings, never from the request (CORE-REQ-003, DEC-0830).
+   */
+  readonly publicOrigin: string;
 }
+
+/**
+ * Which paths outside `/api` that no route claims get the client page (HTTP-REQ-001,
+ * DEC-0831). A pattern is an exact path (`/help`) or a prefix ending in `/*` (`/docs/*`
+ * matches `/docs/` and everything below it).
+ */
+export interface FallbackOptions {
+  /** These paths get the client page on `GET` and `HEAD`, even with a file extension or without `Accept: text/html`. */
+  readonly include?: readonly string[];
+  /** These paths never get the client page (404 instead). Wins over `include`. */
+  readonly exclude?: readonly string[];
+}
+
+/**
+ * The app's clock (`c.var.clock`; docs/components/core.md CORE-REQ-008). The framework's own
+ * time checks (session and sign-in times, the role refresh) read the same clock. On every
+ * deployed stage it is real time. In tests it moves: in-process with `TestApp.clock`, and on the
+ * local `dev` server through the test controls (testing.d.ts `localTestControls`). Read time the
+ * tests must control here; `Date` and the SQL `now()` helper stay real time (fake timers aside).
+ */
+export interface ClockService {
+  /** The current time, in ms since the epoch. */
+  now(): number;
+}
+
+/**
+ * Headers on the app's responses by path (HTTP-REQ-009, DEC-0927). Each key is a path
+ * pattern (an exact path such as `/help`, or a prefix ending in `/*`; `/*` is every path);
+ * each value sets headers on matching responses (route responses, errors, the client page and
+ * static files), `null` removing a framework default. Matching patterns apply in the order
+ * written; a later one wins. A header a route sets itself always wins. Only the security
+ * headers listed in http.md §2 "Security headers" may be set; others are refused at build
+ * with `CORE.MISCONFIGURED`.
+ */
+export type HeadersOption = Readonly<Record<string, Readonly<Record<string, string | null>>>>;
 
 /** Named context shape: the capabilities available to server-side app code. */
 export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> {
@@ -29,6 +70,7 @@ export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S ext
   readonly config: ConfigService<C>;
   readonly secrets: SecretsService<S>;
   readonly log: LogService;
+  readonly clock: ClockService;
 }
 
 /** Named context shape: everything an HTTP handler sees as `c.var`. */
@@ -59,15 +101,39 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
   readonly name: string;
   /** Non-secret configuration keys the app reads (see config.d.ts). */
   readonly config: C;
-  /** Logical names of secrets the app reads. */
-  readonly secrets: readonly S[];
+  /**
+   * Secrets the app reads: logical names, or `{ name, generate: { bytes } }` for a secret the
+   * framework generates (see secrets.d.ts).
+   */
+  readonly secrets: readonly SecretDeclaration<S>[];
   /** App tables (see sql.d.ts). Framework tables are added by the framework. */
   readonly tables: TableDefinitions;
-  /** Registers app API routes. All routes are mounted under `/api`. */
+  /**
+   * Registers app API routes. All routes are mounted under `/api`; a route inside the
+   * framework's reserved prefixes `/api/auth/*` and `/api/__framework/*` is refused at build.
+   */
   readonly routes: (api: Hono<AppEnv<C, S>>) => void;
   /**
+   * Registers app routes outside `/api` (pages, redirects, fixed URLs) at the paths given,
+   * behind the same middleware as API routes. A path under `/api` is refused at build. A
+   * static file of the built client with the same path is served instead (DEC-0831).
+   */
+  readonly pages?: (app: Hono<AppEnv<C, S>>) => void;
+  /**
+   * Which requests to unclaimed paths outside `/api` get the client page. Default: `GET` and
+   * `HEAD` with `Accept: text/html` whose last path segment has no file extension; every
+   * other unclaimed path is 404. `false`: none get it (DEC-0831).
+   */
+  readonly fallback?: FallbackOptions | false;
+  /**
+   * Adjusts the framework's default security headers, or adds others, by path (HTTP-REQ-009,
+   * DEC-0927). Validated at build: unknown or forbidden headers (such as `Set-Cookie`) are
+   * refused with `CORE.MISCONFIGURED`.
+   */
+  readonly headers?: HeadersOption;
+  /**
    * Scheduled jobs by name (lowerCamelCase, at most PAR-520 characters), each with its cron and
-   * its handler (CORE-REQ-008). Every deployed stage runs each job on its cron unless the stage's
+   * its handler (CORE-REQ-010). Every deployed stage runs each job on its cron unless the stage's
    * values file replaces the cron or turns the job off (`framework.schedules`, see
    * stage-config.schema.json). Locally, jobs run only when triggered (`run-schedule <name>`,
    * `TestApp.runSchedule`). Optional; default none.

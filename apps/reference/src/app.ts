@@ -7,6 +7,7 @@ import { fileRoutes } from "./server/routes/files";
 import { fixtureRoutes } from "./server/routes/fixture";
 import { kvRoutes } from "./server/routes/kv";
 import { levelRoutes } from "./server/routes/levels";
+import { pageRoutes } from "./server/routes/pages";
 import { refRoutes } from "./server/routes/ref";
 import { schedules } from "./server/schedules";
 import { authors, blobs, posts, tags } from "./server/schema";
@@ -25,6 +26,15 @@ export const app = defineApp({
     fileRoutes(api);
     fixtureRoutes(api);
     caseRoutes(api);
+  },
+  pages: (app) => {
+    pageRoutes(app);
+  },
+  // Headers on every response by path, the shell and static files included (ROUTES.md "Headers").
+  headers: {
+    "/*": { "X-Robots-Tag": "noindex" },
+    "/status": { "Referrer-Policy": "no-referrer" },
+    "/reports/*": { "Referrer-Policy": "same-origin", "X-Content-Type-Options": null },
   },
   schedules,
 });

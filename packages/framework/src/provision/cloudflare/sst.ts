@@ -16,7 +16,7 @@
  *   `FRAMEWORK_AUTH_APP_ORIGIN` (DEC-0667; Pulumi's `service` binding with `entrypoint` is
  *   *unverified* live, DEC-0726). Since v0.2.0 no stage binds `EMAIL` or gets `FRAMEWORK_MAIL_FROM`
  *   (cloudflare.md §2's v0.2.0 amendment, DEC-0698, DEC-0732).
- * - when the stage has crons (its scheduled jobs, CORE-REQ-008), one `cloudflare.WorkersCronTrigger`
+ * - when the stage has crons (its scheduled jobs, CORE-REQ-010), one `cloudflare.WorkersCronTrigger`
  *   on the Worker's script with those schedules (`CRON_COMPONENT`, DEC-0888).
  *
  * The program appends its own bindings to the `cloudflare.WorkersScript` that SST 4.17.2's
@@ -64,7 +64,7 @@ export interface WorkerCode {
   readonly variables?: Readonly<Record<string, string>>;
   /** The Worker binding name of the shared log bucket (D-01's log writer). */
   readonly logBucketBinding: string;
-  /** The stage's distinct cron expressions of the app's scheduled jobs (CORE-REQ-008); none or empty: no Cron Triggers. */
+  /** The stage's distinct cron expressions of the app's scheduled jobs (CORE-REQ-010); none or empty: no Cron Triggers. */
   readonly crons?: readonly string[];
 }
 
@@ -104,7 +104,7 @@ export interface SecretsStoreBinding {
 }
 
 /**
- * The Pulumi resource of the stage's Cron Triggers (CORE-REQ-008, DEC-0888): Pulumi Cloudflare
+ * The Pulumi resource of the stage's Cron Triggers (CORE-REQ-010, DEC-0888): Pulumi Cloudflare
  * 6.15.0's `cloudflare.WorkersCronTrigger` on the stage's Worker script, as SST 4.17.2's own
  * `sst.cloudflare.Cron` declares it (account from `CLOUDFLARE_DEFAULT_ACCOUNT_ID`, `schedules` of
  * `{ cron }`). Declared only when the stage has crons, so a deploy without them deletes it, and
@@ -134,9 +134,10 @@ function workerSettings(stage: Stage, w: NonNullable<SstInput["worker"]>) {
 }
 
 /**
- * SST's Worker `assets` argument from the Worker settings (DEC-0356): the built client,
- * entry-page fallback, the Worker first for `/api` and `/api/*`. SST 4.17.2 passes
- * `notFoundHandling` and `runWorkerFirst` on as the script's `assets.config`.
+ * SST's Worker `assets` argument from the Worker settings (DEC-0356, DEC-0831): the built client,
+ * no asset-layer fallback (unmatched paths reach the Worker), the Worker first for `/api` and
+ * `/api/*`. SST 4.17.2 passes `notFoundHandling` and `runWorkerFirst` on as the script's
+ * `assets.config` and adds the assets binding itself, named `ASSETS` (the settings' `binding`).
  */
 function workerAssets(settings: ReturnType<typeof cloudflareWorkerSettings>) {
   const { assets } = settings;

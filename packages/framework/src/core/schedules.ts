@@ -1,5 +1,5 @@
 /**
- * Scheduled jobs (core.md §2 "Scheduled jobs", CORE-REQ-008, DEC-0886..DEC-0889). An app declares
+ * Scheduled jobs (core.md §2 "Scheduled jobs", CORE-REQ-010, DEC-0886..DEC-0889). An app declares
  * named jobs in `defineApp({ schedules })`, each with a cron expression in the platform's syntax
  * (Cloudflare Cron Triggers: five fields, UTC, day of week 1 = Sunday … 7 = Saturday). A stage's
  * values file may replace a job's cron or turn the job off on that stage (`framework.schedules`).
@@ -124,15 +124,25 @@ export function checkSchedules(schedules: unknown): void {
 }
 
 /**
- * Each declared job's cron on one stage: the stage's override (`framework.schedules`) when it has
- * one, otherwise the declared cron; jobs turned off on the stage are left out. Declared order.
+ * A valid cron in one canonical form: month and day names, and the `L`/`W` letters, in upper case
+ * (`mon-fri` becomes `MON-FRI`). The platform accepts names in any case; deploying and matching the
+ * upper-case form keeps the declared cron equal to the cron a fired event reports (DEC-0886 amended).
+ */
+export function normalizeCron(cron: string): string {
+  return cron.toUpperCase();
+}
+
+/**
+ * Each declared job's cron on one stage, normalised (`normalizeCron`): the stage's override
+ * (`framework.schedules`) when it has one, otherwise the declared cron; jobs turned off on the stage
+ * are left out. Declared order.
  */
 export function stageCrons(schedules: DeclaredSchedules | undefined, overrides: Readonly<Record<string, string>> | undefined): readonly { readonly name: string; readonly cron: string }[] {
   const jobs: { name: string; cron: string }[] = [];
   for (const [name, job] of Object.entries(schedules ?? {})) {
     const override = overrides !== undefined && Object.hasOwn(overrides, name) ? overrides[name] : undefined;
     const cron = override ?? job.cron;
-    if (cron !== SCHEDULE_OFF) jobs.push({ name, cron });
+    if (cron !== SCHEDULE_OFF) jobs.push({ name, cron: normalizeCron(cron) });
   }
   return jobs;
 }

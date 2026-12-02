@@ -11,7 +11,7 @@
  * (DEC-0473; `targets/cloudflare/stage.ts` re-exports it).
  */
 import type { Hono } from "hono";
-import { assembleApp, type RuntimeContext, type RuntimeEnv } from "../core/assemble.js";
+import { assembleApp, SYSTEM_CLOCK, type RuntimeContext, type RuntimeEnv } from "../core/assemble.js";
 import type { DefinedApp } from "../core/public.js";
 import type { ConfigDeclaration } from "../config/public.js";
 import type { ResolvedConfig } from "../config/resolve.js";
@@ -24,7 +24,7 @@ import type { LoginProvider } from "../auth/login-provider.js";
 import { createKv } from "../kv/service.js";
 import { createFilesService, type FilesStore, type TicketIssuer } from "../files/service.js";
 import { createFrameworkSecrets, createSecretsService, type SecretReader } from "../secrets/service.js";
-import type { FrameworkSecretName } from "../secrets/names.js";
+import { declaredSecretNames, type FrameworkSecretName } from "../secrets/names.js";
 import { requestLogFactory } from "../log/request.js";
 import type { LogSink } from "../log/writer.js";
 import type { LogService } from "../log/public.js";
@@ -32,8 +32,8 @@ import { adapterOf } from "../sql/handle.js";
 import type { PortableDb } from "../sql/types.js";
 import { frameworkTables } from "../mig/framework.js";
 import { appIdentity, type Deployment } from "../core/identity.js";
-import { stageCrons, type DeclaredSchedules } from "../core/schedules.js";
-import type { ScheduleContext, Services } from "../core/public.js";
+import { normalizeCron, stageCrons, type DeclaredSchedules } from "../core/schedules.js";
+import type { ClockService, ScheduleContext, Services } from "../core/public.js";
 import { createLogWriter } from "../log/writer.js";
 import { logFailure } from "../log/failures.js";
 import { errorCode } from "../core/error-handler.js";
@@ -52,7 +52,7 @@ export interface StageOptions {
    */
   readonly requestSink?: (c: RuntimeContext) => LogSink;
   /**
-   * The sink of one scheduled run, given the platform's bindings and `waitUntil` (CORE-REQ-008);
+   * The sink of one scheduled run, given the platform's bindings and `waitUntil` (CORE-REQ-010);
    * when absent, `sink` is used.
    */
   readonly scheduleSink?: (env: Env, waitUntil: (pending: Promise<unknown>) => void) => LogSink;
@@ -83,12 +83,26 @@ export interface StageOptions {
   readonly cookies?: CookieSettings;
   /** The authentication mock: only locally and on test stages. */
   readonly mock?: AuthMock;
-  /** AUTH's clock and retry wait (`createTestApp`'s test clock); default the real ones. */
-  readonly authClock?: { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> };
+  /**
+   * The stage's clock (CORE-REQ-008): `c.var.clock` and AUTH's time; `sleep` is AUTH's retry wait
+   * (`createTestApp` moves the clock instead of waiting). Default real time and a real wait. The
+   * local runtime and `createTestApp` pass a movable clock (DEC-0878).
+   */
+  readonly clock?: { readonly now: () => number; readonly sleep?: (ms: number) => Promise<void> };
   /** The stage's real login provider (the auth-app provider, built per request), or the stub in tests. */
   readonly provider?: LoginProvider | ((c: RuntimeContext) => LoginProvider);
+  /** Path prefixes where every POST needs the public origin, session or not (locally the test controls, DEC-0883). */
+  readonly originRequiredPrefixes?: readonly string[];
   /** Further framework routes under `/api` (the local file-transfer route). */
   readonly routes?: (api: Hono<RuntimeEnv>) => void;
+  /**
+   * The client page (`index.html`) for an unclaimed path the app's fallback chose (DEC-0831): the
+   * assets binding on Cloudflare, a marker `dev`'s client server replaces locally, a stand-in in
+   * `createTestApp`. Undefined result: the request gets 404.
+   */
+  readonly clientPage?: (c: RuntimeContext) => Response | undefined | Promise<Response | undefined>;
+  /** The storage origin the default security policy allows (HTTP-REQ-009): the account's R2 host on Cloudflare; none locally. */
+  readonly storageOrigin?: (c: RuntimeContext) => string | undefined;
 }
 
 function frameworkSecretsOf(options: StageOptions) {
@@ -97,8 +111,8 @@ function frameworkSecretsOf(options: StageOptions) {
 }
 
 /** The services of one request or one scheduled run over the target's bindings (core.md §2 "Services per request"). */
-function stageServices<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): (env: Env, log: LogService) => Omit<Services, "log"> {
-  const declared = defined.definition.secrets as readonly string[];
+function stageServices<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): (env: Env, log: LogService) => Omit<Services, "log" | "clock"> {
+  const declared = declaredSecretNames(defined.definition.secrets);
   const config = createConfigService(options.resolved);
   const frameworkSecrets = frameworkSecretsOf(options);
   return (env, log) => {
@@ -124,7 +138,7 @@ function requestLog(deployment: ResolvedConfig["deployment"], options: StageOpti
 export function assembleStage<C extends ConfigDeclaration, S extends string>(defined: DefinedApp<C, S>, options: StageOptions): Hono<RuntimeEnv> {
   const { resolved } = options;
   const deployment = resolved.deployment;
-  const declared = defined.definition.secrets as readonly string[];
+  const declared = declaredSecretNames(defined.definition.secrets);
   const frameworkSecrets = frameworkSecretsOf(options);
   const services = stageServices(defined, options);
 
@@ -143,7 +157,14 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     },
   ];
 
-  const http = createHttpParts({ healthChecks, secretValues: options.secretValues });
+  const http = createHttpParts({
+    healthChecks,
+    secretValues: options.secretValues,
+    ...(defined.definition.fallback === undefined ? {} : { fallback: defined.definition.fallback }),
+    ...(defined.definition.headers === undefined ? {} : { headers: defined.definition.headers }),
+    ...(options.storageOrigin === undefined ? {} : { storageOrigin: options.storageOrigin }),
+    ...(options.clientPage === undefined ? {} : { clientPage: options.clientPage }),
+  });
   const auth = createAuthParts({
     deployment,
     publicOrigin: options.publicOrigin,
@@ -152,13 +173,17 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     ...(options.provider === undefined ? {} : { provider: options.provider }),
     ...(options.mock === undefined ? {} : { mock: options.mock }),
     ...(options.cookies === undefined ? {} : { cookies: options.cookies }),
-    ...(options.authClock === undefined ? {} : { now: options.authClock.now, sleep: options.authClock.sleep }),
+    ...(options.clock === undefined ? {} : { now: options.clock.now }),
+    ...(options.clock?.sleep === undefined ? {} : { sleep: options.clock.sleep }),
+    ...(options.originRequiredPrefixes === undefined ? {} : { originRequiredPrefixes: options.originRequiredPrefixes }),
   });
 
   const app = assembleApp(defined, {
     deployment,
+    ...(options.clock === undefined ? {} : { clock: { now: options.clock.now } }),
     createLog: requestLog(deployment, options),
     createServices: (env, _deployment, log) => services(env, log),
+    publicOrigin: options.publicOrigin,
     currentUser: auth.currentUser,
     forgeryCheck: auth.forgeryCheck,
     ...http.parts,
@@ -199,7 +224,7 @@ export interface ScheduleRunOptions {
   readonly waitUntil?: (pending: Promise<unknown>) => void;
 }
 
-/** A stage's scheduled jobs (CORE-REQ-008): what the Worker's `scheduled` export, the dev trigger and `TestApp.runSchedule` run. */
+/** A stage's scheduled jobs (CORE-REQ-010): what the Worker's `scheduled` export, the dev trigger and `TestApp.runSchedule` run. */
 export interface StageScheduler {
   /** Every job the app declares, in declared order. */
   readonly names: readonly string[];
@@ -234,6 +259,8 @@ export function createStageScheduler<C extends ConfigDeclaration, S extends stri
   const names = Object.keys(schedules);
   const jobs = stageCrons(schedules, options.resolved.schedules);
   const services = stageServices(defined, options);
+  // The stage's clock, as `c.var.clock` in a request (WP-08): real time on deployed stages, the movable clock locally and in tests.
+  const clock: ClockService = options.clock === undefined ? SYSTEM_CLOCK : { now: options.clock.now };
   const ignore = (pending: Promise<unknown>): void => void pending.catch(() => undefined);
   const sinkFor = (env: Env, waitUntil: (pending: Promise<unknown>) => void): LogSink =>
     options.scheduleSink === undefined ? options.sink : options.scheduleSink(env, waitUntil);
@@ -249,11 +276,13 @@ export function createStageScheduler<C extends ConfigDeclaration, S extends stri
       }
       const context: ScheduleContext = {
         ...services(env, log),
+        clock,
         log,
-        deployment: appIdentity(deployment),
+        // The public origin comes from deployment-time settings in the bindings, never from a request (every target reads only `c.env`).
+        deployment: appIdentity(deployment, () => options.publicOrigin({ env } as unknown as RuntimeContext)),
         name,
         runId,
-        scheduledTime: runOptions.scheduledTime ?? new Date(),
+        scheduledTime: runOptions.scheduledTime ?? new Date(clock.now()),
       };
       await job.run(context);
     } catch (thrown) {
@@ -268,7 +297,7 @@ export function createStageScheduler<C extends ConfigDeclaration, S extends stri
     jobs,
     run,
     async runCron(cron, env, runOptions = {}) {
-      const due = jobs.filter((j) => j.cron === cron);
+      const due = jobs.filter((j) => j.cron === normalizeCron(cron));
       if (due.length === 0) {
         createLogWriter({ deployment }, sinkFor(env, runOptions.waitUntil ?? ignore)).write(
           "CORE",

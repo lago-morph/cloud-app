@@ -1,9 +1,9 @@
 /**
- * The stage's Cron Triggers in the generated SST program (CORE-REQ-008, DEC-0888): one
+ * The stage's Cron Triggers in the generated SST program (CORE-REQ-010, DEC-0888): one
  * `cloudflare.WorkersCronTrigger` on the stage's Worker script with the stage's distinct crons, as
  * SST 4.17.2's own `sst.cloudflare.Cron` declares it; none when the stage has no crons, so a deploy
  * without jobs (or with every job off) deletes the trigger, and `remove` deletes it with the Worker.
- * The live check is the Cloud criterion CORE-AC-012.
+ * The live check is the Cloud criterion CORE-AC-014.
  *
  * Edge cases: no `crons` field, an empty list, one cron, several, a duplicate; the bucket-only
  * program (no Worker) declares no trigger; the account comes from SST's environment, never embedded.
@@ -45,7 +45,7 @@ async function declared(input: SstInput, env: Record<string, string> = { CLOUDFL
   return out;
 }
 
-describe("Cron Triggers of a stage's scheduled jobs (CORE-REQ-008, DEC-0888)", () => {
+describe("Cron Triggers of a stage's scheduled jobs (CORE-REQ-010, DEC-0888)", () => {
   it("declares one WorkersCronTrigger on the stage's Worker script with each distinct cron, the account from SST's environment", async () => {
     const components = await declared({ stage, worker: { ...worker, code: { ...code, crons: ["0 6 * * *", "*/15 * * * *", "0 6 * * *"] } } });
     expect(components.map((c) => `${c.type} ${c.name}`)).toEqual(["Bucket Files", "Worker Worker", `WorkersCronTrigger ${CRON_COMPONENT}`]);

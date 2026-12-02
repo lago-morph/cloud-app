@@ -18,7 +18,7 @@ export interface StageConfigFile {
   readonly framework: {
     /** The framework's own email: only the sender's display name (MAIL-REQ-003, DEC-0514). */
     readonly email?: { readonly senderName?: string };
-    /** Per-stage cron of a scheduled job, or `"off"` (CORE-REQ-008, DEC-0887). Names are checked against the app at resolution. */
+    /** Per-stage cron of a scheduled job, or `"off"` (CORE-REQ-010, DEC-0887). Names are checked against the app at resolution. */
     readonly schedules?: Readonly<Record<string, string>>;
   };
 }

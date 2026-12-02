@@ -20,6 +20,18 @@ export interface StopStartDeps {
   /** The app's name (`defineApp`). */
   appName(appDir: string): Promise<string>;
   operations(input: { readonly appDir: string; readonly target: Target }): TargetOperations;
+  /**
+   * The app's scheduled jobs that run on the stage (its crons after `framework.schedules`). `stop`
+   * turns off only the stage's address, so it names them in a warning (DEC-0888). Absent: no warning.
+   */
+  stageJobs?(appDir: string, target: Target, stage: string): Promise<readonly { readonly name: string; readonly cron: string }[]>;
+}
+
+/** The warning `stop` prints when the stage's scheduled jobs keep running (DEC-0888); empty for none. */
+export function runningJobsWarning(stage: string, jobs: readonly { readonly name: string; readonly cron: string }[]): string {
+  if (jobs.length === 0) return "";
+  const list = jobs.map((j) => `${j.name} (${j.cron})`).join(", ");
+  return `stop: warning: the scheduled jobs of stage ${stage} keep running, because stop turns off only its address: ${list}. To stop them, set each to "off" under framework.schedules in the stage's values file and deploy.\n`;
 }
 
 function stageCommand(name: "stop" | "start", deps: StopStartDeps): Command {
@@ -37,6 +49,9 @@ function stageCommand(name: "stop" | "start", deps: StopStartDeps): Command {
     const app = await deps.appName(io.cwd);
     const ops = deps.operations({ appDir: io.cwd, target: parsed.target });
     const status = name === "stop" ? await runStop(ops, { app, stage }, io) : await runStart(ops, { app, stage }, io);
+    if (name === "stop" && status === EXIT.ok && deps.stageJobs !== undefined) {
+      io.stderr(runningJobsWarning(stage, await deps.stageJobs(io.cwd, parsed.target, stage)));
+    }
     return status === EXIT.ok ? EXIT.ok : EXIT.failed;
   };
 }
@@ -45,11 +60,26 @@ export const stopCommand = (deps: StopStartDeps): Command => stageCommand("stop"
 export const startCommand = (deps: StopStartDeps): Command => stageCommand("start", deps);
 
 async function bindings(env: ProcessEnvironment): Promise<StopStartDeps> {
-  const [{ loadApp }, { targetOperations }] = await Promise.all([import("../../build/load.js"), import("./operations.js")]);
+  const [{ loadApp }, { targetOperations }, { createDeployment }, { nodeFileReader, resolveStageConfig }, { stageCrons }, { declaredSecretNames }] = await Promise.all([
+    import("../../build/load.js"),
+    import("./operations.js"),
+    import("../../core/identity.js"),
+    import("../../config/files.js"),
+    import("../../core/schedules.js"),
+    import("../../secrets/names.js"),
+  ]);
   return {
     env,
     appName: async (appDir) => (await loadApp(appDir)).definition.name,
     operations: targetOperations({ env, requireCredentials: true }),
+    stageJobs: async (appDir, target, stage) => {
+      const definition = (await loadApp(appDir)).definition;
+      if (definition.schedules === undefined) return [];
+      const deployment = createDeployment({ app: definition.name, stage, target });
+      const schedules = Object.keys(definition.schedules);
+      const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets), schedules }, nodeFileReader(appDir));
+      return stageCrons(definition.schedules, resolved.schedules);
+    },
   };
 }
 

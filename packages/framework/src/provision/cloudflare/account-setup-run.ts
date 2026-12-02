@@ -20,14 +20,21 @@
  *
  * With `lock` (the admin app's page, DEC-0819), the account's setup lock (`setup-lock.ts`) is taken
  * after the read-only part and before the first write; held by another run, it throws
- * `SetupLockHeld` having written nothing. Under the lock the read-only part runs again (another run
- * may have finished meanwhile), the lock is renewed between the parts, and it is freed in `finally`
- * (a Worker gets no stop signal: a run that dies holds it until its expiry). `cloudflare-setup`
- * passes none: it holds the lock already.
+ * `SetupLockHeld` having written nothing. Under the lock it inspects again what the read-only part
+ * found missing or still to move (another run may have made it meanwhile; what was there stays
+ * there, DEC-0918), renews the lock after the auth app and after creating shared resources, and
+ * frees it in `finally` (a Worker gets no stop signal: a run that dies holds it until its expiry,
+ * `lock.ttlSeconds`). `cloudflare-setup` passes none: it holds the lock already.
+ *
+ * Requests (DEC-0918; the page runs in a Worker, which may make 50 subrequests per request): a read
+ * is sent once and answered again from memory until a write to the same service or the lock is
+ * taken (`rememberedReads`); the setup record is not read when this run made its bucket. With
+ * `cap`, the run sends at most `cap.requests` requests, the last one kept for freeing the lock;
+ * reaching it throws `CloudflareRequestsStopped` saying how to finish (each step is idempotent).
  */
 import { ACCOUNT_SETTINGS_KEY } from "./account-settings.js";
 import { accountSteps, accountSubdomain, type AccountStepId } from "./account.js";
-import { describeFailure, succeeded, type CloudflareApi } from "./api.js";
+import { CloudflareRequestsStopped, describeFailure, succeeded, type ApiReply, type CloudflareApi } from "./api.js";
 import { deployAuthApp, requireSignInClient } from "./auth-app-deploy.js";
 import { STATE_BUCKET } from "./names.js";
 import { ACCOUNT_SETUP_VERSION } from "./permissions.js";
@@ -46,6 +53,48 @@ export interface AccountSetupOptions {
   readonly now: () => number;
   /** This run's owner ID and holder name: take the account's setup lock around the writes (DEC-0819). */
   readonly lock?: LockOptions;
+  /** At most this many requests (DEC-0918); `again` says how to run it again, as the stop's message ends. */
+  readonly cap?: { readonly requests: number; readonly again: string };
+}
+
+/**
+ * The API with each read remembered for one run (DEC-0918): a GET is sent once and answered from
+ * memory until a write to the same service (`/accounts/<id>/<service>`, e.g. `r2`, `secrets_store`)
+ * or `forget()`. A 5xx answer is not kept.
+ */
+export function rememberedReads(api: CloudflareApi): { readonly api: CloudflareApi; forget(): void } {
+  const kept = new Map<string, ApiReply>();
+  const service = (path: string) => (path.split("?")[0] ?? "").split("/").slice(0, 4).join("/");
+  return {
+    api: async (method, path, body) => {
+      if (method !== "GET") {
+        for (const p of [...kept.keys()]) if (service(p) === service(path)) kept.delete(p);
+        return api(method, path, body);
+      }
+      const hit = kept.get(path);
+      if (hit !== undefined) return hit;
+      const reply = await api(method, path, body);
+      if (reply.status < 500) kept.set(path, reply);
+      return reply;
+    },
+    forget: () => kept.clear(),
+  };
+}
+
+/** The API sending at most `max` requests; the last one only after `lastOne()` (for freeing the lock). */
+function capped(api: CloudflareApi, max: number, again: string): { readonly api: CloudflareApi; lastOne(): void } {
+  let sent = 0;
+  let spare = 1;
+  return {
+    api: async (method, path, body) => {
+      if (sent >= max - spare) throw new CloudflareRequestsStopped(`this run stopped before Cloudflare's limit of 50 requests for one Worker request (after ${String(sent)} of its own); what it did is kept: ${again} to finish`);
+      sent += 1;
+      return api(method, path, body);
+    },
+    lastOne: () => {
+      spare = 0;
+    },
+  };
 }
 
 export interface AccountSetupResult {
@@ -80,9 +129,10 @@ async function existingSubdomain(api: CloudflareApi, accountId: string): Promise
  * Writes the setup record; leaves it as it is when a newer release recorded a higher version.
  * `emailDomain` is kept when stored and never invented: C's readers refuse an empty one.
  */
-async function writeRecord(api: CloudflareApi, accountId: string, completed: readonly AccountStepId[], options: AccountSetupOptions): Promise<{ version: number; written: boolean }> {
+async function writeRecord(api: CloudflareApi, accountId: string, completed: readonly AccountStepId[], options: AccountSetupOptions, newBucket: boolean): Promise<{ version: number; written: boolean }> {
   const path = `/accounts/${accountId}/r2/buckets/${STATE_BUCKET}/objects/${encodeURIComponent(ACCOUNT_SETTINGS_KEY)}`;
-  const got = await api("GET", path);
+  // A bucket this run made holds no record yet.
+  const got: ApiReply = newBucket ? { status: 404, body: null } : await api("GET", path);
   if (got.status !== 404 && (got.status < 200 || got.status >= 300)) throw new Error(`reading the setup record failed: ${describeFailure(got)}`);
   const stored = got.status === 404 || typeof got.body !== "object" || got.body === null || Array.isArray(got.body) ? {} : (got.body as Record<string, unknown>);
   if (typeof stored.setupVersion === "number" && stored.setupVersion > ACCOUNT_SETUP_VERSION) return { version: stored.setupVersion, written: false };
@@ -92,52 +142,86 @@ async function writeRecord(api: CloudflareApi, accountId: string, completed: rea
   return { version: ACCOUNT_SETUP_VERSION, written: true };
 }
 
-/** Runs the account setup on `accountId` with `api`; throws, naming the cause, when a step fails. */
-export async function runAccountSetup(api: CloudflareApi, accountId: string, options: AccountSetupOptions): Promise<AccountSetupResult> {
+/** Runs the account setup on `accountId` with `given`; throws, naming the cause, when a step fails. */
+export async function runAccountSetup(given: CloudflareApi, accountId: string, options: AccountSetupOptions): Promise<AccountSetupResult> {
   const a = accountId;
   const source = await options.authAppSource();
+  const limit = options.cap === undefined ? undefined : capped(given, options.cap.requests, options.cap.again);
+  const sending = limit?.api ?? given;
+  const reads = rememberedReads(sending);
+  const api = reads.api;
   // Read only, first: what cloudflare-setup made, and every shared resource's state. A foreign
   // bucket stops the run before anything is written.
   const steps = accountSteps();
-  async function readOnly() {
-    const subdomain = await existingSubdomain(api, a);
-    const storeId = await existingStore(api, a);
-    // Before the lock, so a run without the bootstrap's sign-in client writes nothing at all.
-    await requireSignInClient(api, a, storeId);
-    const states = new Map<AccountStepId, "owned" | "absent" | "foreign">();
+  interface Read {
+    readonly subdomain: string;
+    readonly storeId: string;
+    readonly states: ReadonlyMap<AccountStepId, "owned" | "absent">;
+    readonly placement: Awaited<ReturnType<typeof readSigningPlacement>>;
+  }
+  /** Inspects `which` steps in order into `states`; a foreign resource stops the run. */
+  async function inspect(states: Map<AccountStepId, "owned" | "absent">, which: (id: AccountStepId) => boolean): Promise<void> {
     for (const step of steps) {
+      if (!which(step.id)) continue;
       const state = await step.inspect(api, a, states);
       if (state === "foreign") throw new Error(`${step.resource} belongs to another account (or cannot be read with this sign-in); nothing was changed`);
       states.set(step.id, state);
     }
+  }
+  async function readOnly(): Promise<Read> {
+    const subdomain = await existingSubdomain(api, a);
+    const storeId = await existingStore(api, a);
+    // Before the lock, so a run without the bootstrap's sign-in client writes nothing at all.
+    await requireSignInClient(api, a, storeId);
+    const states = new Map<AccountStepId, "owned" | "absent">();
+    await inspect(states, () => true);
     const placement = states.get("signing-record") === "owned" ? await readSigningPlacement(api, a) : undefined;
     return { subdomain, storeId, states, placement };
   }
+  /**
+   * Under the lock: inspects again only what `first` found missing, and where the signing
+   * credential is when it was still to move; another run may have done it meanwhile. What was
+   * there stays there: no path deletes a shared resource (DEC-0918).
+   */
+  async function recheck(first: Read): Promise<Read> {
+    const states = new Map(first.states);
+    await inspect(states, (id) => first.states.get(id) !== "owned");
+    const settled = first.states.get("signing-record") === "owned" && first.placement?.kind !== "worker-secrets";
+    const placement = states.get("signing-record") !== "owned" ? undefined : settled ? first.placement : await readSigningPlacement(api, a);
+    return { ...first, states, placement };
+  }
   const first = await readOnly();
   if (options.lock === undefined) return writeAll(first, undefined);
-  const attempt = await acquireSetupLock(api, a, options.lock);
+  const attempt = await acquireSetupLock(sending, a, options.lock);
   if ("held" in attempt) throw new SetupLockHeld(attempt.held);
   const lock = attempt.lock;
+  const release = () => {
+    limit?.lastOne();
+    return lock.release();
+  };
   let result: AccountSetupResult;
   try {
-    // Another run may have changed the account while this one waited for the lock.
-    result = await writeAll(await readOnly(), lock);
+    // Another run may have changed the account while this one waited for the lock: no read from before it is reused.
+    reads.forget();
+    result = await writeAll(await recheck(first), lock);
   } catch (error) {
-    await lock.release().catch(() => undefined);
+    await release().catch(() => undefined);
     throw error;
   }
-  const freed = await lock.release().then(
+  const freed = await release().then(
     () => true,
     () => false,
   );
-  return freed ? result : { ...result, lines: [...result.lines, `Could not free the setup lock; it frees itself within ${String(Math.ceil(LOCK_TTL_SECONDS / 60))} minutes.`] };
+  const ttl = options.lock.ttlSeconds ?? LOCK_TTL_SECONDS;
+  return freed ? result : { ...result, lines: [...result.lines, `Could not free the setup lock; it frees itself within ${String(Math.ceil(ttl / 60))} minutes.`] };
 
-  async function writeAll(read: Awaited<ReturnType<typeof readOnly>>, held: SetupLock | undefined): Promise<AccountSetupResult> {
+  async function writeAll(read: Read, held: SetupLock | undefined): Promise<AccountSetupResult> {
     const { subdomain, storeId, states, placement } = read;
     const auth = await deployAuthApp(api, a, { source, storeId, subdomain });
     await held?.renew();
     const lines: string[] = [`The auth app is deployed at ${auth.origin}${auth.databaseCreated ? ", with its new D1 database" : ""}.`];
     const completed: AccountStepId[] = [];
+    let created = false;
     for (const step of steps) {
       // The signing credential also moves into Secrets Store when it is still held in the record (0.1.x, or an earlier fallback; D7).
       const move = step.id === "signing-record" && placement?.kind === "worker-secrets";
@@ -150,13 +234,15 @@ export async function runAccountSetup(api: CloudflareApi, accountId: string, opt
           await step.create(api, a, {}, (m) => lines.push(m));
           lines.push(`Created the ${step.resource}.`);
         }
-        await held?.renew();
+        created = true;
       } else {
         lines.push(`The ${step.resource} was already there.`);
       }
       completed.push(step.id);
     }
-    const record = await writeRecord(api, a, completed, options);
+    // Renewed once after the shared resources, not after each: each takes a few requests (DEC-0918).
+    if (created) await held?.renew();
+    const record = await writeRecord(api, a, completed, options, states.get("state-bucket") === "absent");
     lines.push(record.written ? `Recorded account setup version ${String(record.version)}.` : `Kept the setup record: a newer framework recorded the newer setup version ${String(record.version)}.`);
     return { lines, authOrigin: auth.origin };
   }

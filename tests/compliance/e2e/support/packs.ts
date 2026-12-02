@@ -40,11 +40,11 @@ export async function packFramework(into: string, version?: string): Promise<str
   const copy = mkdtempSync(join(into, "framework-"));
   // Synchronous: tar reads no standard input, which `run` would write to (EPIPE).
   execFileSync("tar", ["xzf", plain, "-C", copy, "--strip-components=1"]);
-  copySkill(join(REPO_ROOT, "skill"), join(copy, "skill"));
+  // With `version`, the skill's marker and its create line name that version (PL-37, DEC-0896).
+  copySkill(join(REPO_ROOT, "skill"), join(copy, "skill"), version);
   if (version !== undefined) {
     const pkg = JSON.parse(readFileSync(join(copy, "package.json"), "utf8")) as Record<string, unknown>;
     writeFileSync(join(copy, "package.json"), `${JSON.stringify({ ...pkg, version }, null, 2)}\n`);
-    writeFileSync(join(copy, "skill", "VERSION"), `${version}\n`);
   }
   return npmPack(copy, into);
 }

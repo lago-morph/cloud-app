@@ -1,6 +1,6 @@
 # Reference app routes
 
-The compliance reference app (`apps/reference`, app name `reference`, COMPL §2). Compliance tests (C-T1…C-T4, and the cloud runs in D) address it only through the routes below. Every path is under `/api`. Unless a route says otherwise:
+The compliance reference app (`apps/reference`, app name `reference`, COMPL §2). Compliance tests (C-T1…C-T4, and the cloud runs in D) address it only through the routes below. Every path is under `/api` except the page routes ("Page routes" below, DEC-0831). Unless a route says otherwise:
 
 - request and response bodies are JSON;
 - a route marked **user** needs a logged-in user (`requireUser()`; anonymous → 401 `AUTH.UNAUTHENTICATED`), **admin** needs an admin (`requireAdmin()`; user → 403 `AUTH.FORBIDDEN`); unmarked routes are open to anyone;
@@ -13,20 +13,46 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 
 | Method and path | Access | Does | Response | For |
 | --- | --- | --- | --- | --- |
-| `GET /ref/deployment` | | Returns `c.var.deployment` unchanged | `{ deployment: { app, stage } }` | CORE-AC-003 |
+| `GET /ref/deployment` | | Returns `c.var.deployment` unchanged | `{ deployment: { app, stage, publicOrigin } }` | CORE-AC-003 |
 | `GET /ref/request-id` | | Returns `c.var.requestId` | `{ requestId }` | HTTP-AC-002, LOG-AC-002 |
+| `GET /ref/clock` | | Returns `c.var.clock.now()` (ms since the epoch; the local server's test controls move it) | `{ now }` | CORE-AC-009, E2E-049 |
 | `GET /ref/throw-plain` | | Throws `new Error("reference plain error")` | 500 `CORE.INTERNAL` | CORE-AC-004, HTTP-AC-007, LOG-AC-002, LOG-AC-005, E2E-011, E2E-013 |
 | `GET /ref/throw-secret` | | Reads secret `apiKey` and throws a plain `Error` whose message contains its value | 500 `CORE.INTERNAL` (value redacted) | HTTP-AC-002, SEC-AC-002 |
 | `GET /ref/throw-secret-app` | | Reads secret `apiKey` and throws `FrameworkError("HTTP.CONFLICT", …)` whose message contains its value | 409 `HTTP.CONFLICT` (value redacted) | HTTP-AC-002, SEC-AC-002 |
+| `GET /ref/app-error` | | Throws `AppError(502, { message: "reference upstream unavailable", retryAfter: 30 })` with log message `reference upstream failed` | 502 with that body plus `requestId` | HTTP-AC-009, E2E-033 |
+| `GET /ref/app-error-own-id` | | Throws `AppError(422, { requestId: "reference-chosen-id", fields: ["title"] })` | 422 with that body unchanged | HTTP-AC-009, E2E-033 |
+| `GET /ref/app-error-secret` | | Reads secret `apiKey` and throws `AppError(400, { message })` whose message contains its value | 400 with the value redacted | HTTP-AC-009 |
 | `POST /ref/log` | | Body `{ severity: "debug"\|"info"\|"warn"\|"error", message: string }`; writes one entry with component `reference` | `{ requestId }` | LOG-AC-001…-004, E2E-011 |
 | `GET /ref/two-cookies` | | Sets two cookies, `refOne=1` and `refTwo=2` (`Path=/; HttpOnly; SameSite=Lax`), as two `Set-Cookie` headers | `{ cookies: ["refOne", "refTwo"] }` | COMPL §2 fixture |
 | `POST /ref/echo` | | Body `{ text: string }` (no length limit of its own; the framework's PAR-200 applies) | `{ length }` (UTF-16 length of `text`) | HTTP-AC-003, AUTH-AC-007, E2E-013 (invalid input) |
 | `GET /ref/echo?text=` | | Query `text` (required, non-empty) | `{ text }` | HTTP-AC-003 (query form) |
 | `GET /ref/config` | | Every declared config value | `{ greeting, pageSize, featureOn, tags }` | CFG-AC-001, CFG-AC-003, E2E-014 |
 | `GET /ref/secret` | | Reads secret `apiKey`; never returns it | `{ sha256 }` (lowercase hex SHA-256 of the UTF-8 value) | SEC-AC-001, SEC-AC-005, MIG-AC-006 |
+| `GET /ref/generated-secret` | | Reads the generated secret `signingKey`; never returns it | `{ bytes, sha256 }` (its length in bytes, decoded from base64url, and the lowercase hex SHA-256 of the UTF-8 value) | SEC-AC-006 |
 | `GET /ref/schema-version` | | Version of the migration fixture compiled in | `{ version: "v1" }` (`"v2"`, `"unique-fail"` with an overlay applied) | E2E-010, MIG-AC-003 |
 | `GET /ref/me` | | Returns `c.var.user` unchanged (anonymous: `{ level }`; user/admin: `{ level, id, displayName }`) | `{ user }` | AUTH-AC-001, HTTP-AC-005, E2E-005 |
-| `GET /ref/schedule` | | The last run the `heartbeat` job recorded (see "Scheduled jobs") | `{ heartbeat: { runId, scheduledTime, stage } \| null }` | CORE-AC-010…012, E2E-053 |
+| `GET /ref/schedule` | | The last run the `heartbeat` job recorded (see "Scheduled jobs") | `{ heartbeat: { runId, scheduledTime, stage } \| null }` | CORE-AC-012…014, E2E-053 |
+
+## Page routes (outside `/api`, registered with `pages`)
+
+| Method and path | Access | Does | Response | For |
+| --- | --- | --- | --- | --- |
+| `GET /status` | | A fixed path outside `/api` | `{ status: "ok", publicOrigin }` (`c.var.deployment.publicOrigin`) | HTTP-AC-001, E2E-025 |
+| `GET /old-status` | | Redirects | 301, `Location: /status` | HTTP-AC-001, E2E-025 |
+| `GET /forbidden-page` | | A page with its own error status | 403, an HTML body | HTTP-AC-001, E2E-025 |
+| `POST /signout-form` | | A form post outside `/api` | 303, `Location: /`; with a session, the forgery check applies | E2E-025 |
+
+Every other path outside `/api` that is not a static file of the client: a navigation (`GET`/`HEAD`, `Accept: text/html`, no file extension) gets the client page `index.html`; anything else gets 404 `HTTP.NOT_FOUND` (the default `fallback`).
+
+## Headers (`headers` option)
+
+Every response (API and page routes, errors, the client page, static files) carries the framework's default security headers (HTTP-REQ-009), with the app's `headers` option on top (HTTP-AC-010, HTTP-AC-011, E2E-073, DEC-0927):
+
+| Path pattern | Headers |
+| --- | --- |
+| `/*` | `X-Robots-Tag: noindex` |
+| `/status` | `Referrer-Policy: no-referrer` (replaces the default `strict-origin-when-cross-origin`) |
+| `/reports/*` | `Referrer-Policy: same-origin`, and no `X-Content-Type-Options` (a removed default); the client page for a deep link here gets these too |
 
 ## Access levels
 
@@ -70,7 +96,7 @@ One literal route per catalogue code that has an HTTP status: `/errors/<CODE>` (
 | `GET /errors/AUTH.FORBIDDEN` | app throws `FrameworkError("AUTH.FORBIDDEN")` (any level) | — |
 | `POST /errors/AUTH.REQUEST_FORGERY` | the framework's forgery check | carry a session and a missing or wrong `Origin` |
 
-A route that answers 200 because the condition is absent returns `{ raised: false }`. `AUTH.LOGIN_FAILED` (400) has no app route: app code may not raise it, and the framework's `/api/auth/callback` answers a failed login with a redirect, not with an `ErrorResponse` (DEC-0168). `AUTH.NOT_VERIFIED` (403) and `AUTH.RATE_LIMITED` (429) have no app route either: only the password provider's own routes raise them (PWD §2, DEC-0520). Status-null codes (`HTTP.NETWORK_ERROR`, `FILES.TRANSFER_FAILED`) never cross HTTP.
+A route that answers 200 because the condition is absent returns `{ raised: false }`. `AUTH.LOGIN_FAILED` (400) has no app route: app code may not raise it, and the framework's `/api/auth/callback` answers a failed login with a redirect, not with an `ErrorResponse` (DEC-0168). `AUTH.NOT_VERIFIED` (403) and `AUTH.RATE_LIMITED` (429) have no app route either: only the password provider's own routes raise them (PWD §2, DEC-0520). Status-null codes (`HTTP.NETWORK_ERROR`, `HTTP.APP_ERROR`, `FILES.TRANSFER_FAILED`) never cross HTTP.
 
 ## KV (user)
 
@@ -119,7 +145,7 @@ A case is `(services: CaseServices, input: unknown) => Promise<unknown>` with `C
 
 `GET /` (and any non-`/api` path) serves the client entry page. It shows the account section (`data-testid="account"`, buttons `login` / `logout`) and, for a logged-in user, a files section for E2E-009 and FILES-AC-003: a file input `data-testid="file-input"`, button `upload`, status text `upload-status` (`Uploaded.` when done), and one list item `data-testid="file"` per file in `files-list` (filled after each upload, before the status turns `Uploaded.`), each with an `<img data-testid="preview">` and a download link `data-testid="download"`, both using `downloadUrl`. Uploaded files go under `photos/<user id>/`.
 
-## Scheduled jobs (CORE-AC-010…012, E2E-053)
+## Scheduled jobs (CORE-AC-012…014, E2E-053)
 
 - `heartbeat` (cron `*/30 * * * *`): stores `{ runId, scheduledTime, stage }` under the KV key `ref:schedule:heartbeat` and writes one `info` entry `heartbeat recorded` (component `reference`). `config/cloudflare/test.json` runs it every minute on test stages (so a cloud run sees it fire); `prodcheck.json` turns it off.
 - `refFail` (cron `0 0 1 1 *`): always throws `new Error("reference schedule failure")`; off on every deployed stage, so it runs only when triggered (`run-schedule refFail`).
@@ -127,7 +153,7 @@ A case is `(services: CaseServices, input: unknown) => Promise<unknown>` with `C
 ## Configuration and secrets
 
 - Config keys: `greeting` (string, default `"Hello"`), `pageSize` (integer, default `20`), `featureOn` (boolean, default `false`), `tags` (string list, default `[]`). `config/local.json` sets `greeting` to `"Hello from local"`; `config/cloudflare/test.json` sets it to `"Hello from a test stage"`. `config/cloudflare/prodcheck.json` (the production-check stage, COMPL §2) sets it to `"Hello from prodcheck"`. None has login-provider settings (admins are a role, DEC-0521); the two Cloudflare files set only `framework.schedules` (see "Scheduled jobs").
-- Secret: `apiKey` (the test secret). Set locally with `npm run secrets -- set apiKey --target local --stage local` (value on stdin).
+- Secrets: `apiKey` (the test secret). Set locally with `npm run secrets -- set apiKey --target local --stage local` (value on stdin). `signingKey` is generated (32 bytes): `deploy` and `dev` write it when absent and never replace it (SEC-REQ-006).
 
 ## Tables
 

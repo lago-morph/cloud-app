@@ -1,5 +1,5 @@
 /**
- * The local dev trigger of scheduled jobs (local.md §2, CORE-REQ-008, DEC-0889):
+ * The local dev trigger of scheduled jobs (local.md §2, CORE-REQ-010, DEC-0889):
  * `POST /api/__framework/schedules/<name>` runs job `<name>` once in the running `dev` Worker,
  * with the same services a cron run gets on a deployed stage, and answers with the run's outcome.
  * `run-schedule <name>` is its client. The request must carry `X-Framework-Run-Schedule: 1`: a

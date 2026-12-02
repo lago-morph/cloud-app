@@ -6,7 +6,7 @@
  *    from the environment variable `PROTOTYPE_FRAMEWORK_ABORT_AT` (`after-copy` | `after-code`,
  *    DEC-0269), which only the compliance runner sets, so it never appears among the owner's
  *    options.
- * 2. The process must be able to reach the cloud (`NODE_USE_ENV_PROXY=1` behind a proxy).
+ * 2. The process must be able to reach the cloud (behind a proxy, through the declared proxy, DEC-0902).
  * 3. `prepare`: build the deployment (`build --target <t> --stage <s>`, plus the client's static
  *    assets) and read what the core needs from the app: the migration histories, the declared
  *    secrets. Only local files are written.
@@ -20,9 +20,11 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { buildApp, COMPATIBILITY_DATE, type BuildOptions, type BuildResult } from "../../build/build.js";
+import { buildApp, COMPATIBILITY_DATE, writeHeadersFile, type BuildOptions, type BuildResult } from "../../build/build.js";
+import { storageOrigin } from "../../http/headers.js";
 import type { Target } from "../../core/identity.js";
 import type { Histories } from "../../mig/apply.js";
+import type { GeneratedSecretSpec } from "../../secrets/names.js";
 import { readHistory } from "../../mig/history.js";
 import { FRAMEWORK_MIGRATIONS_DIR } from "../../mig/migrations-dir.js";
 import { filesBucketName } from "../../provision/cloudflare/names.js";
@@ -46,8 +48,10 @@ export interface PreparedDeploy {
   /** The app's name (`defineApp`). */
   readonly app: string;
   readonly migrations: Histories;
-  /** The app's declared secret names. */
+  /** The app's declared secret names the owner sets (generated ones excluded). */
   readonly requiredSecrets: readonly string[];
+  /** The app's declared generated secrets, which deploy writes when absent (SEC-REQ-006). */
+  readonly generatedSecrets?: readonly GeneratedSecretSpec[];
   /** The built code, handed to the target's operations as is. */
   readonly code: unknown;
 }
@@ -89,6 +93,7 @@ export function deployCommand(deps: DeployDeps): Command {
         stage: { app: prepared.app, stage },
         migrations: prepared.migrations,
         requiredSecrets: prepared.requiredSecrets,
+        ...(prepared.generatedSecrets === undefined || prepared.generatedSecrets.length === 0 ? {} : { generatedSecrets: prepared.generatedSecrets }),
         ...(abortAt === undefined ? {} : { abortAt }),
         ...(start ? { start: true } : {}),
       },
@@ -107,7 +112,7 @@ export function deployCommand(deps: DeployDeps): Command {
 
 export interface PrepareDeps {
   /** The build pipeline (`buildApp`). */
-  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle"> & Partial<Pick<BuildResult, "crons">>>;
+  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle" | "headers"> & Partial<Pick<BuildResult, "generatedSecrets" | "crons">>>;
   /** Builds the client's static assets into `outDir`; undefined when the app has no client. */
   buildClient(appDir: string, outDir: string): Promise<string | undefined>;
   /** The package's framework migration histories (`FRAMEWORK_MIGRATIONS_DIR`). */
@@ -121,7 +126,10 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
   return async (appDir, target, stage) => {
     if (target !== "cloudflare") throw new Error(`deploy has no provisioning for target ${target}`);
     const built = await deps.build({ appDir, target, stage });
+    const generated = built.generatedSecrets ?? [];
     const assetsDirectory = await deps.buildClient(appDir, join(built.outDir, "client"));
+    // Static files and the shell get the security headers without running the Worker (HTTP-REQ-009).
+    if (assetsDirectory !== undefined) writeHeadersFile(assetsDirectory, built.headers, storageOrigin(deps.accountId));
     const app = built.deployment.app;
     const accountId = deps.accountId ?? "";
     const code: WorkerCode = {
@@ -130,7 +138,7 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
       compatibilityDate: COMPATIBILITY_DATE,
       variables: { ...(accountId === "" ? {} : { [BINDINGS.r2AccountId]: accountId }), [BINDINGS.filesBucket]: filesBucketName({ app, stage }) },
       logBucketBinding: BINDINGS.logs,
-      // The stage's Cron Triggers (CORE-REQ-008); left out when it has none.
+      // The stage's Cron Triggers (CORE-REQ-010); left out when it has none.
       ...(built.crons === undefined || built.crons.length === 0 ? {} : { crons: built.crons }),
     };
     return {
@@ -139,7 +147,8 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
         framework: readHistory(deps.frameworkMigrationsDir, "sqlite", "framework"),
         app: readHistory(join(appDir, "migrations"), "sqlite", "app"),
       },
-      requiredSecrets: built.resolved.secrets.map((s) => s.name),
+      requiredSecrets: built.resolved.secrets.map((s) => s.name).filter((name) => !generated.some((g) => g.name === name)),
+      generatedSecrets: generated,
       code,
     };
   };

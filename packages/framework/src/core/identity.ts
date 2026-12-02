@@ -28,7 +28,10 @@ export interface Deployment {
 const APP_NAME = new RegExp(`^[a-z0-9]{1,${APP_NAME_MAX_LENGTH}}$`);
 const STAGE_NAME = new RegExp(`^[a-z0-9-]{1,${STAGE_NAME_MAX_LENGTH}}$`);
 
-export const APP_NAME_RULE = `app names use lowercase letters and digits only, no hyphens, 1 to ${APP_NAME_MAX_LENGTH} characters (PAR-290)`;
+/** The rule with its reason (DEC-0331; PL-35 (a), DEC-0894). */
+export const APP_NAME_RULE =
+  `app names use lowercase letters and digits only, no hyphens, 1 to ${APP_NAME_MAX_LENGTH} characters (PAR-290): ` +
+  "cloud resources are named <app>-<stage> and stage names may contain hyphens, so a hyphen in an app name could give two apps the same resource names";
 export const STAGE_NAME_RULE = `stage names use lowercase letters, digits, and hyphens, 1 to ${STAGE_NAME_MAX_LENGTH} characters (PAR-291)`;
 
 /** Throws CORE.MISCONFIGURED naming the app-name rule unless `app` satisfies it. */
@@ -60,7 +63,19 @@ export function createDeployment(input: { readonly app: string; readonly stage: 
   });
 }
 
-/** What app code sees as `c.var.deployment`: only the app and stage (CORE-REQ-003, DEC-0068). */
-export function appIdentity(deployment: Deployment): DeploymentIdentity {
-  return Object.freeze({ app: deployment.app, stage: deployment.stage });
+/**
+ * What app code sees as `c.var.deployment`: the app, the stage and the public origin
+ * (CORE-REQ-003, DEC-0068, DEC-0830). The origin is read when first used, so a request that never
+ * reads it does not need it to be configured.
+ */
+export function appIdentity(deployment: Deployment, publicOrigin: () => string): DeploymentIdentity {
+  let origin: string | undefined;
+  return Object.freeze({
+    app: deployment.app,
+    stage: deployment.stage,
+    get publicOrigin(): string {
+      origin ??= publicOrigin();
+      return origin;
+    },
+  });
 }

@@ -5,12 +5,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { create, firstCommit, initRepo, localSetupLines, nextStep, TYPE_MODULE_WARNING } from "../lib/create.mjs";
+import { create, firstCommit, forceReport, initRepo, localSetupLines, nextStep } from "../lib/create.mjs";
 
 const USAGE = `usage: create-prototype-app <dir> [--name <app>] [--framework <spec>] [--no-install] [--no-skill] [--force]
 
   <dir>               new folder for the app (must be empty or not exist, unless --force)
-  --name <app>        app name: 1-20 lowercase letters and digits (default: from <dir>)
+  --name <app>        app name, also the package name: 1-20 lowercase letters and digits,
+                      no dashes (resources are named <app>-<stage>) (default: from <dir>)
   --framework <spec>  dependency spec for @lago-morph/prototype-framework
                       (default: this package's version, the matching framework release)
   --no-install        do not run npm install (nor the local setup, which needs it)
@@ -80,16 +81,9 @@ const rel = /[^\w./-]/.test(relPath) ? JSON.stringify(relPath) : relPath;
 console.log(`Created ${result.appName} in ${result.target}.`);
 if (result.skill) console.log("Added the Claude Code skill in .claude/skills/prototype-framework/.");
 // --force keeps every existing file (DEC-0818): say which were merged and which were left alone.
-if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
-if (result.keptDependencies.length > 0) {
-  console.log(`Kept ${result.keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
-  for (const name of result.keptDependencies) console.log(`  ${name}`);
-}
-if (result.skipped.length > 0) {
-  console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
-  for (const rel of result.skipped) console.log(`  ${rel}`);
-}
-if (result.typeModuleMissing) console.warn(TYPE_MODULE_WARNING);
+const report = forceReport(result);
+for (const line of report.out) console.log(line);
+for (const line of report.err) console.warn(line);
 if (result.skillKept) console.log("Kept your skill copy in .claude/skills/prototype-framework/; `npm run upgrade` refreshes it.");
 
 if (opts.install) {

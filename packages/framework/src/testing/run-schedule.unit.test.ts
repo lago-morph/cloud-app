@@ -1,6 +1,6 @@
 /**
  * `TestApp.runSchedule` and the stage scheduler behind it (testing.d.ts; core.md §2 "Scheduled
- * jobs"; CORE-REQ-008, DEC-0886, DEC-0889): a job runs in this process over the test app's fresh
+ * jobs"; CORE-REQ-010, DEC-0886, DEC-0889): a job runs in this process over the test app's fresh
  * local storage with the services a request gets, no user, and its run ID on every log entry; a
  * failure is logged as an error naming the job. This process runs the SQLite dialect; the
  * integration suite (`test/integration/testing/`) runs both.
@@ -77,8 +77,8 @@ async function make(options: Parameters<typeof createTestApp>[1] = {}): Promise<
   return t;
 }
 
-describe("TestApp.runSchedule (CORE-REQ-008)", () => {
-  it(tag("CORE-AC-010", "a run gets the request services (SQL, KV, config, secrets, log) and its effect is visible to requests"), async () => {
+describe("TestApp.runSchedule (CORE-REQ-010)", () => {
+  it(tag("CORE-AC-012", "a run gets the request services (SQL, KV, config, secrets, log) and its effect is visible to requests"), async () => {
     const t = await make();
     const run = await t.runSchedule("refreshAll");
     expect(run).toStrictEqual({ name: "refreshAll", runId: expect.any(String), outcome: "succeeded" });
@@ -86,15 +86,18 @@ describe("TestApp.runSchedule (CORE-REQ-008)", () => {
     expect(await (await t.request("/api/kv")).json()).toStrictEqual({ value: run.runId });
   });
 
-  it(tag("CORE-AC-010", "the handler gets no user, the app and stage, its name, the run ID and the scheduled time"), async () => {
+  it(tag("CORE-AC-012", "the handler gets no user, the app and stage, its name, the run ID and the scheduled time"), async () => {
     const t = await make({ user: mockUsers.admin() });
     t.clock.advance(3_600_000);
     const before = t.clock.now();
     const run = await t.as(mockUsers.user()).runSchedule("refreshAll");
     const job = seen[0];
     expect(job).toBeDefined();
-    expect(Object.keys(job ?? {}).sort()).toStrictEqual(["config", "deployment", "files", "kv", "log", "name", "runId", "scheduledTime", "secrets", "sql"]);
-    expect(job?.deployment).toStrictEqual({ app: "scheduleunit", stage: "local" });
+    expect(Object.keys(job ?? {}).sort()).toStrictEqual(["clock", "config", "deployment", "files", "kv", "log", "name", "runId", "scheduledTime", "secrets", "sql"]);
+    // The job reads the test app's clock (WP-08's `TestApp.clock`), moved an hour ahead above.
+    expect(Math.abs((job?.clock.now() ?? 0) - t.clock.now())).toBeLessThan(60_000);
+    // WP-02/PL-17 (merged first): the deployment identity also carries the public origin.
+    expect(job?.deployment).toStrictEqual({ app: "scheduleunit", stage: "local", publicOrigin: "http://localhost:8787" });
     expect(job?.name).toBe("refreshAll");
     expect(job?.runId).toBe(run.runId);
     expect(job?.scheduledTime.getTime()).toBeGreaterThanOrEqual(before);
@@ -104,13 +107,13 @@ describe("TestApp.runSchedule (CORE-REQ-008)", () => {
     expect(seen[1]?.scheduledTime).toStrictEqual(at);
   });
 
-  it(tag("CORE-AC-010", "every log entry of a run carries its run ID as requestId; a run that succeeds adds no framework entry"), async () => {
+  it(tag("CORE-AC-012", "every log entry of a run carries its run ID as requestId; a run that succeeds adds no framework entry"), async () => {
     const t = await make();
     const run = await t.runSchedule("refreshAll");
     expect(t.logs().map((e) => [e.component, e.severity, e.message, e.requestId])).toStrictEqual([["APP", "info", "refreshed the notes", run.runId]]);
   });
 
-  it(tag("CORE-AC-010", "a job that throws resolves as failed and leaves one error entry naming the job, with the run ID"), async () => {
+  it(tag("CORE-AC-012", "a job that throws resolves as failed and leaves one error entry naming the job, with the run ID"), async () => {
     const t = await make();
     const run = await t.runSchedule("boom");
     expect(run).toStrictEqual({ name: "boom", runId: expect.any(String), outcome: "failed", code: "CORE.INTERNAL" });
@@ -146,7 +149,7 @@ describe("TestApp.runSchedule (CORE-REQ-008)", () => {
     expect(((await (await t.request("/api/notes")).json()) as { titles: string[] }).titles).toHaveLength(3);
   });
 
-  it(tag("CORE-AC-011", "an undeclared name rejects, listing the declared jobs; a prefix or another case is not a match"), async () => {
+  it(tag("CORE-AC-013", "an undeclared name rejects, listing the declared jobs; a prefix or another case is not a match"), async () => {
     const t = await make();
     for (const name of ["refresh", "RefreshAll", "refreshall", ""]) {
       await expect(t.runSchedule(name), name).rejects.toThrow(`runSchedule: the app declares no scheduled job ${JSON.stringify(name)}; declared: refreshAll, boom, conflict`);
@@ -166,7 +169,7 @@ describe("TestApp.runSchedule (CORE-REQ-008)", () => {
     expect((await t.runSchedule("refreshAll")).outcome).toBe("succeeded");
   });
 
-  it(tag("CORE-AC-009", "createTestApp refuses an invalid declaration and an override for an undeclared job"), async () => {
+  it(tag("CORE-AC-011", "createTestApp refuses an invalid declaration and an override for an undeclared job"), async () => {
     const bad = defineApp({ name: "badschedule", config: {}, secrets: [], tables: {}, routes: () => {}, schedules: { "daily-digest": { cron: "0 6 * * 0", run: () => {} } } });
     await expect(createTestApp(bad)).rejects.toThrow(/job "daily-digest": job names are lowerCamelCase[\s\S]*1 = Sunday/);
     await expect(make({ config: { framework: { schedules: { refresh: "off" } } } })).rejects.toThrow('framework.schedules: job "refresh" is not declared by the app');
@@ -180,14 +183,14 @@ describe("TestApp.runSchedule (CORE-REQ-008)", () => {
 });
 
 /*
- * Evaluator's test (WP-09, testing-standards rule 1, test-case author), from CORE-REQ-008 ("A job MUST
+ * Evaluator's test (WP-09, testing-standards rule 1, test-case author), from CORE-REQ-010 ("A job MUST
  * get the same services as a request handler ... and no current user") and PL-14 ("the same services as
  * a request"). The check is relative to what a request handler actually gets (`c.var`), not to a fixed
  * list, so a service added to requests but not to jobs fails it. Edge cases: a signed-in user on the
  * test app (the job still has none); the request-only members are exactly `user` and `requestId`.
  */
-describe("TestApp.runSchedule: a job's services are a request's (CORE-REQ-008)", () => {
-  it(tag("CORE-AC-010", "the job context has every member of a request's c.var except user and requestId, plus name, runId and scheduledTime"), async () => {
+describe("TestApp.runSchedule: a job's services are a request's (CORE-REQ-010)", () => {
+  it(tag("CORE-AC-012", "the job context has every member of a request's c.var except user and requestId, plus name, runId and scheduledTime"), async () => {
     let jobKeys: string[] = [];
     const parity = defineApp({
       name: "scheduleparity",

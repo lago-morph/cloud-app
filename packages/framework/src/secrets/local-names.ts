@@ -14,9 +14,8 @@ export type LocalFrameworkSecretName = typeof LOCAL_TICKET_KEY;
 /** Framework-internal secrets that exist only on the local target. */
 export const LOCAL_FRAMEWORK_SECRETS: readonly LocalFrameworkSecretName[] = Object.freeze([LOCAL_TICKET_KEY]);
 
-/** Development-only framework secrets that `dev` generates into `.dev.vars` when absent. */
-export const DEV_GENERATED_SECRETS: readonly (typeof FRAMEWORK_SECRETS.sessionKey | typeof FRAMEWORK_SECRETS.authSecret | LocalFrameworkSecretName)[] = Object.freeze([
-  FRAMEWORK_SECRETS.sessionKey,
-  FRAMEWORK_SECRETS.authSecret,
-  LOCAL_TICKET_KEY,
-]);
+/**
+ * Development-only framework secrets that `dev` generates into `.dev.vars` when absent. No
+ * `frameworkAuthSecret`: retired with the password provider (DEC-0698, DEC-0856).
+ */
+export const DEV_GENERATED_SECRETS: readonly (typeof FRAMEWORK_SECRETS.sessionKey | LocalFrameworkSecretName)[] = Object.freeze([FRAMEWORK_SECRETS.sessionKey, LOCAL_TICKET_KEY]);

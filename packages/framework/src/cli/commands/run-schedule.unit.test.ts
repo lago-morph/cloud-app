@@ -1,5 +1,5 @@
 /**
- * `run-schedule <name>` (cli.md §2, CORE-REQ-008, DEC-0889) against a stubbed dev server: the
+ * `run-schedule <name>` (cli.md §2, CORE-REQ-010, DEC-0889) against a stubbed dev server: the
  * request it sends, and the exit status and message for each answer. The real trigger in workerd is
  * covered by targets/local/schedule-trigger.workerd.unit.test.ts, and end to end by E2E-053.
  *
@@ -43,7 +43,7 @@ async function usage(command: ReturnType<typeof runScheduleCommand>, args: reado
   throw new Error("expected a usage error");
 }
 
-describe("run-schedule (CORE-REQ-008, DEC-0889)", () => {
+describe("run-schedule (CORE-REQ-010, DEC-0889)", () => {
   it("uses the trigger path and header the local runtime registers", () => {
     expect(TRIGGER_PATH).toBe(SCHEDULE_TRIGGER_PATH);
     expect(TRIGGER_HEADER).toBe(SCHEDULE_TRIGGER_HEADER);

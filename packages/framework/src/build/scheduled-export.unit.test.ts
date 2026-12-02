@@ -1,5 +1,5 @@
 /**
- * Scheduled jobs through the build (CORE-REQ-008, DEC-0886..DEC-0889): `buildApp` checks the
+ * Scheduled jobs through the build (CORE-REQ-010, DEC-0886..DEC-0889): `buildApp` checks the
  * declaration, resolves each stage's crons (`BuildResult.crons`, which deploy turns into Cron
  * Triggers), and the generated local bundle, run in workerd, has the `scheduled` export and the
  * dev trigger that `run-schedule` posts to. The Cloudflare runtime's `scheduled` export over its
@@ -73,8 +73,8 @@ function fixture(schedules: string, prod: unknown = { values: {}, framework: {} 
 
 const build = (dir: string, target: "local" | "cloudflare", stage: string) => buildApp({ appDir: dir, target, stage, runtimeImport: join(SRC, "targets", target, "public.ts") });
 
-describe("the build resolves each stage's crons (CORE-REQ-008, DEC-0887)", () => {
-  it(tag("CORE-AC-009", "a Cloudflare stage gets the distinct crons after its values file's overrides; local gets none"), async () => {
+describe("the build resolves each stage's crons (CORE-REQ-010, DEC-0887)", () => {
+  it(tag("CORE-AC-011", "a Cloudflare stage gets the distinct crons after its values file's overrides; local gets none"), async () => {
     const dir = fixture(JOBS, { values: {}, framework: { schedules: { digest: "0 7 * * MON", boom: "off" } } });
     expect((await build(dir, "cloudflare", "prod")).crons).toEqual(["0 6 * * *", "0 7 * * MON"]);
     expect((await build(dir, "cloudflare", "test-x1")).crons).toEqual(["0 6 * * *"]);
@@ -87,7 +87,7 @@ describe("the build resolves each stage's crons (CORE-REQ-008, DEC-0887)", () =>
     expect((await build(fixture("undefined"), "cloudflare", "prod")).crons).toEqual([]);
   }, 120_000);
 
-  it(tag("CORE-AC-009", "a bad cron or an override for an undeclared job fails the build with CORE.MISCONFIGURED, naming it"), async () => {
+  it(tag("CORE-AC-011", "a bad cron or an override for an undeclared job fails the build with CORE.MISCONFIGURED, naming it"), async () => {
     await expect(build(fixture(`{ refresh: { cron: "0 6 * * 0", run: async () => {} } }`), "cloudflare", "prod")).rejects.toThrow(/job "refresh": cron field 5 \(day of week\)[\s\S]*1 = Sunday/);
     const undeclared = fixture(JOBS, { values: {}, framework: { schedules: { refesh: "off" } } });
     await expect(build(undeclared, "cloudflare", "prod")).rejects.toThrow('framework.schedules: job "refesh" is not declared by the app');
@@ -95,7 +95,7 @@ describe("the build resolves each stage's crons (CORE-REQ-008, DEC-0887)", () =>
 });
 
 describe("the local bundle in workerd: scheduled export and dev trigger (DEC-0888, DEC-0889)", () => {
-  it(tag("CORE-AC-010", "the scheduled export runs every job of the fired cron, a failing job not stopping the others"), async () => {
+  it(tag("CORE-AC-012", "the scheduled export runs every job of the fired cron, a failing job not stopping the others"), async () => {
     const dir = fixture(JOBS);
     const result = await build(dir, "local", "local");
     // Wrangler's `/__scheduled?cron=` test route dispatches a scheduled event to the bundle's `scheduled` export
@@ -122,7 +122,7 @@ describe("the local bundle in workerd: scheduled export and dev trigger (DEC-088
     }
   }, 120_000);
 
-  it(tag("CORE-AC-011", "the dev trigger runs one job by name, refuses an undeclared name and a request without its header"), async () => {
+  it(tag("CORE-AC-013", "the dev trigger runs one job by name, refuses an undeclared name and a request without its header"), async () => {
     const dir = fixture(JOBS);
     const result = await build(dir, "local", "local");
     const worker = await unstable_startWorker({ config: result.wranglerConfig ?? "", dev: { server: { port: 0 }, inspector: false, persist: false } as never });

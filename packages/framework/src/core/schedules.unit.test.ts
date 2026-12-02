@@ -1,6 +1,6 @@
 /**
  * Scheduled jobs: declaration rules (names, crons, handlers), the per-stage override in the values
- * file and its resolution (CORE-REQ-008, DEC-0886, DEC-0887).
+ * file and its resolution (CORE-REQ-010, DEC-0886, DEC-0887).
  *
  * Edge cases (testing-standards, edge-cases.md):
  * - boundaries: no `schedules`, an empty object, one job; a name of exactly PAR-520 characters and
@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { tag } from "../../../../tests/support/tags.js";
 import { FrameworkError } from "./errors.js";
-import { checkSchedules, cronProblem, distinctCrons, SCHEDULE_NAME_MAX_LENGTH, SCHEDULE_NAME_PATTERN, stageCrons } from "./schedules.js";
+import { checkSchedules, cronProblem, distinctCrons, SCHEDULE_NAME_MAX_LENGTH, normalizeCron, SCHEDULE_NAME_PATTERN, stageCrons } from "./schedules.js";
 import { parseStageConfig } from "../config/schema.js";
 import { resolveConfig } from "../config/resolve.js";
 import { createDeployment } from "./identity.js";
@@ -179,7 +179,7 @@ describe("framework.schedules in the values file (stage-config.schema.json, DEC-
   const resolve = (schedules: readonly string[], framework: unknown) =>
     resolveConfig({ deployment: createDeployment({ app: "notes", stage: "prod", target: "cloudflare" }), declaration: {}, secrets: [], schedules, file: FILE, config: parseStageConfig(JSON.stringify({ values: {}, framework }), FILE) });
 
-  it(tag("CORE-AC-009", "per-stage override: a declared job's override is resolved into the embedded configuration"), () => {
+  it(tag("CORE-AC-011", "per-stage override: a declared job's override is resolved into the embedded configuration"), () => {
     expect(resolve(["refresh"], { schedules: { refresh: "off" } }).schedules).toEqual({ refresh: "off" });
     expect(resolve(["refresh"], {}).schedules).toBeUndefined();
   });
@@ -188,5 +188,23 @@ describe("framework.schedules in the values file (stage-config.schema.json, DEC-
     const error = rejected(() => resolve(["refresh"], { schedules: { refrsh: "off" } }));
     expect(error.code).toBe("CORE.MISCONFIGURED");
     expect(error.message).toContain('framework.schedules: job "refrsh" is not declared by the app');
+  });
+});
+
+describe("cron names are normalised to upper case (evaluation N-1)", () => {
+  it("normalizeCron upper-cases month and day names and the L/W letters, and nothing else changes", () => {
+    expect(normalizeCron("0 9 * jan,Jul mon-fri")).toBe("0 9 * JAN,JUL MON-FRI");
+    expect(normalizeCron("0 0 lw * fri#2")).toBe("0 0 LW * FRI#2");
+    expect(normalizeCron("*/15 0-6 1 1 1")).toBe("*/15 0-6 1 1 1");
+  });
+
+  it("a stage's crons, declared or overridden, are normalised; distinct crons count a name in any case once", () => {
+    const jobs = stageCrons({ a: { cron: "0 9 * * mon-fri", run }, b: { cron: "0 9 * * MON-FRI", run }, c: { cron: "0 0 * * sun", run } }, { c: "0 1 * dec Sat" });
+    expect(jobs).toEqual([
+      { name: "a", cron: "0 9 * * MON-FRI" },
+      { name: "b", cron: "0 9 * * MON-FRI" },
+      { name: "c", cron: "0 1 * DEC SAT" },
+    ]);
+    expect(distinctCrons(jobs)).toEqual(["0 9 * * MON-FRI", "0 1 * DEC SAT"]);
   });
 });

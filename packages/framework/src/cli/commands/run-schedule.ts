@@ -1,5 +1,5 @@
 /**
- * `run-schedule <name>` (cli.md §2, CLI-REQ-001, CORE-REQ-008, DEC-0889): runs one of the app's
+ * `run-schedule <name>` (cli.md §2, CLI-REQ-001, CORE-REQ-010, DEC-0889): runs one of the app's
  * scheduled jobs once in the app's running `dev` server, without waiting for its cron (locally
  * no job runs on a cron). It posts to the local runtime's trigger
  * (`POST /api/__framework/schedules/<name>`, `targets/local/schedule-trigger.ts`) at the origin

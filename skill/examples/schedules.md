@@ -21,7 +21,7 @@ type Schedules = NonNullable<AppDefinition<typeof config, Secret>["schedules"]>;
 export const HEARTBEAT_KEY = "ref:schedule:heartbeat";
 
 /**
- * The reference app's scheduled jobs (ROUTES.md "Scheduled jobs", CORE-AC-010…012, E2E-053):
+ * The reference app's scheduled jobs (ROUTES.md "Scheduled jobs", CORE-AC-012…014, E2E-053):
  * `heartbeat` records its last run in KV; `refFail` always throws (its cron is off on every
  * deployed stage, so it runs only when triggered).
  */

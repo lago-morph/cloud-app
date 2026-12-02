@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AnyD1Database } from "drizzle-orm/d1";
+import type { Hono } from "hono";
 import type { RuntimeEnv } from "../core/assemble.js";
 import { createDeployment } from "../core/identity.js";
 import type { DefinedApp } from "../core/public.js";
@@ -29,7 +30,8 @@ import { deriveUserId } from "../auth/user-id.js";
 import type { Role } from "../auth/roles.js";
 import type { CurrentUser } from "../auth/public.js";
 import { appUrl } from "./connect.js";
-import { checkSecretDeclarations, FRAMEWORK_SECRETS } from "../secrets/names.js";
+import { checkSecretDeclarations, declaredSecretNames, FRAMEWORK_SECRETS, generatedSecrets } from "../secrets/names.js";
+import { randomSecret } from "../secrets/dev-vars.js";
 import { LOCAL_FRAMEWORK_SECRETS, LOCAL_TICKET_KEY } from "../secrets/local-names.js";
 import { envSecretReader, type SecretReader } from "../secrets/service.js";
 import { createMemorySink } from "../log/memory.js";
@@ -47,6 +49,8 @@ import { registerLocalTransferRoute } from "../files/local/route.js";
 import { assembleStage, createStageScheduler, UnknownScheduleError, type StageOptions } from "../targets/stage.js";
 import { checkSchedules } from "../core/schedules.js";
 import { startPlatformProxy } from "../targets/local/platform-proxy.js";
+import { createMovableClock, type MovableClock } from "../targets/local/clock.js";
+import { TEST_CONTROLS_PREFIX } from "../targets/local/test-controls.js";
 
 /** Options for `createTestApp` (testing.d.ts). */
 export interface TestAppOptions {
@@ -86,7 +90,7 @@ export interface TestApp {
   loginWithAuthApp(identity: { readonly sub: string; readonly role: "admin" | "user" }): Promise<void>;
   /** With `authAppLoginProvider`: the fake auth app (its records, failures and call counts); throws otherwise. */
   readonly authApp: TestAuthApp;
-  /** AUTH's clock (session times, role refresh; the fake auth app's too). Retry delays move it instead of waiting. In-process only. */
+  /** The app's clock (`c.var.clock`, CORE-REQ-008) and AUTH's (session times, role refresh; the fake auth app's too). Retry delays move it instead of waiting. In-process only. */
   readonly clock: TestClock;
   /**
    * With `stubLoginProvider` or `authAppLoginProvider`: adds `role` to the account whose user ID
@@ -104,7 +108,7 @@ export interface TestApp {
   setUnavailable(capabilities: readonly TestCapability[]): void;
   /**
    * Runs the app's scheduled job `name` once, now, in this process, with the services a cron run
-   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-008). Runs
+   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-010). Runs
    * whatever the job's cron. A job that throws resolves with outcome `"failed"` and its `error`
    * entry in `logs()`; an undeclared name rejects, listing the declared ones. `scheduledTime`
    * defaults to `clock.now()`.
@@ -149,8 +153,10 @@ export interface TestAuthApp {
 export interface TestClock {
   /** The current time, in ms. */
   now(): number;
-  /** Moves the clock forward by `ms`. */
+  /** Moves the clock forward by `ms` (finite, 0 or more). */
   advance(ms: number): void;
+  /** Moves the clock to `time` (ms since the epoch, or a `Date`), forward or back (DEC-0878). */
+  set(time: number | Date): void;
 }
 
 /** The fake auth app's origin and the app ID it knows the test app by. */
@@ -161,6 +167,9 @@ type RoleChanger = (userId: string, role: Role, change: "grant" | "revoke") => P
 
 /** The test app's public origin: state-changing requests carry it in `Origin`. */
 export const TEST_APP_ORIGIN = "http://localhost:8787";
+
+/** What the in-process test app answers where a deployed stage serves the client's `index.html` (DEC-0831): it has no built client. */
+export const TEST_CLIENT_PAGE = "<!doctype html><title>client page (test app stand-in)</title>\n";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -213,7 +222,7 @@ function resolveTestConfig(defined: DefinedApp<ConfigDeclaration, string>, deplo
   const { framework, ...values } = config;
   const file = "createTestApp options.config";
   const stage = parseStageConfig(JSON.stringify({ values, framework: framework ?? {} }), file);
-  return resolveConfig({ deployment, declaration: defined.definition.config, secrets: defined.definition.secrets, schedules: Object.keys(defined.definition.schedules ?? {}), file, config: stage });
+  return resolveConfig({ deployment, declaration: defined.definition.config, secrets: declaredSecretNames(defined.definition.secrets), schedules: Object.keys(defined.definition.schedules ?? {}), file, config: stage });
 }
 
 /** A store whose every operation fails, for `unavailable: ["files"]`. */
@@ -255,7 +264,7 @@ interface Shared {
   readonly changeRole: RoleChanger | undefined;
   /** The capabilities that fail now (`unavailable`, then `setUnavailable`); read on every request. */
   readonly unavailable: Set<TestCapability>;
-  /** `runSchedule`: one run of a declared job over the test app's storage (CORE-REQ-008). */
+  /** `runSchedule`: one run of a declared job over the test app's storage (CORE-REQ-010). */
   readonly runSchedule: (name: string, scheduledTime: Date) => Promise<TestScheduleRun>;
   session: string | undefined;
   disposed: boolean;
@@ -365,7 +374,26 @@ function testApp(shared: Shared, user: CurrentUser | undefined): TestApp {
   return self;
 }
 
+/**
+ * Framework-internal additions to a test app, for the framework's own tests only (not on
+ * `./testing`): the movable clock to use as `TestApp.clock`, and further framework routes under
+ * `/api` (the local test controls, which WP-02's route reservation refuses as app routes).
+ */
+export interface TestAppInternals {
+  readonly clock?: MovableClock;
+  readonly frameworkRoutes?: (api: Hono<RuntimeEnv>) => void;
+}
+
 export async function createTestApp<C extends ConfigDeclaration, S extends string>(app: DefinedApp<C, S>, options: TestAppOptions = {}): Promise<TestApp> {
+  return createTestAppWithInternals(app, options, {});
+}
+
+/** `createTestApp` with `TestAppInternals` (framework tests only). */
+export async function createTestAppWithInternals<C extends ConfigDeclaration, S extends string>(
+  app: DefinedApp<C, S>,
+  options: TestAppOptions,
+  internals: TestAppInternals,
+): Promise<TestApp> {
   const defined = app as unknown as DefinedApp<ConfigDeclaration, string>;
   const deployment = createDeployment({ app: defined.definition.name, stage: "local", target: "local" });
   checkSecretDeclarations(defined.definition.secrets);
@@ -397,6 +425,8 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
     [secretLocation("local", FRAMEWORK_SECRETS.sessionKey)]: randomKey(),
     [secretLocation("local", LOCAL_TICKET_KEY)]: randomKey(),
   };
+  // A declared generated secret gets a fresh value of its length, as `dev` would generate (SEC-REQ-006); the secrets option wins.
+  for (const g of generatedSecrets(defined.definition.secrets)) secretEnv[secretLocation("local", g.name)] = randomSecret(g.bytes);
   for (const [name, value] of Object.entries(options.secrets ?? {})) secretEnv[secretLocation("local", name)] = value;
   const frameworkReader = envSecretReader(secretEnv, "local");
   const failingReader: SecretReader = async () => {
@@ -418,14 +448,9 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
   const kvUnavailable = (): boolean => sqlUnavailable() || unavailable.has("kv");
 
   const stubProvider = stub ? createStubLoginProvider() : undefined;
-  // The test clock (DEC-0673): AUTH and the fake auth app read it; a retry delay moves it.
-  let clockOffset = 0;
-  const clock: TestClock = {
-    now: () => Date.now() + clockOffset,
-    advance: (ms) => {
-      clockOffset += ms;
-    },
-  };
+  // The test clock (DEC-0673, DEC-0878): c.var.clock, AUTH and the fake auth app read it; a retry delay moves it.
+  const movable = internals.clock ?? createMovableClock();
+  const clock: TestClock = { now: () => movable.now(), advance: (ms) => movable.advance(ms), set: (time) => movable.set(time) };
   const authApp = authAppLogin ? createFakeAuthAppBinding({ now: clock.now }) : undefined;
   const authAppId = `${deployment.app}-${deployment.stage}`;
   const authAppSubjects = new Map<string, string>();
@@ -445,6 +470,7 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
     resolved,
     sink,
     publicOrigin: () => TEST_APP_ORIGIN,
+    clientPage: () => new Response(TEST_CLIENT_PAGE, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }),
     sql: (_env, log) =>
       pg === undefined
         ? { sql: sqliteDb(proxy.env.DB, { unavailable: sqlUnavailable(), log }), kv: sqliteDb(proxy.env.DB, { unavailable: kvUnavailable() }) }
@@ -456,7 +482,9 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
     secretValues: () => Object.values(secretEnv),
     requiredFrameworkSecrets: [FRAMEWORK_SECRETS.sessionKey, ...LOCAL_FRAMEWORK_SECRETS],
     cookies: LOCAL_COOKIES,
-    authClock: {
+    // As locally (DEC-0883): a test that registers the controls gets the same origin rule.
+    originRequiredPrefixes: [TEST_CONTROLS_PREFIX],
+    clock: {
       now: clock.now,
       sleep: async (ms) => {
         clock.advance(ms);
@@ -467,7 +495,10 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
       : authApp !== undefined
         ? { provider: createAuthAppProvider({ binding: authApp, app: authAppId, authAppOrigin: TEST_AUTH_APP_ORIGIN }) }
         : { mock: createAuthMock({ fixedUser: (c) => fixed.get(c.req.raw) }) }),
-    routes: (api) => registerLocalTransferRoute(api, { key: ticketKey }),
+    routes: (api) => {
+      registerLocalTransferRoute(api, { key: ticketKey });
+      internals.frameworkRoutes?.(api);
+    },
   };
   const hono = assembleStage(defined, stageOptions);
   const scheduler = createStageScheduler(defined, stageOptions);

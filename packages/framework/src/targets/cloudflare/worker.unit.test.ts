@@ -29,6 +29,7 @@ const app = defineApp({
       return c.json({ requestId: c.var.requestId });
     });
     api.get("/secret", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
+    api.get("/now", (c) => c.json({ now: c.var.clock.now() }));
   },
 });
 
@@ -206,7 +207,7 @@ describe("Cloudflare runtime: Worker secrets", { timeout: 60_000 }, () => {
   });
 });
 
-describe("Cloudflare runtime: the scheduled export (CORE-REQ-008, DEC-0888)", { timeout: 60_000 }, () => {
+describe("Cloudflare runtime: the scheduled export (CORE-REQ-010, DEC-0888)", { timeout: 60_000 }, () => {
   const ran: { name: string; secret: string; scheduledTime: string; deployment: unknown; hasUser: boolean }[] = [];
   const scheduledApp = defineApp({
     name: "cfunit",
@@ -233,12 +234,12 @@ describe("Cloudflare runtime: the scheduled export (CORE-REQ-008, DEC-0888)", { 
     return runId === undefined ? all : all.filter((e) => e.requestId === runId);
   }
 
-  it(tag("CORE-AC-010", "local R2: the fired cron's jobs run with the stage's services and no user; every entry of a run carries its run ID; a failure is an error entry naming the job"), async () => {
+  it(tag("CORE-AC-012", "local R2: the fired cron's jobs run with the stage's services and no user; every entry of a run carries its run ID; a failure is an error entry naming the job"), async () => {
     ran.length = 0;
     const { ctx, pending } = context();
     const scheduledTime = Date.parse("2026-12-01T06:00:00Z");
     await createCloudflareWorker(scheduledApp, resolved("test-sched")).scheduled({ cron: "0 6 * * *", scheduledTime }, bindings, ctx);
-    expect(ran).toStrictEqual([{ name: "refresh", secret: "api-value", scheduledTime: "2026-12-01T06:00:00.000Z", deployment: { app: "cfunit", stage: "test-sched" }, hasUser: false }]);
+    expect(ran).toStrictEqual([{ name: "refresh", secret: "api-value", scheduledTime: "2026-12-01T06:00:00.000Z", deployment: { app: "cfunit", stage: "test-sched", publicOrigin: ORIGIN }, hasUser: false }]);
     await Promise.all(pending);
     const all = await entries("test-sched");
     for (const e of all) expect(isLogEntry(e)).toBe(true);
@@ -270,14 +271,14 @@ describe("Cloudflare runtime: the scheduled export (CORE-REQ-008, DEC-0888)", { 
 });
 
 /*
- * Evaluator's test (WP-09, testing-standards rule 1, test-case author), from CORE-REQ-008 (core.md
+ * Evaluator's test (WP-09, testing-standards rule 1, test-case author), from CORE-REQ-010 (core.md
  * "No deployed stage has a trigger") and DEC-0889 ("No deployed trigger"): the local dev trigger route
  * must not exist on a Cloudflare stage, so no request can start a job there. Edge cases: the request
  * carries the trigger header and origin exactly as run-schedule sends them, and names a declared job,
  * so only the route's absence can explain the refusal.
  */
-describe("Cloudflare runtime: no schedule trigger on a deployed stage (CORE-REQ-008, DEC-0889)", { timeout: 60_000 }, () => {
-  it(tag("CORE-AC-011", "POST /api/__framework/schedules/<declared job> with the trigger header is 404 on a Cloudflare stage and runs nothing"), async () => {
+describe("Cloudflare runtime: no schedule trigger on a deployed stage (CORE-REQ-010, DEC-0889)", { timeout: 60_000 }, () => {
+  it(tag("CORE-AC-013", "POST /api/__framework/schedules/<declared job> with the trigger header is 404 on a Cloudflare stage and runs nothing"), async () => {
     const ran: string[] = [];
     const jobsApp = defineApp({
       name: "cfunit",
@@ -301,13 +302,13 @@ describe("Cloudflare runtime: no schedule trigger on a deployed stage (CORE-REQ-
 });
 
 /*
- * Evaluator's test (WP-09), from CORE-AC-010 ("a failing job ... does not stop another job of the same
+ * Evaluator's test (WP-09), from CORE-AC-012 ("a failing job ... does not stop another job of the same
  * cron") and DEC-0888 ("the other jobs of the cron still run"). The existing tests put the failing job
  * last in its cron or in another cron, so a scheduler that stopped at the first failure passed them.
  * Edge cases: the failing job is declared first; it fails by a rejected promise and by a sync throw.
  */
-describe("Cloudflare runtime: a failing job does not stop the next job of its cron (CORE-AC-010)", { timeout: 60_000 }, () => {
-  it(tag("CORE-AC-010", "the jobs declared after a failing job of the same cron still run, and the event resolves"), async () => {
+describe("Cloudflare runtime: a failing job does not stop the next job of its cron (CORE-AC-012)", { timeout: 60_000 }, () => {
+  it(tag("CORE-AC-012", "the jobs declared after a failing job of the same cron still run, and the event resolves"), async () => {
     const ran: string[] = [];
     const ordered = defineApp({
       name: "cfunit",
@@ -332,5 +333,56 @@ describe("Cloudflare runtime: a failing job does not stop the next job of its cr
     expect(ran).toStrictEqual(["third"]);
     const keys = (await proxy.env.LOGS.list({ prefix: "cfunit/test-order/" })).objects.map((o) => o.key);
     expect(keys.filter((k) => k.includes("-error-")), "one error entry per failing job").toHaveLength(2);
+  });
+});
+
+// Added by the WP-08 evaluator, from CORE-REQ-008 ("on every deployed stage it MUST be real time")
+// and CORE-REQ-009 ("no deployed stage, test stages included, may contain or answer them"): the
+// Cloudflare runtime itself, on a test stage with the mock and on a production stage, answers the
+// test-control routes 404 and its clock stays real time after the attempts.
+describe("Cloudflare runtime: no local test controls, real clock (CORE-REQ-008, CORE-REQ-009)", { timeout: 60_000 }, () => {
+  const stages = [
+    { label: "test stage with the mock", stageWorker: worker },
+    { label: "production stage", stageWorker: createCloudflareWorker(app, resolved("prod")) },
+  ];
+  for (const { label, stageWorker } of stages) {
+    it(tag(["CORE-AC-006", "CORE-AC-009"], `unit (Cloudflare runtime, ${label}): /api/__framework/test/* answers 404 and c.var.clock is real time`), async () => {
+      const call = async (method: string, path: string, body?: unknown): Promise<Response> =>
+        stageWorker.fetch(
+          new Request(`${ORIGIN}${path}`, body === undefined ? { method } : { method, headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify(body) }),
+          bindings,
+          context().ctx,
+        );
+      expect((await call("GET", "/api/__framework/test/clock")).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/clock", { set: Date.UTC(2001, 0, 1) })).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/clock", { advance: 86_400_000 })).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/reset", {})).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/reset", { seed: {} })).status).toBe(404);
+      const res = await call("GET", "/api/now");
+      expect(res.status).toBe(200);
+      const { now } = (await res.json()) as { now: number };
+      expect(Math.abs(now - Date.now())).toBeLessThan(5_000);
+    });
+  }
+});
+
+describe("Cloudflare runtime: scheduled jobs read the stage's clock and match crons in any name case (CORE-REQ-010)", { timeout: 60_000 }, () => {
+  it(tag("CORE-AC-012", "a job declared with lower-case day names runs when the platform reports the upper-case cron, and its clock is real time"), async () => {
+    const seen: { name: string; now: number }[] = [];
+    const named = defineApp({
+      name: "cfunit",
+      config: {},
+      secrets: [],
+      tables: {},
+      routes: () => {},
+      schedules: { weekdays: { cron: "0 9 * jan,jul mon-fri", run: (job) => void seen.push({ name: job.name, now: job.clock.now() }) } },
+    });
+    const { ctx, pending } = context();
+    const w = createCloudflareWorker(named, resolved("test-case"));
+    await w.scheduled({ cron: "0 9 * JAN,JUL MON-FRI", scheduledTime: Date.now() }, bindings, ctx);
+    await w.scheduled({ cron: "0 9 * jan,jul mon-fri", scheduledTime: Date.now() }, bindings, ctx);
+    await Promise.all(pending);
+    expect(seen.map((s) => s.name)).toStrictEqual(["weekdays", "weekdays"]);
+    for (const s of seen) expect(Math.abs(s.now - Date.now())).toBeLessThan(5_000);
   });
 });

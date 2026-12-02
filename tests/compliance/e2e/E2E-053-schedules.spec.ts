@@ -1,6 +1,6 @@
 /**
  * E2E-053 — Scheduled jobs run on their own (docs/acceptance/e2e-scenarios.md; Where: Local; cloud
- * (milestone)). CORE-REQ-008, DEC-0886..DEC-0889.
+ * (milestone)). CORE-REQ-010, DEC-0886..DEC-0889.
  *
  * Local part (operator flow, CLI and API): in a copy of the reference app (so the tree stays clean),
  * with `dev` running, `run-schedule heartbeat` runs the job once and the app's API then shows its
@@ -15,7 +15,7 @@
  * Cloud part: on the run's reference test stage, whose values file runs `heartbeat` every minute,
  * the job fires on its own: `GET /api/ref/schedule` shows a run for this stage scheduled after the
  * deploy. A new Cron Trigger can take up to 15 minutes to reach Cloudflare's network, so the wait
- * is long. That `remove` deletes the trigger is CORE-AC-012's live check (docs/RELEASING.md live pass).
+ * is long. That `remove` deletes the trigger is CORE-AC-014's live check (docs/RELEASING.md live pass).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,7 +50,7 @@ function localEntries(appDir: string): Record<string, unknown>[] {
 }
 
 if (target().target === "local") {
-  test(tag(["E2E-053", "CORE-AC-011"], "local part: run-schedule runs a job in dev and the API shows its effect; a failing job, an undeclared name and a stopped dev are reported"), async () => {
+  test(tag(["E2E-053", "CORE-AC-013"], "local part: run-schedule runs a job in dev and the API shows its effect; a failing job, an undeclared name and a stopped dev are reported"), async () => {
     test.setTimeout(15 * 60_000);
     const copy = copyApp(REFERENCE_DIR, "e2e053");
     let dev: DevServer | undefined;
@@ -116,7 +116,7 @@ if (target().target === "local") {
     }
   });
 } else {
-  test(tag(["E2E-053", "CORE-AC-012"], "cloud part: the reference test stage's heartbeat job fires on its cron with no request"), async () => {
+  test(tag(["E2E-053", "CORE-AC-014"], "cloud part: the reference test stage's heartbeat job fires on its cron with no request"), async () => {
     test.setTimeout(25 * 60_000);
     const t = target();
     const deployedBefore = Date.now();

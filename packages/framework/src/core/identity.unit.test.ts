@@ -27,6 +27,14 @@ describe("createDeployment: app-name rule (PAR-290)", () => {
     expect(err.message).toContain("lowercase letters and digits only, no hyphens");
   });
 
+  // PL-35 (a), Q3-10 (a), DEC-0894: the rule is stated with its reason wherever it is shown.
+  it("the app-name rule's message states the reason: <app>-<stage> resource names must stay unambiguous", () => {
+    const err = failure(() => createDeployment({ app: "my-notes", stage: "dev", target: "local" }));
+    expect(err.message).toContain("<app>-<stage>");
+    expect(err.message).toContain("stage names may contain hyphens");
+    expect(err.message).toContain("same resource names");
+  });
+
   it.each([
     ["uppercase", "Notes"],
     ["underscore", "my_notes"],
@@ -78,10 +86,22 @@ describe("createDeployment: test-stage flag", () => {
 });
 
 describe("appIdentity", () => {
-  it(tag("CORE-AC-003", "the app-facing identity has exactly the members app and stage"), () => {
-    const identity = appIdentity(createDeployment({ app: "notes", stage: "test-a", target: "cloudflare" }));
-    expect(Object.keys(identity).sort()).toEqual(["app", "stage"]);
-    expect(identity).toEqual({ app: "notes", stage: "test-a" });
+  it(tag("CORE-AC-003", "the app-facing identity has exactly the members app, stage and publicOrigin"), () => {
+    const identity = appIdentity(createDeployment({ app: "notes", stage: "test-a", target: "cloudflare" }), () => "https://notes-test-a.sub.workers.dev");
+    expect(Object.keys(identity).sort()).toEqual(["app", "publicOrigin", "stage"]);
+    expect({ ...identity }).toEqual({ app: "notes", stage: "test-a", publicOrigin: "https://notes-test-a.sub.workers.dev" });
     expect(Object.isFrozen(identity)).toBe(true);
+  });
+
+  it("reads the public origin once, when first used, so a request that never reads it does not need it", () => {
+    let reads = 0;
+    const identity = appIdentity(createDeployment({ app: "notes", stage: "dev", target: "local" }), () => {
+      reads++;
+      return "http://localhost:5173";
+    });
+    expect(reads).toBe(0);
+    expect(identity.publicOrigin).toBe("http://localhost:5173");
+    expect(identity.publicOrigin).toBe("http://localhost:5173");
+    expect(reads).toBe(1);
   });
 });

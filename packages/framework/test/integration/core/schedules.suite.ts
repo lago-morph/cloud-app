@@ -1,5 +1,5 @@
 /**
- * Scheduled jobs on real local storage, one SQL dialect per process (CORE-REQ-008; core.md §2
+ * Scheduled jobs on real local storage, one SQL dialect per process (CORE-REQ-010; core.md §2
  * "Scheduled jobs"; testing.d.ts `TestApp.runSchedule`; DEC-0886..DEC-0889). Written from the
  * contracts and the criteria, not from the code: a job's SQL and KV writes land in the dialect's
  * database and are visible to requests, a job reads config and secrets, its log entries carry the
@@ -60,7 +60,7 @@ export function defineSchedulesSuite(dialect: Dialect): void {
   };
 
   describe(`scheduled jobs ${on}`, { timeout: 120_000 }, () => {
-    it(tag("CORE-AC-010", `a run writes SQL and KV that requests then read, with config and secrets, and logs under its run ID ${on}`), async () => {
+    it(tag("CORE-AC-012", `a run writes SQL and KV that requests then read, with config and secrets, and logs under its run ID ${on}`), async () => {
       const t = await make();
       const first = await t.runSchedule("record");
       const second = await t.runSchedule("record");
@@ -75,7 +75,7 @@ export function defineSchedulesSuite(dialect: Dialect): void {
       ]);
     });
 
-    it(tag("CORE-AC-010", `a SQL constraint failure in a job is one error entry naming the job with SQL.CONFLICT; nothing partial is kept beyond what the job committed ${on}`), async () => {
+    it(tag("CORE-AC-012", `a SQL constraint failure in a job is one error entry naming the job with SQL.CONFLICT; nothing partial is kept beyond what the job committed ${on}`), async () => {
       const t = await make();
       const run = await t.runSchedule("duplicate");
       expect(run).toMatchObject({ outcome: "failed", code: "SQL.CONFLICT" });
@@ -93,7 +93,7 @@ export function defineSchedulesSuite(dialect: Dialect): void {
       expect(t.logs().filter((e) => e.severity === "error").map((e) => e.message.split("\n")[0])).toContain("schedule record failed with KV.UNAVAILABLE");
     });
 
-    it(tag("CORE-AC-009", `createTestApp refuses a bad job name, a day of week 0, a missing handler and an override for an undeclared job, naming each ${on}`), async () => {
+    it(tag("CORE-AC-011", `createTestApp refuses a bad job name, a day of week 0, a missing handler and an override for an undeclared job, naming each ${on}`), async () => {
       const bad = defineApp({
         name: "schedbad",
         config: {},
@@ -109,7 +109,7 @@ export function defineSchedulesSuite(dialect: Dialect): void {
       await expect(make({ config: { framework: { schedules: { recrd: "off" } } } })).rejects.toThrow('framework.schedules: job "recrd" is not declared by the app');
     });
 
-    it(tag("CORE-AC-011", `an undeclared name rejects and runs nothing ${on}`), async () => {
+    it(tag("CORE-AC-013", `an undeclared name rejects and runs nothing ${on}`), async () => {
       const t = await make();
       await expect(t.runSchedule("recrd")).rejects.toThrow('no scheduled job "recrd"; declared: record, duplicate');
       expect(await (await t.request("/api/runs")).json()).toEqual({ labels: [] });

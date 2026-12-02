@@ -13,7 +13,7 @@ async function sha256(text: string): Promise<string> {
 describe("core and HTTP fixtures", () => {
   it("reports the deployment and the request ID", async () => {
     const t = await open();
-    expect(await (await t.request("/api/ref/deployment")).json()).toEqual({ deployment: { app: "reference", stage: "local" } });
+    expect(await (await t.request("/api/ref/deployment")).json()).toEqual({ deployment: { app: "reference", stage: "local", publicOrigin: "http://localhost:8787" } });
     const body: { requestId: string } = await (await t.request("/api/ref/request-id")).json();
     expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
   });

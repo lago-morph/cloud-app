@@ -68,6 +68,11 @@ const RULES: readonly Rule[] = [
       /\bserver code\b[^.]*\bHTML\b[^.]*\bframework's `?html`? (?:helper|tagged template)\b/i,
     ],
   },
+  // SKILL-REQ-003 amendment (plan PL-22, SK-01 rule 3, DEC-0862): a subset run (`test`) never replaces `verify`.
+  {
+    name: "a subset run (`npm test -- <file>`) never replaces `npm run verify` before work is done",
+    clauses: [new RegExp(`\\bpass\\w*\\b[^.]*${PACKAGE_COMMAND.source}`, "i"), /\bsubset run\b[^.]*\bnpm test\b[^.]*\bnever replaces?\b/i],
+  },
   // SKILL-REQ-003 amendment (G3 Q3-05 (a), DEC-0823): the owner, and only the owner, may approve an
   // adapted outcome; it is recorded in the entry and the requirement counts as finished with a deviation.
   {
@@ -80,6 +85,12 @@ const RULES: readonly Rule[] = [
       /\bfinished with a deviation\b/i,
       /\bnever\b[^.;]*\b(?:decide|choose|approve)\w*\b[^.;]*\badapt\w*\b[^.;]*\byourself\b/i,
     ],
+  },
+  // SKILL-REQ-003 amendment (G3 Q3-15 (a), PL-30, SK-01 rule 4, DEC-0913): rule 4 is unchanged, and
+  // says in the same item that a production probe is not the smoke test, so it changes no claim.
+  {
+    name: "claim a cloud only after the smoke test; a production probe is not the smoke test",
+    clauses: [/\bclaim\w*\b[^.]*\bworks?\b[^.]*\bcloud\b/i, /\bsmoke test\b[^.]*\bpass\w*\b[^.]*\bdeployed\b[^.]*\bstage\b/i, /\bprobe\b[^.]*\bproduction\b[^.]*\bnot\b[^.]*\bsmoke test\b|\bproduction\b[^.]*\bprobe\b[^.]*\bnot\b[^.]*\bsmoke test\b|\bprobe\b[^.]*\bof production\b[^.]*\bnot\b[^.]*\bsmoke test\b/i],
   },
 ];
 
@@ -133,6 +144,33 @@ describe("SKILL: hard rules widened by plan-v0.2.0 §7a.3", () => {
   const items = hardRuleItems().map(collapse);
   for (const rule of PLAN_RULES) {
     it(`the router's hard rules state: ${rule.name}`, () => {
+      expect(items.some((item) => rule.clauses.every((c) => c.test(item))), rule.name).toBe(true);
+    });
+  }
+});
+
+/**
+ * SKILL-REQ-003 amendment (G3 Q3-07 (a), Q3-08 (a); plan PL-25, SK-01 rules 1, 3 and 5; DEC-0874):
+ * the framework's Playwright configuration is a public subpath the app's `playwright.config.ts` uses;
+ * an e2e-ui run with the browser override counts only if it reports the override; setting the
+ * override is not a version-pin change.
+ */
+const E2E_CONFIG_RULES: readonly Rule[] = [
+  { name: "rule 1 allows /testing/playwright in playwright.config.ts", clauses: [/\bonly\b/i, /\bpublic exports?\b/i, /`?\/testing\/playwright`? in `?playwright\.config\.ts`?/] },
+  {
+    name: "rule 3: an e2e-ui run with APP_E2E_BROWSER set counts only if it reports the override",
+    clauses: [new RegExp(`\\bpass\\w*\\b[^.]*${PACKAGE_COMMAND.source}`, "i"), /\be2e[:-]ui\b[^.]*\bAPP_?E2E_?BROWSER\b[^.]*\bonly\b[^.]*\breports?\b/i],
+  },
+  {
+    name: "rule 5: setting APP_E2E_BROWSER is not a pin change",
+    clauses: [new RegExp(`\\b${NOT}\\b[^.]*\\bchange\\w*\\b[^.]*\\bframework\\b[^.]*\\bversion pins?\\b`, "i"), /\bAPP_?E2E_?BROWSER\b[^.]*\bnot\b[^.]*\bpin change\b/i],
+  },
+];
+
+describe("SKILL: hard rules for the framework's Playwright configuration (DEC-0874)", () => {
+  const items = hardRuleItems().map(collapse);
+  for (const rule of E2E_CONFIG_RULES) {
+    it(tag("SKILL-AC-003", `the router's hard rules state: ${rule.name}`), () => {
       expect(items.some((item) => rule.clauses.every((c) => c.test(item))), rule.name).toBe(true);
     });
   }

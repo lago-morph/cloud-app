@@ -24,12 +24,12 @@ export const app = defineApp({
 ```
 
 - **Name:** lowerCamelCase, a letter first, at most 40 characters (PAR-520).
-- **Cron:** five fields separated by single spaces, always **UTC**: minute (0-59), hour (0-23), day of month (1-31, also `L`, `W`), month (1-12 or `JAN`-`DEC`), day of week (1-7 or `SUN`-`SAT`, **1 = Sunday**, not 0; also `L`, `#`). Each field takes `*`, a value, a range `a-b`, a step `/n` or a list `a,b`. No `@daily` shortcuts. Prefer day names (`MON-FRI`) to numbers. The build rejects anything else and names the field.
+- **Cron:** five fields separated by single spaces, always **UTC**: minute (0-59), hour (0-23), day of month (1-31, also `L`, `W`), month (1-12 or `JAN`-`DEC`), day of week (1-7 or `SUN`-`SAT`, **1 = Sunday**, not 0; also `L`, `#`). Each field takes `*`, a value, a range `a-b`, a step `/n` or a list `a,b`. No `@daily` shortcuts. Prefer day names (`MON-FRI`) to numbers; names may be in any case and are deployed in upper case. The build rejects anything else and names the field.
 - Keep handlers in `src/server/` like route code; the same hard rules apply.
 
 ## What the handler gets
 
-`job` has the same services as a request handler, `job.sql`, `job.kv`, `job.files`, `job.config`, `job.secrets` and `job.log`, plus `job.deployment`, `job.name`, `job.runId` and `job.scheduledTime` (a `Date`). There is **no user**: no one is signed in, so nothing in a job may depend on `c.var.user` or access levels. A job reads and writes the same data as the app's routes.
+`job` has the same services as a request handler, `job.sql`, `job.kv`, `job.files`, `job.config`, `job.secrets`, `job.log` and `job.clock` (the app's clock: real time on a deployed stage, `TestApp.clock` in tests), plus `job.deployment`, `job.name`, `job.runId` and `job.scheduledTime` (a `Date`). There is **no user**: no one is signed in, so nothing in a job may depend on `c.var.user` or access levels. A job reads and writes the same data as the app's routes.
 
 ## Failures and logs
 
@@ -58,9 +58,9 @@ Test stages (`config/cloudflare/test.json`) often run a job more often, to see i
 - Times are UTC; there is no time zone setting. Cloudflare's resolution is one minute.
 - A run that was missed (the stage was down, the trigger was still being created) is not caught up later. A new or changed cron can take up to 15 minutes to start firing.
 - Cloudflare may, rarely, run an event twice; write jobs so that running twice does no harm (for example, upsert by a key instead of inserting).
-- A run may use up to 15 minutes of wall time; long work should be split into smaller runs.
+- A run may use up to 15 minutes of wall time, but its **CPU** time is limited much more: 10 ms per run on the free Workers plan (on paid, 30 s by default for crons more often than hourly, 15 minutes for hourly or rarer). On the free plan keep a job to a few quick reads and writes; split long work into smaller runs.
 - An account has at most 5 Cron Triggers on the free Workers plan (1,000 on paid), shared by every stage of every app: one per distinct cron per stage.
-- `stop` turns off a stage's address only; its jobs keep running. To stop them, set them to `"off"` for that stage and deploy.
+- `stop` turns off a stage's address only; its jobs keep running, and `stop` lists them in a warning. To stop them, set them to `"off"` for that stage and deploy.
 
 ## Examples
 

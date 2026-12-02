@@ -285,7 +285,7 @@ describe("a production stage signs in through the account's auth app (plan-v0.2.
     expect(worker.bindings).toContainEqual({ type: "service", name: "AUTH", service: "prototype-auth", entrypoint: "AuthApp" });
     expect(cloud.programs.at(-1)).toContain('"FRAMEWORK_AUTH_APP_ORIGIN": "https://prototype-auth.example.workers.dev"');
     expect(authApp.calls).toEqual(["problems", "register notes-prod https://notes-prod.example.workers.dev/api/auth/callback"]);
-    expect(seen).toEqual({ worker: true, secrets: 4, started: false });
+    expect(seen).toEqual({ worker: true, secrets: 3, started: false }); // session key and the two R2 credentials; no frameworkAuthSecret (DEC-0698, DEC-0856)
 
     expect((await runDeploy(target, request(), captureIo())).status).toBe(0);
     expect(cloud.workers.get("notes-test-abc")!.bindings.some((b) => b.name === "AUTH")).toBe(false);
@@ -332,14 +332,9 @@ describe("deploy on Cloudflare (PROV-REQ-002 steps 3, 5, 6, 7)", () => {
     expect(databases.calls).toContain("create notes-test-abc-db-1");
     const worker = cloud.workers.get("notes-test-abc")!;
     expect(worker.bindings).toContainEqual({ type: "d1", name: "DB", id: "uuid-1" });
-    expect([...worker.secrets.keys()].sort()).toEqual([
-      "SECRET_FRAMEWORK_AUTH_SECRET",
-      "SECRET_FRAMEWORK_R2_ACCESS_KEY_ID",
-      "SECRET_FRAMEWORK_R2_SECRET_ACCESS_KEY",
-      "SECRET_FRAMEWORK_SESSION_KEY",
-    ]);
+    // No frameworkAuthSecret: retired with the password provider (DEC-0698, ca-qsy.3).
+    expect([...worker.secrets.keys()].sort()).toEqual(["SECRET_FRAMEWORK_R2_ACCESS_KEY_ID", "SECRET_FRAMEWORK_R2_SECRET_ACCESS_KEY", "SECRET_FRAMEWORK_SESSION_KEY"]);
     expect(worker.secrets.get("SECRET_FRAMEWORK_SESSION_KEY")).toBe("generated-session-key");
-    expect(worker.secrets.get("SECRET_FRAMEWORK_AUTH_SECRET")).toBe("generated-session-key");
     expect(worker.secrets.get("SECRET_FRAMEWORK_R2_ACCESS_KEY_ID")).toBe(FAKE_SIGNING.accessKeyId);
     expect(worker.secrets.get("SECRET_FRAMEWORK_R2_SECRET_ACCESS_KEY")).toBe(FAKE_SIGNING.secretAccessKey);
     // DEC-0550: deploy creates no API token; the stages share the account's signing credential.
@@ -371,24 +366,30 @@ describe("deploy on Cloudflare (PROV-REQ-002 steps 3, 5, 6, 7)", () => {
     expect(cloud.tokens.size).toBe(1);
     const secrets = cloud.workers.get("notes-test-abc")!.secrets;
     expect(secrets.get("SECRET_FRAMEWORK_SESSION_KEY")).toBe("key-1");
-    // frameworkAuthSecret: generated once per stage like the session key, its own 32 random bytes (PAR-253).
-    expect(secrets.get("SECRET_FRAMEWORK_AUTH_SECRET")).toBe("key-2");
-    expect(n).toBe(2);
+    // frameworkAuthSecret is retired with the password provider (DEC-0698): never generated (ca-qsy.3).
+    expect(secrets.has("SECRET_FRAMEWORK_AUTH_SECRET")).toBe(false);
+    expect(n).toBe(1);
   });
 
-  it("the default generated keys are 32 random bytes in base64url, distinct for the session key and the auth secret", async () => {
+  it("the default generated session key is 32 random bytes in base64url", async () => {
     const { cloud, options } = setup();
     const { randomKey: _fixed, ...withDefaultKeys } = options;
     const target = createCloudflareTarget(withDefaultKeys);
     expect((await runDeploy(target, request(), captureIo())).status).toBe(0);
     const secrets = cloud.workers.get("notes-test-abc")!.secrets;
     const session = secrets.get("SECRET_FRAMEWORK_SESSION_KEY") ?? "";
-    const auth = secrets.get("SECRET_FRAMEWORK_AUTH_SECRET") ?? "";
-    for (const key of [session, auth]) {
-      expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(Buffer.from(key, "base64url")).toHaveLength(32);
-    }
-    expect(auth).not.toBe(session);
+    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(Buffer.from(session, "base64url")).toHaveLength(32);
+  });
+
+  it("a stage that still has a frameworkAuthSecret from 0.1.x keeps it untouched: deploy neither rewrites nor deletes it (DEC-0698)", async () => {
+    const { cloud, target } = setup();
+    expect((await runDeploy(target, request(), captureIo())).status).toBe(0);
+    cloud.workers.get("notes-test-abc")!.secrets.set("SECRET_FRAMEWORK_AUTH_SECRET", "left-from-0.1");
+    const before = cloud.requests.length;
+    expect((await runDeploy(target, request(), captureIo())).status).toBe(0);
+    expect(cloud.workers.get("notes-test-abc")!.secrets.get("SECRET_FRAMEWORK_AUTH_SECRET")).toBe("left-from-0.1");
+    expect(cloud.requests.slice(before).filter((r) => r.includes("FRAMEWORK_AUTH_SECRET") || r.includes("frameworkAuthSecret"))).toEqual([]);
   });
 
   it("every deploy writes the account's current signing credential into the stage's secrets, so a replaced credential or a legacy stage switches over (DEC-0550)", async () => {
@@ -429,7 +430,7 @@ describe("deploy on Cloudflare (PROV-REQ-002 steps 3, 5, 6, 7)", () => {
       const worker = cloud.workers.get("notes-test-abc")!;
       expect(worker.bindings).toContainEqual({ type: "secrets_store_secret", name: "SECRET_FRAMEWORK_R2_ACCESS_KEY_ID", storeId: "store1", secretName: "PROTOTYPE_R2_ACCESS_KEY_ID" });
       expect(worker.bindings).toContainEqual({ type: "secrets_store_secret", name: "SECRET_FRAMEWORK_R2_SECRET_ACCESS_KEY", storeId: "store1", secretName: "PROTOTYPE_R2_SECRET_ACCESS_KEY" });
-      expect([...worker.secrets.keys()].sort()).toEqual(["SECRET_FRAMEWORK_AUTH_SECRET", "SECRET_FRAMEWORK_SESSION_KEY"]);
+      expect([...worker.secrets.keys()].sort()).toEqual(["SECRET_FRAMEWORK_SESSION_KEY"]);
       // Deleted after step 3's targeted run and before step 5's upload, which takes their names.
       expect(seen).toEqual([runs + 1, runs + 1]);
       expect(cloud.programs.at(-1)).not.toContain(cloud.secretStores.get("store1")!.secrets.get("PROTOTYPE_R2_SECRET_ACCESS_KEY")!.value);
