@@ -8018,3 +8018,58 @@ Origin: ai-proposed (testing-standards rule 4; WP-12 acceptance: "e2e (CLI): pro
 - **Tests changed** (rule 8): `commands.test.ts` runs `probe` too (behaviour-changed, DEC-0910); the ID counts in `catalogue.unit.test.ts` (E2E 19 to 20, criteria 140 to 141) and `traceability.unit.test.ts` (159 to 161) (behaviour-changed, this decision).
 - **To reverse:** remove the scenario, the criterion and their tests.
 Item: v0.2.0-rc03 WP-12, bead ca-cvw.31.
+### DEC-0878 — The app gets a clock, `c.var.clock`, which the framework's own time reads too
+Origin: ai-proposed (plan PL-27, pair P-15 r1/r4; owner scope of 2026-12-01: PL-27 in rc03) · Status: accepted · Builds on: DEC-0673 · Affects: CORE-REQ-008 (new), CORE-AC-009 (new), CORE-AC-001 (the `c.var` member list), `docs/contracts/ts/core.d.ts`, `index.d.ts`, `testing.d.ts` (`TestClock.set`), `packages/framework/src/core/{public,assemble}.ts`, `targets/stage.ts`, `targets/local/clock.ts` (new), `testing/test-app.ts`, `skill/reference/testing.md`
+
+- **Choice:** `Services` gains `clock: ClockService` (`now(): number`, ms since the epoch), so `c.var.clock` is in every handler. The assembler sets it from the runtime's clock, `SYSTEM_CLOCK` (real time) unless the runtime passes another; `StageOptions.authClock` becomes `clock` (`now`, optional `sleep`) and feeds both `c.var.clock` and AUTH (session, sign-in transaction and role-refresh times). Every deployed stage passes none, so its clock is real time.
+- **Movable clock:** `createTestApp` and the local runtime use `createMovableClock()`: real time plus an offset, read through `Date.now()` each time, so the runner's fake timers still move it in-process (the skill's `vi.useFakeTimers` advice stays valid). `TestClock` gains `set(time)` (ms or a `Date`, forward or back); `advance(ms)` now refuses a negative or non-finite step (a negative step had no meaning before; no caller used one).
+- **Not on the clock:** the SQL `now()` helper and `Date` in app code (no request context to read it from), log entry timestamps (log order stays real), local file-ticket lifetimes (unchanged; the WP's file list leaves FILES alone). The skill says to read time the tests must move from `c.var.clock`.
+- **Compatibility:** additive for apps; `c.var` has one more member (CORE-AC-001's member list changes). WP-09 (scheduled jobs), which builds services outside a request, must set `clock` too.
+- **Tests changed** (rule 8): `behaviour-changed` (CORE-REQ-008): `assemble.unit.test.ts` "c.var holds exactly the RequestVars members" and `test/integration/core/runtime.test.ts` "runtime part: c.var has exactly the RequestVars members" gain `clock` in the expected list.
+- **To reverse:** drop `clock` from `Services` and the contracts, restore `authClock`, remove `targets/local/clock.ts` and `TestClock.set`.
+Item: v0.2.0-rc03 WP-08, bead ca-cvw.27 (pair P-15, `ca-qsy.2.2.26`).
+
+### DEC-0879 — Test controls live only in the local entry, under `/api/__framework/test/`
+Origin: ai-proposed (plan PL-27, PL-29: "test-only code only in the local/test entry (DEC-0189), refused on every deployed stage") · Status: accepted · Builds on: DEC-0189 · Affects: CORE-REQ-006 (amended: the test controls join the local-only list), CORE-REQ-009 (new), CORE-AC-006 (amended), CORE-AC-010 (new), `packages/framework/src/targets/local/{public,test-controls}.ts`, `test/integration/build/cloudflare-bundles.test.ts`
+
+- **Choice:** `createLocalWorker` registers the routes (`registerTestControls`); no cloud runtime imports `targets/local/test-controls.ts` or `clock.ts`, so a deployed stage, test stages included, has no such code and answers 404 (the not-found handler). Exclusion is by the entry, as for the mock and the local transfer route, not by a flag or a stage check. The routes sit under the already reserved `/api/__framework/` prefix, so they need no change to route reservation (WP-02).
+- **Clock state:** one movable clock per Worker isolate, created when the local entry loads; a restart or rebuild of `dev` returns it to real time. `dev` runs one isolate, so every request sees the same clock.
+- **Access:** every POST under `/api/__framework/test/` needs `Origin` equal to the local server's public origin, with or without a session, as DEC-0516 does for `/api/auth/` (amended by DEC-0883 after the evaluator's B-1: the server listens on loopback only, but any page the developer opens could otherwise send an anonymous `text/plain` POST). `GET` reads the clock only.
+- **Tests:** the CORE-AC-006 bundle test also asserts no test-control strings in every Cloudflare bundle (`strengthened`, rule 8); E2E-049's cloud part checks the 404 on a test stage.
+- **To reverse:** remove the registration and the module; tests then cover time and state in-process only.
+Item: v0.2.0-rc03 WP-08, bead ca-cvw.27.
+
+### DEC-0880 — Reset clears what `reset-local` clears, in the running Worker; a seed goes through the app's tables
+Origin: ai-proposed (plan PL-29: "`resetState()`/seed helper … reusing `reset-local` internals") · Status: accepted · Affects: CORE-REQ-009, `packages/framework/src/targets/local/test-controls.ts`, `packages/framework/src/sql/table.ts` (`referencedTables`), `docs/contracts/ts/testing.d.ts`
+
+- **What "reuse" means:** `reset-local` deletes Wrangler's state directories, which `dev` holds open, so the reset cannot call it. It reuses its scope instead: the same data (SQL, KV, files) through the request's own services, while `dev` runs. Rows of every app table are deleted, tables that reference others first (`referencedTables` reads `ref()` targets; a self reference does not count; a cycle keeps declaration order and the database refuses what it must). Then the KV table and every stored file (names listed first, then deleted). Kept: the framework's migration record (else the next `dev` would re-apply migrations to existing tables), the local log and captured mail (as LOCAL-REQ-002's log is not app data), the auth tables (locally only the mock signs in, which stores nothing). The clock returns to real time, so a reset is a fresh start.
+- **Seed:** `{ seed: { <table key>: rows[] } }` by the keys of `AppDefinition.tables`. Rows are inserted one per statement (D1's bound-parameter limit), referenced tables first, each table's rows in the order given, through the app's tables, so their value checks apply (`SQL.INVALID_VALUE`). An unknown key or a row that is not an object is refused with `HTTP.INVALID_INPUT` before anything is cleared. A database refusal mid-seed leaves the data cleared and partly seeded; the next reset starts over. No files or KV in a seed: tests write those through the app's API.
+- **Concurrency:** the clock and the data are the whole server's. The template's e2e config already runs one worker; the skill says to keep it.
+- **To reverse:** remove the reset route; tests then create their own data with fresh IDs, as before.
+Item: v0.2.0-rc03 WP-08, bead ca-cvw.27.
+
+### DEC-0881 — `localTestControls(baseUrl)` in `./testing` drives the controls; it refuses anything but the local server
+Origin: ai-proposed (plan PL-27 "an e2e control sets/steps it", PL-29 "`resetState()`") · Status: accepted · Affects: `docs/contracts/ts/testing.d.ts` (`localTestControls`, `LocalTestControls`, `LocalTestClock`, `TestSeed`), `packages/framework/src/testing/{controls,public,index}.ts`, CORE-REQ-005's `./testing` list (by the contract)
+
+- **Choice:** a separate helper rather than `TestApp` members: `TestApp.clock.now()` is synchronous and in-process, while the local server is reached over HTTP, so every call returns a promise of the server's new time. It takes Playwright's `baseURL` (the template's config sets it), so it needs no smoke connection. Members: `clock.now/advance/set/useRealTime` and `resetState({ seed? })`.
+- **Refusal:** a base URL that is not `http:` on `localhost`, `127.0.0.1` or `[::1]` throws before any request; a 404 rejects with "has no test controls; they exist only on the local `dev` server". So the helper cannot reach a deployed stage, and a deployed stage would refuse it anyway (DEC-0879).
+- **To reverse:** remove the helper and its contract types.
+Item: v0.2.0-rc03 WP-08, bead ca-cvw.27.
+
+### DEC-0882 — New scenario E2E-049: test controls from an e2e test, locally and refused on a test stage
+Origin: ai-proposed (resources/e2e-scenarios.md; WP-08 acceptance evidence) · Status: accepted · Affects: `docs/acceptance/e2e-scenarios.md` (E2E-049), `tests/compliance/e2e/E2E-049-test-controls.spec.ts`, `apps/reference/` (`GET /api/ref/clock`, ROUTES.md)
+
+- **Choice:** the local part runs its own copy of the reference app under `dev`, because the clock and a reset are the whole server's and the run's shared local reference app serves other specs. API only (`e2e-api`). The reference app gains `GET /ref/clock` (returns `c.var.clock.now()`), the one way to observe the app's clock. The cloud part runs on the run's test stage and needs no new cloud resources.
+- **Tests changed** (rule 8): none.
+- **To reverse:** retire E2E-049 in the scenarios' table and remove its spec and the reference route.
+Item: v0.2.0-rc03 WP-08, bead ca-cvw.27.
+
+### DEC-0883 — Every POST to the local test controls needs the local origin; times outside `Date`'s range are refused
+Origin: ai-proposed (WP-08 evaluation B-1 and N-1, `ai/review/rc02-feedback/04-rc03/evaluations/WP-08.md`) · Status: accepted · Amends: DEC-0879 ("Access"), DEC-0878 (`set`) · Builds on: DEC-0516 · Affects: CORE-REQ-009, CORE-AC-010, E2E-049, `packages/framework/src/auth/runtime.ts` (forgery check, `originRequiredPrefixes`), `targets/{stage.ts,local/public.ts,local/clock.ts,local/test-controls.ts}`, `testing/test-app.ts`, `docs/contracts/ts/testing.d.ts`
+
+- **Choice (B-1):** the forgery check requires `Origin` to equal the public origin on every POST under `/api/__framework/test/`, with or without a session, as DEC-0516 does for `/api/auth/`. Before this, any page the developer had open while `dev` ran could reset the local data or move the clock with an anonymous `text/plain` POST. The check sits in AUTH's forgery check. The prefix is passed in by the runtime (`originRequiredPrefixes`: the local runtime and `createTestApp` pass it), so the path never appears in a cloud bundle (CORE-AC-006). `localTestControls` already sends `baseUrl`'s origin. That is the server's public origin when `baseUrl` is the e2e config's `baseURL`.
+- **Choice (N-1):** `set` refuses a time outside `Date`'s range (±8.64e15 ms), and `advance` refuses a step that would pass it. This covers the movable clock, `TestApp.clock` and the route. In-process they throw; the route answers `HTTP.INVALID_INPUT`.
+- **Tests:** the evaluator's red tests (`dev.test.ts`, and `test-controls.suite.ts` on both dialects) go green unchanged. Unit tests are added for the range.
+- **Tests changed** (rule 8): none.
+- **To reverse:** drop the prefix from the forgery check and remove the range checks.
+Item: v0.2.0-rc03 WP-08, bead ca-cvw.27.

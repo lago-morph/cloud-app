@@ -29,6 +29,7 @@ const app = defineApp({
       return c.json({ requestId: c.var.requestId });
     });
     api.get("/secret", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
+    api.get("/now", (c) => c.json({ now: c.var.clock.now() }));
   },
 });
 
@@ -204,4 +205,34 @@ describe("Cloudflare runtime: Worker secrets", { timeout: 60_000 }, () => {
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) expect(await (await proxy.env.LOGS.get(key))?.text()).not.toContain("api-value");
   });
+});
+
+// Added by the WP-08 evaluator, from CORE-REQ-008 ("on every deployed stage it MUST be real time")
+// and CORE-REQ-009 ("no deployed stage, test stages included, may contain or answer them"): the
+// Cloudflare runtime itself, on a test stage with the mock and on a production stage, answers the
+// test-control routes 404 and its clock stays real time after the attempts.
+describe("Cloudflare runtime: no local test controls, real clock (CORE-REQ-008, CORE-REQ-009)", { timeout: 60_000 }, () => {
+  const stages = [
+    { label: "test stage with the mock", stageWorker: worker },
+    { label: "production stage", stageWorker: createCloudflareWorker(app, resolved("prod")) },
+  ];
+  for (const { label, stageWorker } of stages) {
+    it(tag(["CORE-AC-006", "CORE-AC-009"], `unit (Cloudflare runtime, ${label}): /api/__framework/test/* answers 404 and c.var.clock is real time`), async () => {
+      const call = async (method: string, path: string, body?: unknown): Promise<Response> =>
+        stageWorker.fetch(
+          new Request(`${ORIGIN}${path}`, body === undefined ? { method } : { method, headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify(body) }),
+          bindings,
+          context().ctx,
+        );
+      expect((await call("GET", "/api/__framework/test/clock")).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/clock", { set: Date.UTC(2001, 0, 1) })).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/clock", { advance: 86_400_000 })).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/reset", {})).status).toBe(404);
+      expect((await call("POST", "/api/__framework/test/reset", { seed: {} })).status).toBe(404);
+      const res = await call("GET", "/api/now");
+      expect(res.status).toBe(200);
+      const { now } = (await res.json()) as { now: number };
+      expect(Math.abs(now - Date.now())).toBeLessThan(5_000);
+    });
+  }
 });

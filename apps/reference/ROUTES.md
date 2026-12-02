@@ -15,6 +15,7 @@ Config keys, secret names, tables and the migration fixtures are listed at the e
 | --- | --- | --- | --- | --- |
 | `GET /ref/deployment` | | Returns `c.var.deployment` unchanged | `{ deployment: { app, stage, publicOrigin } }` | CORE-AC-003 |
 | `GET /ref/request-id` | | Returns `c.var.requestId` | `{ requestId }` | HTTP-AC-002, LOG-AC-002 |
+| `GET /ref/clock` | | Returns `c.var.clock.now()` (ms since the epoch; the local server's test controls move it) | `{ now }` | CORE-AC-009, E2E-049 |
 | `GET /ref/throw-plain` | | Throws `new Error("reference plain error")` | 500 `CORE.INTERNAL` | CORE-AC-004, HTTP-AC-007, LOG-AC-002, LOG-AC-005, E2E-011, E2E-013 |
 | `GET /ref/throw-secret` | | Reads secret `apiKey` and throws a plain `Error` whose message contains its value | 500 `CORE.INTERNAL` (value redacted) | HTTP-AC-002, SEC-AC-002 |
 | `GET /ref/throw-secret-app` | | Reads secret `apiKey` and throws `FrameworkError("HTTP.CONFLICT", …)` whose message contains its value | 409 `HTTP.CONFLICT` (value redacted) | HTTP-AC-002, SEC-AC-002 |

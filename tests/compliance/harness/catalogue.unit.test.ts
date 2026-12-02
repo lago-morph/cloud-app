@@ -136,11 +136,12 @@ describe("[COMPL-AC-002] the real documents", () => {
     // 16, plus E2E-017 (v0.2.0 setup, DEC-0763) and E2E-018 (sign-in, DEC-0764). E2E-019 (upgrade, DEC-0767) is retired (DEC-0804).
     // Then plus E2E-020 (upgrade from 0.2.0-rc02, DEC-0816): 19.
     // Then plus E2E-065 (probe, DEC-0914): 20. Then plus E2E-025 (pages outside /api, DEC-0833): 21.
-    // Then plus E2E-033 (app error bodies, DEC-0849): 22.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(22);
+    // Then plus E2E-033 (app error bodies, DEC-0849): 22. Then plus E2E-049 (test controls, DEC-0882): 23.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(23);
     expect(ids).toContain("E2E-033");
     expect(ids).toContain("E2E-020");
     expect(ids).toContain("E2E-025");
+    expect(ids).toContain("E2E-049");
     expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);
     // then less the retired DEMO-AC-011, plus AUTH-AC-015, PWD-AC-010, CLI-AC-006 and CLI-AC-007 (DEC-0522, DEC-0526).
@@ -153,11 +154,12 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus HTTP-AC-008 (the server html helper, DEC-0838): 141.
     // Then plus CLI-AC-010 (probe, DEC-0914): 142.
     // Then plus HTTP-AC-009 (app errors, DEC-0846): 143.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(143);
+    // Then plus CORE-AC-009 (the app's clock) and CORE-AC-010 (local test controls, DEC-0878, DEC-0879): 145.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(145);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");
-    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "CLI-AC-010", "SETUP-AC-012", "SETUP-AC-013", "SKILL-AC-009", "E2E-065"]) expect(ids).toContain(id);
+    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "CLI-AC-010", "SETUP-AC-012", "SETUP-AC-013", "SKILL-AC-009", "E2E-065", "CORE-AC-009", "CORE-AC-010"]) expect(ids).toContain(id);
     for (const id of ["CLI-AC-006", "CLI-AC-007"]) expect(ids).not.toContain(id);
   });
 

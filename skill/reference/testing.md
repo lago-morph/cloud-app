@@ -42,7 +42,11 @@ What to test for each route: the success case with its body; anonymous (401 `AUT
 
 ## Time-dependent behaviour
 
-Expiry and other time checks are tested in-process with Vitest's fake timers: `vi.useFakeTimers({ toFake: ["Date"] })`, then `vi.setSystemTime(…)` or `vi.advanceTimersByTime(…)`, and `vi.useRealTimers()` afterwards. Fake only `Date`. Never test expiry in the smoke or e2e tests, and never wait in real time.
+Read the time your tests must move from the app's clock, `c.var.clock.now()` (ms since the epoch), not from `Date.now()` or the SQL `now()` helper. The framework's own time (sessions, sign-in) reads the same clock. On a deployed stage it is real time.
+
+- **In-process:** `TestApp.clock.advance(ms)` steps it forward and `TestApp.clock.set(time)` moves it to any time (ms or a `Date`, also back). Vitest's fake timers still work and move it too: `vi.useFakeTimers({ toFake: ["Date"] })`, then `vi.setSystemTime(…)` or `vi.advanceTimersByTime(…)`, and `vi.useRealTimers()` afterwards. Fake only `Date`.
+- **In e2e tests:** move the local server's clock with `localTestControls` ([testing/e2e.md](testing/e2e.md)).
+- Never test expiry in the smoke test, and never wait in real time.
 
 ## The smoke test
 
