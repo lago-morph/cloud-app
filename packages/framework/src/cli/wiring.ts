@@ -45,14 +45,25 @@ export const cloud =
     (await import("./cloudflare-settings.js")).withCloudflareSettings(name, load, process.env)(args, io);
 
 export const secretsBinding: Command = cloud("secrets", async (env) => {
-  const [{ secretsCommand }, { loadApp }, { setLocalSecret, listLocalSecrets }, { cloudSecretsBinding }] = await Promise.all([
+  const [{ secretsCommand }, { loadApp }, { setLocalSecret, listLocalSecrets }, { cloudSecretsBinding }, { authModeOf }] = await Promise.all([
     import("./commands/secrets.js"),
     import("../build/load.js"),
     import("../secrets/local.js"),
     import("./commands/secrets-cloud.js"),
+    import("../core/routes.js"),
   ]);
+  // One load per app directory: `secrets list` reads both the declarations and the sign-in mode.
+  const loaded = new Map<string, ReturnType<typeof loadApp>>();
+  const load = (appDir: string): ReturnType<typeof loadApp> => {
+    const known = loaded.get(appDir);
+    if (known !== undefined) return known;
+    const loading = loadApp(appDir);
+    loaded.set(appDir, loading);
+    return loading;
+  };
   return secretsCommand({
-    loadDeclaredSecrets: async (appDir) => (await loadApp(appDir)).definition.secrets,
+    loadDeclaredSecrets: async (appDir) => (await load(appDir)).definition.secrets,
+    loadAuthMode: async (appDir) => authModeOf((await load(appDir)).definition),
     setLocalSecret,
     listLocalSecrets,
     cloud: cloudSecretsBinding(env),
