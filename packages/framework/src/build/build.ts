@@ -4,7 +4,8 @@
  * (B-17) calls `buildApp`. Steps:
  * 1. load the app definition from `src/app.ts`;
  * 2. check the declared secret names (SEC), where the app's routes live (no route inside a
- *    reserved prefix, no page route under `/api`, DEC-0831), and fix the deployment identity
+ *    reserved prefix, no page route under `/api`, DEC-0831), the `headers` option (HTTP-REQ-011),
+ *    and fix the deployment identity
  *    (CORE name rules, test-stage flag from the stage name);
  * 3. resolve the stage's committed values file (CFG) and write it as the generated
  *    configuration module (DEC-0063);
@@ -32,6 +33,8 @@ import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
 import { bundleWorker } from "./bundle.js";
 import { ALLOWED_NODE_MODULES, disallowedNodeModules, providerSdksIn } from "./inspect.js";
 import { FrameworkError } from "../core/errors.js";
+import type { HeadersOption } from "../core/public.js";
+import { checkHeadersOption, headersFile } from "../http/headers.js";
 
 /** The framework's package name, as generated entry points import it. */
 export const PACKAGE_NAME = "@lago-morph/prototype-framework";
@@ -71,6 +74,29 @@ export interface BuildResult {
   readonly wranglerConfig?: string;
   /** Every module bundled. */
   readonly modules: readonly string[];
+  /** The app's validated `headers` option, for the assets' `_headers` file (`writeHeadersFile`). */
+  readonly headers?: HeadersOption;
+}
+
+/** Cloudflare's header rules file in an assets directory. */
+export const HEADERS_FILE = "_headers";
+
+/**
+ * Writes Cloudflare's `_headers` into the built client's directory (HTTP-REQ-011, DEC-0928): the
+ * default security headers and the app's `headers` option, so static files and the shell carry them
+ * without running the Worker. A `_headers` the app shipped (from `public/`) is refused: the option
+ * is the one place headers are set, so Worker responses and files agree.
+ */
+export function writeHeadersFile(assetsDirectory: string, option: HeadersOption | undefined): void {
+  const file = join(assetsDirectory, HEADERS_FILE);
+  if (existsSync(file)) {
+    throw new FrameworkError(
+      "CORE.MISCONFIGURED",
+      `the built client contains its own ${HEADERS_FILE} file (${file}, usually from public/); remove it and set headers with defineApp's headers option (HTTP-REQ-011)`,
+    );
+  }
+  mkdirSync(assetsDirectory, { recursive: true });
+  writeFileSync(file, headersFile(option));
 }
 
 function importPath(fromDir: string, file: string): string {
@@ -143,6 +169,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   const definition = defined.definition;
   checkSecretDeclarations(definition.secrets);
   checkAppRoutes(definition);
+  checkHeadersOption(definition.headers);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
   const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: definition.secrets }, nodeFileReader(appDir));
 
@@ -183,5 +210,15 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     wranglerConfig = join(outDir, "wrangler.jsonc");
     writeFileSync(wranglerConfig, localWranglerConfig(deployment));
   }
-  return { deployment, resolved, outDir, entry, configModule, bundle, modules, ...(wranglerConfig === undefined ? {} : { wranglerConfig }) };
+  return {
+    deployment,
+    resolved,
+    outDir,
+    entry,
+    configModule,
+    bundle,
+    modules,
+    ...(wranglerConfig === undefined ? {} : { wranglerConfig }),
+    ...(definition.headers === undefined ? {} : { headers: definition.headers }),
+  };
 }

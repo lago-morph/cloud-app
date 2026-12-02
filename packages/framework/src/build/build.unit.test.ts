@@ -14,6 +14,8 @@ import { unstable_startWorker } from "wrangler";
 import { tag } from "../../../../tests/support/tags.js";
 import { FrameworkError } from "../core/errors.js";
 import { buildApp, loadApp, type BuildOptions } from "./public.js";
+import { writeHeadersFile } from "./build.js";
+import { headersFile } from "../http/headers.js";
 import { readDeployedOrigin, recordDeployOutput } from "../cli/commands/smoke.js";
 
 const SRC = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -138,6 +140,30 @@ describe("buildApp --target cloudflare", () => {
     await expect(buildApp(options(page, "cloudflare", "test-b16"))).rejects.toThrow(/page route GET \/api\/page is under \/api/);
     const reserved = fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace('api.get("/hello"', 'api.get("/auth/extra", (c) => c.text("x"));\n    api.get("/hello"') });
     await expect(buildApp(options(reserved, "local", "local"))).rejects.toThrow(/GET \/api\/auth\/extra is inside \/api\/auth\//);
+  });
+
+  it("refuses a forbidden or unknown header in the headers option, naming it, and returns a valid option (HTTP-REQ-011, DEC-0927)", async () => {
+    const withHeaders = (headers: string) => fixture({ "src/app.ts": APP_SOURCE("buildunit", "export default app;").replace("routes: (api) => {", `headers: ${headers},\n  routes: (api) => {`) });
+    const forbidden = withHeaders('{ "/*": { "Set-Cookie": "a=b" } }');
+    await expect(buildApp(options(forbidden, "cloudflare", "test-b16"))).rejects.toThrow(/Set-Cookie \(for "\/\*"\) may not be set/);
+    const unknown = withHeaders('{ "/x": { "X-Powered-By": "me" } }');
+    await expect(buildApp(options(unknown, "local", "local"))).rejects.toThrow(/X-Powered-By .* is unknown/);
+    const valid = withHeaders('{ "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } }');
+    expect((await buildApp(options(valid, "cloudflare", "test-b16"))).headers).toEqual({ "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } });
+    expect((await buildApp(options(fixture({}), "cloudflare", "test-b16"))).headers).toBeUndefined();
+  });
+
+  it("writeHeadersFile writes Cloudflare's _headers into the assets directory, and refuses one the app shipped (HTTP-REQ-011)", () => {
+    const assets = mkdtempSync(join(tmpdir(), "b16-assets-"));
+    dirs.push(assets);
+    const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
+    writeHeadersFile(assets, option);
+    expect(readFileSync(join(assets, "_headers"), "utf8")).toBe(headersFile(option));
+    const shipped = mkdtempSync(join(tmpdir(), "b16-assets-"));
+    dirs.push(shipped);
+    writeFileSync(join(shipped, "_headers"), "/*\n  X-Test: 1\n");
+    expect(() => writeHeadersFile(shipped, undefined)).toThrow(/_headers.*headers option/);
+    expect(readFileSync(join(shipped, "_headers"), "utf8")).toBe("/*\n  X-Test: 1\n");
   });
 
   it("fails when the app declares a reserved secret name", async () => {

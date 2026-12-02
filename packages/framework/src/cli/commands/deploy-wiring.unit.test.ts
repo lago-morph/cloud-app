@@ -11,6 +11,7 @@ import { COMPATIBILITY_DATE } from "../../build/build.js";
 import { createDeployment } from "../../core/identity.js";
 import type { WorkerCode } from "../../provision/cloudflare/sst.js";
 import { BINDINGS } from "../../targets/cloudflare/bindings.js";
+import { headersFile } from "../../http/headers.js";
 import { buildClientAssets, cloudflareOperations, prepareDeploy, targetOperations, type PrepareDeps } from "./deploy.js";
 
 function appDir(files: Record<string, string> = {}): string {
@@ -61,6 +62,17 @@ describe("deploy: preparing a Cloudflare deployment", () => {
       variables: { [BINDINGS.r2AccountId]: "acc123", [BINDINGS.filesBucket]: "notes-test-abc-files" },
       logBucketBinding: BINDINGS.logs,
     });
+  });
+
+  it("writes Cloudflare's _headers into the built client: defaults plus the app's headers option (HTTP-REQ-011, DEC-0928)", async () => {
+    const dir = appDir();
+    const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
+    const base = prepareDeps();
+    await prepareDeploy({ ...base, build: async (o) => ({ ...(await base.build(o)), headers: option }) })(dir, "cloudflare", "test-abc");
+    expect(readFileSync(join(dir, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(option));
+    const plain = appDir();
+    await prepareDeploy(prepareDeps())(plain, "cloudflare", "test-abc");
+    expect(readFileSync(join(plain, ".framework", "cloudflare", "client", "_headers"), "utf8")).toBe(headersFile(undefined));
   });
 
   it("an app without a client (no index.html) deploys without static assets", async () => {

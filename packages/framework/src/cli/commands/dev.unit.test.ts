@@ -64,6 +64,22 @@ describe("dev (local.md §2)", () => {
     expect(calls.slice(6).sort()).toEqual(["client closed", "worker stopped"]);
   });
 
+  it("hands the app's headers option from the build to the client server (HTTP-REQ-011, DEC-0929)", async () => {
+    const calls: string[] = [];
+    const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
+    let received: unknown = "not called";
+    const base = deps(calls);
+    const { d, stop } = deps(calls, {
+      build: async () => ({ app: "one", headers: option }),
+      startClient: async (options) => ((received = options.headers), base.d.startClient(options)),
+    });
+    const running = devCommand(d)([], captureIo(tempAppDir()));
+    await new Promise((r) => setTimeout(r, 10));
+    stop.resolve();
+    expect(await running).toBe(0);
+    expect(received).toEqual(option);
+  });
+
   it("passes no pre-picked port to Wrangler (MIG-AC-002 root cause)", async () => {
     const calls: string[] = [];
     const { d, stop } = deps(calls);
