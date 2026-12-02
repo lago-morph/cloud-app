@@ -12,6 +12,7 @@ import type { LogService } from "../../log/public.js";
 import type { LogBucket } from "../../log/cloudflare/sink.js";
 import { sqliteDb } from "../../sql/d1.js";
 import type { PortableDb } from "../../sql/types.js";
+import { ADJUSTABLE_HEADERS, storageOrigin } from "../../http/headers.js";
 
 type Env = RuntimeEnv["Bindings"];
 
@@ -85,7 +86,16 @@ export async function workerClientPage(env: Env, request: Request): Promise<Resp
   const assets = env[BINDINGS.assets] as AssetsBinding | undefined | null;
   if (assets === undefined || assets === null || typeof assets.fetch !== "function") return undefined;
   const page = await assets.fetch(new Request(new URL("/", request.url), { method: request.method === "HEAD" ? "HEAD" : "GET", headers: request.headers }));
-  return new Response(page.body, page);
+  const copy = new Response(page.body, page);
+  // The assets layer attached `_headers`' values for `/`; the security middleware sets this path's own (HTTP-REQ-009, WP-14 evaluation B-2).
+  for (const name of ADJUSTABLE_HEADERS) copy.headers.delete(name);
+  return copy;
+}
+
+/** The stage's storage origin for the default security policy: the account's R2 host (HTTP-REQ-009). */
+export function workerStorageOrigin(env: Env): string | undefined {
+  const account = env[BINDINGS.r2AccountId];
+  return storageOrigin(typeof account === "string" ? account : undefined);
 }
 
 /** Every secret value in the Worker env, for redaction. */

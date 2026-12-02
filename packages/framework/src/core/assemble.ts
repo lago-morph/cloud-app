@@ -12,6 +12,7 @@ import { deferredCheck } from "./deferred.js";
 import { FrameworkError } from "./errors.js";
 import { appIdentity, checkAppName, checkStageName, type Deployment } from "./identity.js";
 import { checkAppRoutes } from "./routes.js";
+import { checkHeadersOption } from "../http/headers.js";
 import type { AppEnv, ClockService, DefinedApp, RequestVars, Services } from "./public.js";
 
 /** Hono environment of the assembled app: the platform's bindings and the full `c.var`. */
@@ -42,6 +43,11 @@ export interface RuntimeParts {
   readonly notFound?: NotFoundHandler<RuntimeEnv>;
   /** Framework routes under `/api` (health, auth, local file transfer), registered before app routes. */
   readonly frameworkRoutes?: (api: Hono<RuntimeEnv>) => void;
+  /**
+   * HTTP: the security headers (HTTP-REQ-009). Registered first, so it sees the final response of
+   * every request: routes, pages, errors and not-found.
+   */
+  readonly responseHeaders?: MiddlewareHandler<RuntimeEnv>;
   /** The deployment's public origin, from deployment settings (never the request); `c.var.deployment.publicOrigin` reads it. */
   readonly publicOrigin?: (c: RuntimeContext) => string;
 }
@@ -62,6 +68,7 @@ export function assembleApp<C extends ConfigDeclaration, S extends string>(
   const publicOrigin = parts.publicOrigin ?? noPublicOrigin;
   const checkWiring = deferredCheck(() => {
     checkAppRoutes(defined.definition);
+    checkHeadersOption(defined.definition.headers);
     checkAppName(parts.deployment.app);
     checkStageName(parts.deployment.stage);
     if (parts.deployment.app !== defined.definition.name) {
@@ -70,6 +77,7 @@ export function assembleApp<C extends ConfigDeclaration, S extends string>(
       );
     }
   });
+  if (parts.responseHeaders) app.use(parts.responseHeaders);
   app.use(async (c, next) => {
     c.set("requestId", crypto.randomUUID());
     await next();

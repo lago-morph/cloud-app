@@ -20,7 +20,8 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { buildApp, COMPATIBILITY_DATE, type BuildOptions, type BuildResult } from "../../build/build.js";
+import { buildApp, COMPATIBILITY_DATE, writeHeadersFile, type BuildOptions, type BuildResult } from "../../build/build.js";
+import { storageOrigin } from "../../http/headers.js";
 import type { Target } from "../../core/identity.js";
 import type { Histories } from "../../mig/apply.js";
 import type { GeneratedSecretSpec } from "../../secrets/names.js";
@@ -125,7 +126,7 @@ export function deployCommand(deps: DeployDeps): Command {
 
 export interface PrepareDeps {
   /** The build pipeline (`buildApp`). */
-  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle"> & Partial<Pick<BuildResult, "generatedSecrets">>>;
+  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle" | "headers"> & Partial<Pick<BuildResult, "generatedSecrets">>>;
   /** Builds the client's static assets into `outDir`; undefined when the app has no client. */
   buildClient(appDir: string, outDir: string): Promise<string | undefined>;
   /** The package's framework migration histories (`FRAMEWORK_MIGRATIONS_DIR`). */
@@ -141,6 +142,8 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
     const built = await deps.build({ appDir, target, stage });
     const generated = built.generatedSecrets ?? [];
     const assetsDirectory = await deps.buildClient(appDir, join(built.outDir, "client"));
+    // Static files and the shell get the security headers without running the Worker (HTTP-REQ-009).
+    if (assetsDirectory !== undefined) writeHeadersFile(assetsDirectory, built.headers, storageOrigin(deps.accountId));
     const app = built.deployment.app;
     const accountId = deps.accountId ?? "";
     const code: WorkerCode = {
