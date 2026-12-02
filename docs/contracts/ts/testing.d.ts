@@ -29,7 +29,10 @@ export interface LogEntry {
  * process, and `verify` runs the suite once per supported dialect (docs/components/core.md).
  */
 export interface TestAppOptions {
-  /** Identity for every request; default anonymous. */
+  /**
+   * Identity for every request; default anonymous. Needs the authentication mock: an app with
+   * `auth: "none"` has none, so `createTestApp` throws with this option (AUTH-REQ-011).
+   */
   readonly user?: CurrentUser;
   /**
    * Config values overriding the app's defaults. A key the app did not declare makes `createTestApp` throw.
@@ -50,7 +53,7 @@ export interface TestAppOptions {
    * Use the test-only stub login provider instead of the authentication mock. Logins then
    * go through the real login, callback, user-ID derivation, and level code paths
    * (docs/components/auth.md). Each subject logged in gets an in-memory account, verified and
-   * with no roles. Default false.
+   * with no roles. Only for an app with account sign-in (`auth` absent or `"cloudflare"`). Default false.
    */
   readonly stubLoginProvider?: boolean;
   /**
@@ -59,7 +62,7 @@ export interface TestAppOptions {
    * authentication mock. Logins then go through `/api/auth/login`, the fake auth app's `/start`,
    * the callback's code redemption, the user-ID derivation and the role refresh
    * (docs/components/auth.md; plan-v0.2.0 §4.1). Mutually exclusive with `stubLoginProvider` and
-   * with `user`. Default false.
+   * with `user`. Only for an app with account sign-in (`auth` absent or `"cloudflare"`). Default false.
    */
   readonly authAppLoginProvider?: boolean;
   /**
@@ -111,6 +114,9 @@ export interface TestApp {
    * ticket's `url`, with `fetch`.
    * In-process, a request comes from the client address 127.0.0.1 unless `init` sets the
    * `CF-Connecting-IP` header, so login rate limits apply per test client.
+   * With `auth: "app"`, the session cookie the app's `c.var.session.signIn` sets is kept and sent
+   * on later requests that set no `Cookie`, and `signOut` (or an expired session) clears it, as in
+   * a browser (DEC-0938); `as()` and the `user` option still choose a fixed identity, which wins.
    * Page routes outside `/api` answer as on a stage. In-process there is no built client: a
    * request the app's fallback gives the client page gets a stand-in HTML page (200,
    * `text/html`), and an unclaimed path the fallback does not cover gets 404.
@@ -119,7 +125,8 @@ export interface TestApp {
   /**
    * Returns a test app that sends subsequent requests as `user`. It shares storage with
    * the original. On a connected stage it logs in as `user` through mock-login. A test app
-   * created with `stubLoginProvider` has no authentication mock, so `as` throws there.
+   * created with `stubLoginProvider` or `authAppLoginProvider`, or for an app with `auth: "none"`,
+   * has no authentication mock, so `as` throws there.
    */
   as(user: CurrentUser): TestApp;
   /**

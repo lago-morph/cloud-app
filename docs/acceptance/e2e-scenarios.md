@@ -465,6 +465,61 @@ Expected errors: the 403, 404 and 500 responses carry the same headers as succes
 
 Pass: every response in steps 1–3 (except where step 3 says otherwise) carries `Content-Security-Policy-Report-Only` with the default policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Robots-Tag: noindex`, and neither `Content-Security-Policy` nor `X-Frame-Options` (both off until enforcement, DEC-0926); `/status` alone has `Referrer-Policy: no-referrer`; the client page for a `/reports/*` deep link has `Referrer-Policy: same-origin` and no `X-Content-Type-Options`, its pattern's headers rather than the shell's (DEC-0932); on Cloudflare the policy also names the stage's own R2 host, never a wildcard; in step 4 the browser reports no content security policy violation (on Cloudflare the upload and preview use the account's R2 host).
 
+#### E2E-081 — Give a stage its own domain
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, on a copy of the reference app (PL-15, DEC-0942, DEC-0947):
+1. Declare two custom domains with one canonical in `config/cloudflare/test.json` and run `build --target cloudflare --stage test-<id>`.
+2. Make the canonical one not in the list; then list a `workers.dev` address; build each.
+3. Declare a custom domain in `config/local.json` and run `build --target local --stage local`.
+
+On a cloud run, in the operator's test zone (`COMPLIANCE_CLOUDFLARE_TEST_ZONE`, a zone of the test account the owner assigned to these tests; without it the scenario is `blocked`, never skipped or passed):
+4. Give a further `test-` stage a hostname in no zone of the account and deploy it.
+5. Give it `<stage>.<zone>` instead and deploy it; request `/api/ref/deployment` on that domain.
+6. Read the zone's page-altering settings the way deploy does (the test changes none).
+
+Expected errors: step 2's builds and step 3's build fail naming `framework.domains`; step 4's deploy stops at step 1 naming the hostname, before anything is created.
+
+Pass: step 1 builds; step 5's deploy prints `public origin: https://<stage>.<zone>` and `custom domains: <stage>.<zone>`, the app answers on the domain with `publicOrigin` naming it, and deploy printed a `warning:` line for exactly the page-altering features step 6 found on. Keeping, detaching and signing in on the domain are CF-AC-004's.
+
+#### E2E-077 — An app with no sign-in
+Verifies: SYS-REQ-017, SYS-REQ-019
+Where: Local, cloud
+Origin: ai-proposed
+
+Run a copy of the reference app with `auth: "none"` (ROUTES.md "App-verified sign-in"; DEC-0939): locally under its own `dev`; on the cloud, deployed to its own test stage and removed afterwards. Over HTTP only:
+1. Request every framework sign-in route (`/api/auth/login`, `me`, `callback`; POST `logout`, `mock-login`).
+2. Read `c.var.user` (`/api/ref/me`) and the guarded routes, with no cookie and with cookies named like the framework's session.
+3. Post to the app's sign-in and sign-out routes (`signInRoute()`) from another origin and with no `Origin`; post to sign-out from the public origin.
+
+Pass: every framework sign-in route answers 404; every request is anonymous and the guards answer 401 `AUTH.UNAUTHENTICATED`; the cross-origin and Origin-less posts are 403 `AUTH.REQUEST_FORGERY`; the session API answers 500 `CORE.MISCONFIGURED`; on the cloud, `deploy` mentions no auth app, return URL or callback.
+
+#### E2E-078 — App-verified sign-in and sign-out
+Verifies: SYS-REQ-017, SYS-REQ-018, SYS-REQ-019
+Where: Local, cloud
+Origin: ai-proposed
+
+Run a copy of the reference app with `auth: "app"` (ROUTES.md "App-verified sign-in"; DEC-0939): locally under its own `dev`, with the local test controls' clock; on the cloud, deployed to its own test stage and removed afterwards. The app keeps its own accounts, admin list and lockout; the framework issues and keeps the session.
+1. Sign up two accounts whose names are a prefix of one another, one with a non-ASCII display name; try a name the app refuses and a taken name.
+2. Sign in: read `/api/auth/me`, the guarded routes, and a state-changing route from the public origin and from another.
+3. Sign in with a wrong password, an unknown name and a prefix of a name; post sign-ins from another origin six times, and once with no `Origin`.
+4. Add the second account to the app's admin list (as a mock admin) and sign it in.
+5. Fail one account's password five times, then give the right one.
+6. Sign out from another origin, then from the public origin; replay a copy of the cookie taken before; sign in again.
+7. Locally, move the app's clock to just before the session's lifetime (PAR-250), then just past it.
+8. In a browser (locally): fail the sign-in form once, then sign in with it, read the cookie and `document.cookie`, reload.
+
+Pass:
+- step 2: the user with the given ID and display name; the session cookie is HttpOnly, SameSite=Lax, lasts PAR-250, and the response is `no-store`; the user route 200, the admin route 403; the cross-origin state-changing request 403; `/api/auth/login` is 404;
+- step 3: one 401 answer for all three, no cookie, `no-store`; every cross-origin or Origin-less sign-in is 403 `AUTH.REQUEST_FORGERY` with no cookie and `no-store`, and does not count towards the lockout;
+- step 4: level `admin`, and the first user's session stays `user`;
+- step 5: the right password then gets 429;
+- step 6: the cross-origin sign-out is refused and the session stays; the sign-out is `no-store` and leaves the browser anonymous; the replayed copy is still signed in (stateless sessions, DEC-0028); the new sign-in works;
+- step 7: signed in just before, anonymous (guards 401) just past;
+- step 8: the failed form shows the app's message and sets no cookie; after the sign-in the browser holds an HttpOnly, SameSite=Lax session cookie that `document.cookie` does not show, and stays signed in after the reload.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).

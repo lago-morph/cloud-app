@@ -103,6 +103,10 @@ export interface DeployResult {
   readonly resources?: readonly NamedResource[];
   /** The generated secrets this deploy wrote, by name (never a value). */
   readonly generatedSecrets?: readonly string[];
+  /** The stage's custom domains (PL-15, DEC-0943), when it has some. */
+  readonly domains?: readonly string[];
+  /** Page-altering zone features found on those domains (PL-16, DEC-0945). */
+  readonly warnings?: readonly string[];
 }
 
 type StepFailureInput = Omit<DeployFailure, "cleanupErrors" | "reason"> & { readonly cleanupErrors?: readonly string[]; readonly reason?: DeployReason };
@@ -164,7 +168,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       line(io, `deployed ${stage.app} stage ${stage.stage} to ${ops.target}; database ${database.name}; the stage is stopped, so the health check was skipped`);
       line(io, `public origin: ${deployed.publicOrigin} (stopped; start it with start --target ${ops.target} --stage ${stage.stage})`);
       printResources(io, deployed.resources);
-      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied, ...outputs(deployed, generatedSecrets) };
+      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied, ...outputs(deployed, generatedSecrets), ...reportDomains(io, deployed) };
     }
     if (stopped) {
       await step("start", `new version deployed against database ${database.name}; the app is not started and is still recorded as stopped`, "run deploy --start again", () =>
@@ -179,7 +183,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
     // provisioning.md §2 "Publishing the result": the public origin and the stage's resources (PL-32,
     // DEC-0952); since v0.2.0 there is no sign-in page and no sender address to print (DEC-0698, DEC-0732).
     printResources(io, deployed.resources);
-    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied, ...outputs(deployed, generatedSecrets) };
+    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied, ...outputs(deployed, generatedSecrets), ...reportDomains(io, deployed) };
   } catch (error) {
     const failure: DeployFailure =
       error instanceof StepFailure
@@ -192,6 +196,15 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
 
 function outputs(deployed: DeployedCode, generatedSecrets: readonly string[]): Pick<DeployResult, "resources" | "generatedSecrets"> {
   return { ...(deployed.resources === undefined ? {} : { resources: deployed.resources }), ...(generatedSecrets.length === 0 ? {} : { generatedSecrets }) };
+}
+
+/** The custom domains line and each zone warning (DEC-0944, DEC-0945), and the result's fields for them. */
+function reportDomains(io: ProvisionIo, deployed: DeployedCode): Pick<DeployResult, "domains" | "warnings"> {
+  if (deployed.domains === undefined) return {};
+  line(io, `custom domains: ${deployed.domains.join(", ")}`);
+  const warnings = deployed.warnings ?? [];
+  for (const w of warnings) errorLine(io, `warning: ${w}`);
+  return { domains: deployed.domains, warnings };
 }
 
 async function step<T>(name: DeployStep, stageState: string, nextAction: string, run: () => Promise<T>): Promise<T> {

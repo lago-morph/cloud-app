@@ -52,6 +52,7 @@ Any Cloudflare account works, on the free Workers plan too. No domain is needed.
 | the token is not accepted or not active | make a token from the link (step 2) and replace `CLOUDFLARE_API_TOKEN` |
 | the token lacks these permissions (named) | add them to the token in the dashboard (Manage account → Account API tokens → the token → Edit), or make a new one from the link |
 | the token cannot read its own permissions | it lacks Account API Tokens Edit: add it, or make a new token from the link |
+| the custom domains need zone permissions (named, by zone) | only for an app with custom domains ([deploying.md](deploying.md) §7): add Zone Read and Zone Settings Read on those zones, or make a new token from the link it prints, which has them |
 | the token cannot see the account `CLOUDFLARE_ACCOUNT_ID` names (accounts listed by name) | set `CLOUDFLARE_ACCOUNT_ID` to the right account's ID, or make the token on that account |
 | the secrets file can be read by other users | `chmod 600 ~/.secrets/cloudflare` (a warning only) |
 | `.env.cloudflare` or `CLOUDFLARE_BOOTSTRAP_TOKEN` is no longer used | move the token and account ID to `~/.secrets/cloudflare` (or the environment), then delete the old file or variable |
@@ -100,7 +101,7 @@ The deploy registers the stage with the auth app and prints its address. Without
 
 ## 6. Signing in
 
-**Only members of your Cloudflare account can sign in**, with their Cloudflare login. Anyone else is refused. No list in the app decides who may log in.
+**Only members of your Cloudflare account can sign in**, with their Cloudflare login. Anyone else is refused. No list in the app decides who may log in. This is the default; with `auth: "app"` people sign in on the app's own page, with `"none"` nobody does, and §6–§7 need no owner step ([current-user.md](current-user.md)).
 
 1. Open the stage's address and press the login button (or open `<stage address>/api/auth/login`).
 2. Sign in on Cloudflare's page, and allow the app to see your user details and memberships.

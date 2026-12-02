@@ -1,6 +1,6 @@
 # Deploying
 
-Read this when you deploy, smoke-test, stop, start or remove a stage on a cloud. Cloudflare setup (the one token), secrets, sign-in and admins are in [owner-tasks.md](owner-tasks.md).
+Read this when you deploy, smoke-test, stop, start or remove a stage on a cloud, or give a stage its own domain. Cloudflare setup (the one token), secrets, sign-in and admins are in [owner-tasks.md](owner-tasks.md).
 
 Commands run in the app's directory, after `npm run cloudflare-setup` has said everything is set up ([owner-tasks.md](owner-tasks.md) §2); each reads the token itself, from the environment or `~/.secrets/cloudflare`. Each `npm run <command> -- …` is the same as `npm exec --no -- prototype-framework <command> …`. Behind an HTTPS proxy (`HTTPS_PROXY`), the commands use it by themselves.
 
@@ -8,7 +8,7 @@ Commands run in the app's directory, after `npm run cloudflare-setup` has said e
 
 - A stage whose name starts with `test-` is a **test stage**. It uses `config/cloudflare/test.json`, has only the mock login for tests (no real sign-in), holds no real data, and is removed after use.
 - Every other stage is a **production stage**, for example `prod`. It needs its own committed `config/cloudflare/<stage>.json` ([owner-tasks.md](owner-tasks.md) §5) and the account's auth app (§2 there). It has no mock: members of the owner's Cloudflare account sign in with Cloudflare.
-- A stage name is at most 20 lowercase letters, digits and hyphens. The stage's address is `https://<app>-<stage>.<subdomain>.workers.dev`.
+- A stage name is at most 20 lowercase letters, digits and hyphens. The stage's public origin (its address) is its canonical custom domain if it declares one (§7), otherwise `https://<app>-<stage>.<subdomain>.workers.dev`. App code reads it as `c.var.deployment.publicOrigin`.
 
 ## 2. Deploy and smoke-test a test stage
 
@@ -118,6 +118,21 @@ The backup goes to the bucket `prototype-backups`, under `<app>/<stage>/<time>/`
 
 On the free plan, D1 allows about 100,000 rows written per day per account. Keep test data to a few rows and remove test stages promptly.
 
+## 7. Custom domains
+
+A stage can be served on domains of your own, in zones of the owner's Cloudflare account. Declare them in the stage's values file, never in the dashboard:
+
+```json
+{ "values": {}, "framework": { "domains": { "hostnames": ["notes.example.com", "www.notes.example.com"], "canonical": "notes.example.com" } } }
+```
+
+- Up to 10 lower-case hostnames, each once, and `canonical` one of them. Not in `config/local.json`. In `config/cloudflare/test.json` they would apply to every test stage, so keep them in production stages' files.
+- The token needs two zone permissions on each domain's zone (or all zones), Zone Read and Zone Settings Read; only apps with domains need them. Run `npm run cloudflare-setup` after declaring domains: it names what is missing and prints a link that adds them ([owner-tasks.md](owner-tasks.md) §2).
+- `deploy` attaches every hostname to the stage, prints `public origin: https://<canonical>` and `custom domains: …`, and every later deploy keeps them, schema changes included. Drop a hostname from the list and the next deploy detaches it; `remove` detaches them all. A hostname in no zone of the account, or attached to another Worker, stops the deploy at step 1, naming it, before anything changes.
+- The canonical domain is the stage's public origin: sign-in, the request-forgery check and `c.var.deployment.publicOrigin` use it. The other hostnames and the `workers.dev` address still serve the app, but sign-in and form posts from them are refused: link to the canonical one. A redirect between them is a Cloudflare rule the owner adds.
+- Zone features that rewrite pages (Rocket Loader, Email Address Obfuscation, Server-side Excludes, Mirage, Web Analytics' automatic setup) break what the app serves, for example a content security policy then blocks the injected script. On every deploy, `deploy` prints a `warning:` line for each one that is on, with where to turn it off; the framework never changes zone settings. Relay each warning to the owner.
+- A domain whose DNS is outside the account is the owner's: Cloudflare attaches custom domains only in the account's zones.
+
 ## Examples
 
 - [examples/tests.md](../examples/tests.md): the smoke test that `smoke` runs against a deployed test stage.
@@ -125,4 +140,4 @@ On the free plan, D1 allows about 100,000 rows written per day per account. Keep
 
 ## Stopping condition
 
-Stop reading when the stage is deployed and its smoke test passed, or it is stopped, started or removed with no leftovers printed. For a failure, go to [troubleshooting.md](troubleshooting.md).
+Stop reading when the stage is deployed and its smoke test passed (on its canonical domain if it has one, with each zone warning relayed), or it is stopped, started or removed with no leftovers printed. For a failure, go to [troubleshooting.md](troubleshooting.md).

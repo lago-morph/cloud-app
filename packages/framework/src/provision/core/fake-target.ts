@@ -74,6 +74,8 @@ export class FakeTarget implements TargetOperations {
   missingSetup: string[] = [];
   /** Returned by the next `recordSetup` (then emptied: a second run finds the record in place). */
   recordToWrite: string[] = [];
+  /** Merged into what `deployCode` returns (custom domains and zone warnings, DEC-0944, DEC-0945). */
+  deployedExtra: Partial<DeployedCode> = {};
   /** Returned by `checkHealth`. */
   health: HealthOutcome = { ok: true };
   /** After `startApp`, the route answers 404 for this long (fake time), like a just-started Cloudflare route (DEC-0090). */
@@ -211,6 +213,7 @@ export class FakeTarget implements TargetOperations {
         { kind: "bucket", name: `${name}-files` },
         { kind: "database", name: input.database.name },
       ],
+      ...this.deployedExtra,
     };
   }
 

@@ -52,6 +52,15 @@ describe("deploy (CLI-REQ-001, PROV-REQ-002, CLI-REQ-003)", () => {
     expect(h.fake.answering({ app: "notes", stage: "test-abc" })).toBe("notes-test-abc-db-1");
   });
 
+  it("hands the prepared sign-in mode to the target's operations (DEC-0937)", async () => {
+    const seen: unknown[] = [];
+    const h = harness({ prepared: { authMode: "none" } });
+    const operations = h.deps.operations;
+    const deps: DeployDeps = { ...h.deps, operations: (input) => (seen.push(input.authMode), operations(input)) };
+    expect(await deployCommand(deps)(ARGS, captureIo("/apps/notes"))).toBe(0);
+    expect(seen).toEqual(["none"]);
+  });
+
   it("WP-05 evaluator: hands the app's generated secrets to the PROV core, which writes them on the stage without printing them (SEC-REQ-006)", async () => {
     const h = harness({ prepared: { generatedSecrets: [{ name: "signingKey", bytes: 32 }] } });
     const io = captureIo("/apps/notes");

@@ -64,6 +64,15 @@ describe("deploy: preparing a Cloudflare deployment", () => {
     });
   });
 
+  it("hands the app's sign-in mode from the build to the target (AUTH-REQ-011, DEC-0937); the default is cloudflare", async () => {
+    expect((await prepareDeploy(prepareDeps())(appDir(), "cloudflare", "prod")).authMode).toBe("cloudflare");
+    for (const authMode of ["app", "none"] as const) {
+      const base = prepareDeps();
+      const deps = prepareDeps({ build: async (o) => ({ ...(await base.build(o)), authMode }) });
+      expect((await prepareDeploy(deps)(appDir(), "cloudflare", "prod")).authMode).toBe(authMode);
+    }
+  });
+
   it("writes Cloudflare's _headers into the built client: defaults plus the app's headers option (HTTP-REQ-009, DEC-0928)", async () => {
     const dir = appDir();
     const option = { "/embed/*": { "X-Frame-Options": "SAMEORIGIN" } };
