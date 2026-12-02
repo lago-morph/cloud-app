@@ -51,6 +51,13 @@ The local target uses the Cloudflare adapters wherever possible (DEC-0039), with
 
 **Test apps.** `createTestApp` runs the same stage runtime in the test process. Each call is one build: it starts local D1 and R2 through `getPlatformProxy` with nothing persisted (on the Postgres dialect, SQL uses a fresh PGlite database instead), applies the framework migrations and then the app's — `<cwd>/migrations/<dialect>/` when present, otherwise a history generated once per process from the table definitions (DEC-0192) — and generates fresh session, auth and ticket keys. Requests without `CF-Connecting-IP` get `127.0.0.1`, so the password provider's rate limits apply per test client (DEC-0516). Its public origin is `http://localhost:8787`; it keeps cookies only from `loginWithStub` (DEC-0193).
 
+**The app's e2e layer** (DEC-0739, amended by DEC-0870..DEC-0873; contract [testing-playwright.d.ts](../contracts/ts/testing-playwright.d.ts)). An app's `playwright.config.ts` is a call to `defineE2eConfig` from `<package>/testing/playwright`, which builds the Playwright projects against a local `dev` server: `e2e-api` (no browser, run by the app's `verify` script) and `e2e-ui`. Options:
+- `uiDevices`: the device classes the UI targets, `desktop` (Playwright's default desktop Chromium context, the rc02 template's project) and `phone` (Playwright's "Pixel 7" preset); both give one project per class and an `e2e-ui` project that runs both.
+- `APP_E2E_BROWSER` (an environment variable, not an option in the file): a browser to use instead of the pinned Chromium, only when set; a value with a path separator is an executable path, any other a Playwright channel. The run reports it (the `e2e-ui-browser` project's output line and the report's `metadata.e2eUiBrowser`). It is not a change to the pinned `@playwright/test`.
+- Every e2e-ui project depends on the setup project `e2e-ui-browser`, which launches the chosen browser once. When the launch fails, the run fails with a message naming the options (install the pinned browser only with the user's yes, set `APP_E2E_BROWSER`, report the e2e-ui run as `not-run`), the e2e-ui tests do not run, and nothing is installed. `e2e-api` never depends on it.
+
+A hand-written `playwright.config.ts` (rc02 and earlier) stays valid; replacing it with the call is the migration. E2E-045 covers the layer end to end.
+
 ## 3. Uses
 
 All capability components, CLI.

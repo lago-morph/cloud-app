@@ -141,8 +141,10 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-061 (a cloud command behind a declared proxy, DEC-0903): 25.
     // Then plus E2E-041 (a fast test loop, DEC-0864): 26.
     // Then plus E2E-057 (starter names, DEC-0898): 27.
-    // Then plus E2E-081 (custom domains, DEC-0947): 28.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(28);
+    // Then plus E2E-045 (the app's e2e layer, DEC-0873): 28.
+    // Then plus E2E-081 (custom domains, DEC-0947): 29.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(29);
+    expect(ids).toContain("E2E-045");
     expect(ids).toContain("E2E-081");
     expect(ids).toContain("E2E-033");
     expect(ids).toContain("E2E-020");

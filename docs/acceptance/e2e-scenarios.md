@@ -407,6 +407,25 @@ Pass:
 - with `--name`, `package.json` `name`, the app name in `src/app.ts` and the `<title>` of `index.html` all carry that name (DEC-0895); without it, the app name is the folder's with the dash dropped and the package name is the folder's;
 - every refused name leaves no folder behind, and the corrected command then succeeds (DEC-0894).
 
+#### E2E-045 — The app's e2e layer on the framework's Playwright configuration
+Verifies: SYS-REQ-022, SYS-REQ-025, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+In a copy of the template, whose `playwright.config.ts` is the framework's `defineE2eConfig` call (DEC-0870..DEC-0873):
+1. Run its `e2e-api` and `e2e-ui` projects with the pinned browser installed.
+2. Switch the copy to both device classes (`uiDevices: ["phone", "desktop"]`) and run `--project e2e-ui` with `APP_E2E_BROWSER` naming a Chromium executable on the machine, while the pinned browsers' directory (`PLAYWRIGHT_BROWSERS_PATH`) is empty.
+3. With the browsers' directory empty and no override, run `e2e-api` and `e2e-ui` again.
+4. With the browsers' directory empty, run `--project e2e-ui` with `APP_E2E_BROWSER` naming an executable that does not exist.
+
+Expected errors and edge cases: no browser at all (step 3); an override naming a missing browser (step 4); a phone and a desktop project from one spec (step 2); e2e-api never needs the browser (step 3).
+
+Pass:
+- step 1 passes every e2e-api and e2e-ui test and reports the pinned browser;
+- step 2 passes the UI test in both `e2e-ui-phone` and `e2e-ui-desktop` and reports the override with the executable's path;
+- step 3 still passes every e2e-api test, while e2e-ui fails before its tests with a message naming the options (install the pinned browser only with the user's yes, set `APP_E2E_BROWSER`, report `not-run`) and saying nothing was installed; the UI tests do not run, and the browsers' directory is still empty;
+- step 4 fails e2e-ui the same way, naming the override that could not launch, with no UI test run and nothing installed.
+
 #### E2E-081 — Give a stage its own domain
 Verifies: SYS-REQ-020, SYS-REQ-028
 Where: Local, cloud
