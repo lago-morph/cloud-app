@@ -147,3 +147,128 @@ describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
     TIMEOUT,
   );
 });
+
+/**
+ * Evaluator's cases (WP-06 evaluation, written from CLI-REQ-007 / CLI-AC-010 / PL-22 / PL-23 / P-11,
+ * not from the implementation). Edge cases listed before writing (resources/edge-cases.md):
+ * - boundaries: a `-t` name that matches no test (fails, "no test ran"); an existing folder under
+ *   tests/ with no test file in it (fails, "no test ran"); a run with no failure at all (exit 0, no
+ *   teardown line);
+ * - each --dialect value: `postgres` alone runs only Postgres (on real PGlite); an unknown value and
+ *   a missing value are usage errors (exit 2, nothing runs);
+ * - text: `tests/../src/app.ts` (`..` out of tests/) and a file under tests/ that is not `*.test.ts`
+ *   are usage errors;
+ * - failures: an error raised BEFORE the failing test (a beforeAll of an earlier suite in the same
+ *   file) is a cause, not teardown, so it is printed (P-11 r2, CLI-REQ-007 "errors raised after it");
+ *   `verify` prints cause first too (CLI-REQ-007 second paragraph) and still runs both dialects;
+ * - access, repetition, time: not applicable (a local command; no users; no clock).
+ */
+const PASSING = `import { expect, it } from "vitest";
+
+it("adds up", () => {
+  expect(1 + 1).toBe(2);
+});
+`;
+
+/** A suite whose beforeAll throws (its tests never run), then a suite whose test fails. */
+const SETUP_CAUSE = `import { beforeAll, describe, expect, it } from "vitest";
+
+describe("first suite", () => {
+  beforeAll(() => { throw new Error("setup cause in first suite"); });
+  it("needs the setup", () => { expect(true).toBe(true); });
+});
+
+describe("second suite", () => {
+  it("fails on its own", () => { expect(1 + 1).toBe(3); });
+});
+`;
+
+const NOISY_SIMPLE = `import { afterEach, expect, it } from "vitest";
+
+afterEach(() => { throw new Error("evaluator teardown noise"); });
+
+it("evaluator failing check", () => {
+  expect(1 + 1).toBe(3);
+});
+`;
+
+describe("test: evaluator's edge cases (CLI-REQ-007, CLI-AC-010)", () => {
+  it(
+    tag("CLI-AC-010", "a -t name that matches no test, and a folder with no test file, fail with no test ran; usage errors for a bad or missing dialect, .. out of tests/ and a non-test file run nothing"),
+    async () => {
+      const app = await fixture({ "tests/empty/README.md": "no tests here\n", "tests/support.ts": "export const x = 1;\n" });
+      const none = await app.cli(["test", "-t", "no test is called this"]);
+      expect(none.code, show(none)).toBe(1);
+      expect(none.output).toContain("no test ran");
+      expect(none.output).not.toContain("test passed");
+
+      const empty = await app.cli(["test", "tests/empty"]);
+      expect(empty.code, show(empty)).toBe(1);
+      expect(empty.output).toContain("no test ran");
+
+      const usage = [
+        await app.cli(["test", "--dialect", "mysql"]),
+        await app.cli(["test", "--dialect"]),
+        await app.cli(["test", "-t"]),
+        await app.cli(["test", "tests/../src/app.ts"]),
+        await app.cli(["test", "tests/support.ts"]),
+      ];
+      for (const r of usage) {
+        expect(r.code, show(r)).toBe(2);
+        expect(r.output).not.toContain("test: tests (");
+      }
+      expect(usage[0]?.output).not.toContain("mysql");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    tag("CLI-AC-010", "--dialect postgres runs only Postgres on real PGlite; a run with no failure exits 0 with no FAIL or teardown line"),
+    async () => {
+      const app = await fixture({ "tests/note.test.ts": SLOW, "tests/ok.test.ts": PASSING });
+      const pg = await app.cli(["test", "tests/note.test.ts", "--dialect", "postgres"]);
+      expect(pg.code, show(pg)).toBe(0);
+      expect(pg.output).toContain("test: tests (postgres): passed (1 passed, 0 failed, 0 skipped)");
+      expect(pg.output).not.toContain("tests (sqlite)");
+
+      const ok = await app.cli(["test", "tests/ok.test.ts"]);
+      expect(ok.code, show(ok)).toBe(0);
+      expect(ok.output).toContain("test: tests (sqlite): passed (1 passed, 0 failed, 0 skipped)");
+      expect(ok.output).not.toContain("FAIL");
+      expect(ok.output).not.toContain("more error");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    tag("CLI-AC-010", "an error raised before the failing test (an earlier suite's beforeAll) is a cause and is printed, not collapsed as teardown"),
+    async () => {
+      const app = await fixture({ "tests/setup.test.ts": SETUP_CAUSE });
+      const result = await app.cli(["test", "tests/setup.test.ts"]);
+      expect(result.code, show(result)).toBe(1);
+      expect(result.output, show(result)).toContain("setup cause in first suite");
+      expect(result.output).toContain("  FAIL  tests/setup.test.ts > second suite > fails on its own");
+    },
+    TIMEOUT,
+  );
+
+  it(
+    tag("CLI-AC-010", "verify prints a failed test's own error first and its teardown errors in one line naming the log, on both dialects"),
+    async () => {
+      const app = await fixture({ "tests/noisy.test.ts": NOISY_SIMPLE });
+      const result = await app.cli(["verify"]);
+      expect(result.code, show(result)).not.toBe(0);
+      for (const dialect of ["sqlite", "postgres"]) {
+        expect(result.output, show(result)).toContain(`+ 1 more error after this failure (teardown); full text in .framework/test-logs/${dialect}.log`);
+        const log = await readFile(app.path(`.framework/test-logs/${dialect}.log`), "utf8");
+        expect(log).toContain("evaluator teardown noise");
+      }
+      const lines = result.output.split("\n");
+      const fail = lines.findIndex((l) => l === "  FAIL  tests/noisy.test.ts > evaluator failing check");
+      expect(fail, show(result)).toBeGreaterThanOrEqual(0);
+      expect(lines[fail + 1]).toMatch(/^ {8}expected 2 to be 3/);
+      expect(result.output).not.toContain("evaluator teardown noise");
+    },
+    TIMEOUT,
+  );
+});
