@@ -191,7 +191,7 @@ describe("CORE-REQ-005 export list", () => {
     const exportsMap: unknown = pkg !== null && typeof pkg === "object" ? Reflect.get(pkg, "exports") : undefined;
     expect(exportsMap).toBeTypeOf("object");
     const keys = Object.keys(exportsMap !== null && typeof exportsMap === "object" ? exportsMap : {}).sort();
-    expect(keys).toEqual([".", "./check", "./client", "./provision", "./targets/cloudflare", "./targets/local", "./testing"]);
+    expect(keys).toEqual([".", "./check", "./client", "./provision", "./targets/cloudflare", "./targets/local", "./testing", "./testing/playwright"]);
   });
 
   it(
