@@ -101,7 +101,7 @@ The deploy registers the stage with the auth app and prints its address. Without
 
 ## 6. Signing in
 
-**Only members of your Cloudflare account can sign in**, with their Cloudflare login. Anyone else is refused. No list in the app decides who may log in.
+**Only members of your Cloudflare account can sign in**, with their Cloudflare login. Anyone else is refused. No list in the app decides who may log in. This is the default; with `auth: "app"` people sign in on the app's own page, with `"none"` nobody does, and §6–§7 need no owner step ([current-user.md](current-user.md)).
 
 1. Open the stage's address and press the login button (or open `<stage address>/api/auth/login`).
 2. Sign in on Cloudflare's page, and allow the app to see your user details and memberships.

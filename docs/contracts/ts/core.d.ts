@@ -9,7 +9,7 @@ import type { FilesService } from "./files";
 import type { ConfigDeclaration, ConfigService } from "./config";
 import type { SecretDeclaration, SecretsService } from "./secrets";
 import type { LogService } from "./log";
-import type { CurrentUser } from "./auth";
+import type { CurrentUser, SessionService } from "./auth";
 
 /**
  * Which app and stage this code is running as, and where people reach it. Never derived
@@ -73,10 +73,22 @@ export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S ext
   readonly clock: ClockService;
 }
 
+/**
+ * How people sign in to the app (docs/components/auth.md AUTH-REQ-011, DEC-0934):
+ * - `"cloudflare"` (the default): members of the owner's cloud account, through the account's auth app;
+ * - `"app"`: the app checks its own credentials and calls `c.var.session.signIn`; the framework
+ *   issues and keeps the session, the levels, the forgery check and `no-store` (AUTH-REQ-012, AUTH-REQ-013);
+ * - `"none"`: no sign-in: no `/api/auth/*` routes (the prefix is free for the app), no mock, no
+ *   auth-app binding or return URL, and `c.var.user` is always anonymous.
+ */
+export type AuthMode = "cloudflare" | "app" | "none";
+
 /** Named context shape: everything an HTTP handler sees as `c.var`. */
 export interface RequestVars<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string>
   extends Services<C, S> {
   readonly user: CurrentUser;
+  /** Starts and ends the framework's session after the app checked credentials; only with `auth: "app"` (see auth.d.ts). */
+  readonly session: SessionService;
   readonly deployment: DeploymentIdentity;
   /** Also returned in error responses and written with log entries. */
   readonly requestId: string;
@@ -110,7 +122,8 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
   readonly tables: TableDefinitions;
   /**
    * Registers app API routes. All routes are mounted under `/api`; a route inside the
-   * framework's reserved prefixes `/api/auth/*` and `/api/__framework/*` is refused at build.
+   * framework's reserved prefixes `/api/auth/*` (unless `auth` is `"none"`) and
+   * `/api/__framework/*` is refused at build.
    */
   readonly routes: (api: Hono<AppEnv<C, S>>) => void;
   /**
@@ -125,6 +138,8 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
    * other unclaimed path is 404. `false`: none get it (DEC-0831).
    */
   readonly fallback?: FallbackOptions | false;
+  /** How people sign in; default `"cloudflare"`. Any other value is refused at build (AUTH-REQ-011). */
+  readonly auth?: AuthMode;
   /**
    * Adjusts the framework's default security headers, or adds others, by path (HTTP-REQ-009,
    * DEC-0927). Validated at build: unknown or forbidden headers (such as `Set-Cookie`) are

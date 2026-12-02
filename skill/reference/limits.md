@@ -1,16 +1,8 @@
 # What the framework does not do
 
-Read this when you plan an app, before you build it, especially one built to an existing specification (fixed URLs, its own sign-in, set response headers, timed jobs), or when a requirement seems to need something the references do not describe. Each entry says what the framework cannot do, what to do instead, and whether that will change.
+Read this when you plan an app, before you build it, especially one built to an existing specification (fixed URLs, set response headers, timed jobs), or when a requirement seems to need something the references do not describe. Each entry says what the framework cannot do, what to do instead, and whether that will change.
 
 **When a requirement hits a limit**, tell the user before you build it, so they can decide early. If you are already building, it is a blocked requirement: add an entry to `FRAMEWORK-ISSUE.md` naming the limit's ID, then follow hard rules 6 and 7 in `SKILL.md`. Only the owner may approve an adapted outcome (the app does something close to the requirement instead); never adapt a requirement yourself.
-
-## LIM-03 Only Cloudflare-account members sign in; sign-in cannot be turned off
-
-<!-- limit: LIM-03 · removed-by: WP-15 · decisions: DEC-0934..DEC-0941 -->
-
-- **Cannot:** let people outside the owner's Cloudflare account sign in, use another sign-in method, or run an app with no sign-in ([current-user.md](current-user.md)).
-- **Instead:** leave routes open where no sign-in is needed (no guard); public sign-up or another provider is a blocked requirement.
-- **Status:** planned for 0.2.0.
 
 ## LIM-06 No scheduled jobs
 

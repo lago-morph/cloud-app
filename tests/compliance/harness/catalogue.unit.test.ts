@@ -144,7 +144,8 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-045 (the app's e2e layer, DEC-0873): 28.
     // Then plus E2E-073 (security headers, DEC-0931): 29.
     // Then plus E2E-081 (custom domains, DEC-0947): 30.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(30);
+    // Then plus E2E-077 and E2E-078 (sign-in modes, DEC-0939): 32.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(32);
     expect(ids).toContain("E2E-045");
     expect(ids).toContain("E2E-081");
     expect(ids).toContain("E2E-033");
@@ -171,7 +172,8 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus CLI-AC-012 (subset runs and cause-first failures, DEC-0862, DEC-0863): 149.
     // Then plus HTTP-AC-010 and HTTP-AC-011 (security headers, DEC-0931): 151.
     // Then plus CF-AC-004 (custom domains, DEC-0947): 152.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(152);
+    // Then plus AUTH-AC-016…AUTH-AC-020 (sign-in modes, DEC-0934…DEC-0938): 157.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(157);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");

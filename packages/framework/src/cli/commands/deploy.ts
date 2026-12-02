@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { buildApp, COMPATIBILITY_DATE, writeHeadersFile, type BuildOptions, type BuildResult } from "../../build/build.js";
 import { storageOrigin } from "../../http/headers.js";
 import type { Target } from "../../core/identity.js";
+import type { AuthMode } from "../../core/public.js";
 import type { Histories } from "../../mig/apply.js";
 import type { GeneratedSecretSpec } from "../../secrets/names.js";
 import { readHistory } from "../../mig/history.js";
@@ -54,12 +55,14 @@ export interface PreparedDeploy {
   readonly generatedSecrets?: readonly GeneratedSecretSpec[];
   /** The built code, handed to the target's operations as is. */
   readonly code: unknown;
+  /** The app's sign-in mode, handed to the target's operations: only `"cloudflare"` uses the auth app (DEC-0937). Default `"cloudflare"`. */
+  readonly authMode?: AuthMode;
 }
 
 export interface DeployDeps {
   readonly env: ProcessEnvironment;
   prepare(appDir: string, target: Target, stage: string): Promise<PreparedDeploy>;
-  operations(input: { readonly appDir: string; readonly target: Target; readonly code?: unknown }): TargetOperations;
+  operations(input: { readonly appDir: string; readonly target: Target; readonly code?: unknown; readonly authMode?: AuthMode }): TargetOperations;
   recordDeployOutput(appDir: string, target: Target, stage: string, publicOrigin: string): void;
 }
 
@@ -86,7 +89,7 @@ export function deployCommand(deps: DeployDeps): Command {
       return EXIT.failed;
     }
 
-    const ops = deps.operations({ appDir: io.cwd, target, code: prepared.code });
+    const ops = deps.operations({ appDir: io.cwd, target, code: prepared.code, ...(prepared.authMode === undefined ? {} : { authMode: prepared.authMode }) });
     const result = await runDeploy(
       ops,
       {
@@ -112,7 +115,7 @@ export function deployCommand(deps: DeployDeps): Command {
 
 export interface PrepareDeps {
   /** The build pipeline (`buildApp`). */
-  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle" | "headers"> & Partial<Pick<BuildResult, "generatedSecrets">>>;
+  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle" | "headers"> & Partial<Pick<BuildResult, "authMode" | "generatedSecrets">>>;
   /** Builds the client's static assets into `outDir`; undefined when the app has no client. */
   buildClient(appDir: string, outDir: string): Promise<string | undefined>;
   /** The package's framework migration histories (`FRAMEWORK_MIGRATIONS_DIR`). */
@@ -148,6 +151,7 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
       requiredSecrets: built.resolved.secrets.map((s) => s.name).filter((name) => !generated.some((g) => g.name === name)),
       generatedSecrets: generated,
       code,
+      authMode: built.authMode ?? "cloudflare",
     };
   };
 }
