@@ -20,6 +20,8 @@ export interface CommandResult {
   readonly command: string;
   readonly status: number | null;
   readonly output: string;
+  /** Standard output alone (a `--json` outcome, CLI-REQ-009). */
+  readonly stdout?: string;
 }
 
 export interface CommandOptions {
@@ -40,7 +42,11 @@ export function runCommand(file: string, args: readonly string[], options: Comma
   return new Promise((resolve) => {
     const child = spawn(file, [...args], { cwd: options.cwd, env: baseEnv(options.env), stdio: ["pipe", "pipe", "pipe"], detached: true });
     let output = "";
-    child.stdout.on("data", (d: Buffer) => (output += d.toString("utf8")));
+    let stdout = "";
+    child.stdout.on("data", (d: Buffer) => {
+      output += d.toString("utf8");
+      stdout += d.toString("utf8");
+    });
     child.stderr.on("data", (d: Buffer) => (output += d.toString("utf8")));
     const timer = setTimeout(() => {
       output += `\n[c-t1] timed out after ${String(options.timeoutMs ?? 300_000)} ms\n`;
@@ -48,11 +54,11 @@ export function runCommand(file: string, args: readonly string[], options: Comma
     }, options.timeoutMs ?? 300_000);
     child.on("error", (e) => {
       clearTimeout(timer);
-      resolve({ command: [file, ...args].join(" "), status: 127, output: `${output}${e.message}\n` });
+      resolve({ command: [file, ...args].join(" "), status: 127, output: `${output}${e.message}\n`, stdout });
     });
     child.on("close", (status) => {
       clearTimeout(timer);
-      resolve({ command: [file, ...args].join(" "), status, output });
+      resolve({ command: [file, ...args].join(" "), status, output, stdout });
     });
     if (options.stdin !== undefined) child.stdin.write(options.stdin);
     child.stdin.end();

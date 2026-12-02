@@ -21,20 +21,26 @@ import { readStageConfig, resolveStageConfig, type FileReader } from "../../conf
 import type { StageDomains } from "../../config/schema.js";
 import { checkStageName, createDeployment, STAGE_NAME_RULE, type Deployment, type Target } from "../../core/identity.js";
 import type { AppDefinition, AuthMode } from "../../core/public.js";
-import { authModeOf, checkAppRoutes, reservedPrefixes } from "../../core/routes.js";
+import type { Hono } from "hono";
+import { inspectRoutes } from "hono/dev";
+import type { ResolvedConfig } from "../../config/resolve.js";
+import { defineApp } from "../../core/public.js";
+import { API_PREFIX, authModeOf, checkAppRoutes, reservedPrefixes } from "../../core/routes.js";
+import { createAuthMock, createCloudflareWorker } from "../../targets/cloudflare/public.js";
+import { createLocalWorker } from "../../targets/local/public.js";
+import { withAssembledRouter } from "../../targets/stage.js";
 import { checkSchedules, normalizeCron, SCHEDULE_OFF } from "../../core/schedules.js";
 import { ADJUSTABLE_HEADERS, checkHeadersOption, DEFAULT_CSP_ENFORCED, defaultSecurityHeaders, storageOrigin } from "../../http/headers.js";
 import { DEV_GENERATED_SECRETS } from "../../secrets/local-names.js";
 import { localSetNames } from "../../secrets/list-command.js";
-import { checkSecretDeclarations, declaredSecretNames, FRAMEWORK_SECRETS, generatedSecrets } from "../../secrets/names.js";
+import { checkSecretDeclarations, cloudGeneratedFrameworkSecrets, declaredSecretNames, generatedSecrets } from "../../secrets/names.js";
 import { appRoutes, type AppRoute } from "../../build/inspect.js";
 import { parseOptions, TARGETS, UsageError } from "../args.js";
 import { describeFailure } from "../failure.js";
 import { EXIT, type CliIo, type Command } from "../io.js";
+import { OUTCOME_SCHEMA_ID, report, type OutcomeDetails } from "../outcome.js";
 import type { ProcessEnvironment } from "./smoke-cloud.js";
 
-/** The command outcome's shape identifier (WP-17's `command-outcome.schema.json`, CLI-REQ-009). */
-export const OUTCOME_SCHEMA_ID = "prototype-framework/command-outcome/1";
 
 const LOCAL_STAGE = "local";
 /** Shown in the default policy of a cloud stage when the account ID is not known here. */
@@ -79,25 +85,26 @@ export interface StageDescription {
 const route = (method: string, path: string): FrameworkRoute => ({ method, path });
 
 /**
- * The framework's own routes on a stage (DEC-0967): health everywhere; the sign-in routes of the
- * app's mode; the mock sign-in where a mock runs (locally and on test stages) unless there is no
- * sign-in; locally, the file transfers, the test controls and the schedule trigger.
+ * The framework's own routes on a stage (DEC-0967), read from the stage runtime itself: the router
+ * that `createLocalWorker` or `createCloudflareWorker` (with the mock on a test stage, as the test
+ * stage's generated entry passes it) assembles for an app with this sign-in mode and no routes of
+ * its own, read with Hono's route inspection, middleware and the router's own `/api` catch-alls
+ * (which answer `HTTP.NOT_FOUND`) left out. Building the router needs no binding and serves nothing.
  */
 export function frameworkRoutes(mode: AuthMode, deployment: Deployment): FrameworkRoute[] {
-  const local = deployment.target === "local";
-  const routes = [route("GET", "/api/__framework/health")];
-  if (mode === "cloudflare") routes.push(route("GET", "/api/auth/login"), route("GET", "/api/auth/callback"));
-  if (mode !== "none") routes.push(route("POST", "/api/auth/logout"), route("GET", "/api/auth/me"));
-  if (mode !== "none" && (local || deployment.isTestStage)) routes.push(route("POST", "/api/auth/mock-login"));
-  if (local) {
-    routes.push(
-      route("GET", "/api/__framework/files/*"),
-      route("PUT", "/api/__framework/files/*"),
-      route("GET", "/api/__framework/test/clock"),
-      route("POST", "/api/__framework/test/clock"),
-      route("POST", "/api/__framework/test/reset"),
-      route("POST", "/api/__framework/schedules/:name"),
-    );
+  const probe = defineApp({ name: deployment.app, config: {}, secrets: [], tables: {}, auth: mode, routes: () => undefined });
+  const resolved: ResolvedConfig = { deployment, values: {}, secrets: [] };
+  const { router } = withAssembledRouter(() =>
+    deployment.target === "local" ? createLocalWorker(probe, resolved) : createCloudflareWorker(probe, resolved, deployment.isTestStage ? { mock: createAuthMock } : {}),
+  );
+  const routes: FrameworkRoute[] = [];
+  const seen = new Set<string>();
+  for (const r of inspectRoutes(router as unknown as Hono)) {
+    if (r.isMiddleware || (r.method === "ALL" && (r.path === API_PREFIX || r.path === `${API_PREFIX}/*`))) continue;
+    const key = `${r.method} ${r.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    routes.push(route(r.method, r.path));
   }
   return routes;
 }
@@ -182,7 +189,8 @@ export function stageDescription(input: DescriptionInput): StageDescription {
   const state = (name: string): "set" | "missing" | "not-checked" => (local ? (input.secretsSet?.has(name) === true ? "set" : "missing") : "not-checked");
   const secrets = [
     ...declaredSecretNames(definition.secrets).map((name) => ({ name, kind: generated.has(name) ? ("generated" as const) : ("app" as const), state: state(name) })),
-    ...(local ? DEV_GENERATED_SECRETS : [FRAMEWORK_SECRETS.sessionKey]).map((name) => ({ name, kind: "framework" as const, state: state(name) })),
+    // The framework secrets `dev` (locally) or `deploy` (on a cloud, DEC-0937) generates for this app.
+    ...(local ? DEV_GENERATED_SECRETS : cloudGeneratedFrameworkSecrets(auth)).map((name) => ({ name, kind: "framework" as const, state: state(name) })),
   ];
   if (!local) notes.push(`secrets are not checked on a cloud stage (describe sends no request); see their states with npm run secrets -- list --target ${target} --stage ${stage}`);
 
@@ -317,9 +325,14 @@ async function describe(deps: DescribeDeps, appDir: string, target: Target, stag
 
 export function describeCommand(deps: DescribeDeps): Command {
   return async (args, io) => {
-    const json = args.includes("--json");
+    // Through the package binary, `--json` is `runCommand`'s (WP-17's `jsonMode`, DEC-0950): it strips
+    // the flag, sends human text to stderr and prints the one object from what `report` collects, on
+    // every exit path (an invalid proxy and an interrupt included). Called directly with `--json`
+    // (no `report`), the command prints the same object itself.
+    const json = args.includes("--json") && io.report === undefined;
     const out: Pick<CliIo, "stdout" | "stderr"> = json ? { stdout: (t) => io.stderr(t), stderr: (t) => io.stderr(t) } : io;
-    const emit = (exitCode: number, details: Record<string, unknown>): number => {
+    const emit = (exitCode: number, details: OutcomeDetails): number => {
+      report(io, details);
       if (json) {
         const status = exitCode === EXIT.ok ? "ok" : exitCode === EXIT.usage ? "usage-error" : "failed";
         io.stdout(`${JSON.stringify({ schema: OUTCOME_SCHEMA_ID, command: "describe", status, exitCode, ...details })}\n`);

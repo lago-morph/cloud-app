@@ -56,6 +56,8 @@ import { BINDINGS } from "../../targets/cloudflare/bindings.js";
 import { cloudflareWorkerSettings } from "../../targets/cloudflare/settings.js";
 import type { Stage } from "../core/operations.js";
 import { LOG_BUCKET } from "./account.js";
+import { labelToolOutput } from "../../cli/child-output.js";
+import { redactSecrets, secretValuesOf } from "../../cli/redact.js";
 import { sstEnvironment, type Environment } from "./environment.js";
 import { filesBucketName, workerName } from "./names.js";
 
@@ -296,7 +298,8 @@ export async function runSst(exec: SstExec, run: SstRun, command: "deploy" | "re
     const r = await exec(args, { cwd: run.dir, env });
     if (r.code !== 0) {
       const tail = r.output.trimEnd().split("\n").slice(-TAIL_LINES).join("\n");
-      throw new Error(`sst ${args.join(" ")} failed (exit ${r.code}):\n${tail}`);
+      // PL-33: SST's own lines are labelled, so they never read as the framework's or the app's error.
+      throw new Error(`sst ${args.join(" ")} failed (exit ${r.code}):\n${labelToolOutput("sst", redactSecrets(tail, secretValuesOf(env)))}`);
     }
   };
   if (!existsSync(join(run.dir, ".sst", "platform"))) await invoke(["install", "--stage", run.stage.stage]);

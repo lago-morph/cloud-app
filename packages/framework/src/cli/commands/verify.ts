@@ -15,6 +15,7 @@ import type { Dialect } from "../../sql/dialect.js";
 import { parseOptions } from "../args.js";
 import { formatGitWarning } from "../cloudflare-settings.js";
 import { EXIT, type Command } from "../io.js";
+import { report } from "../outcome.js";
 
 /** One problem found by a static step, in the shape of CHECK's diagnostics. */
 export interface Diagnostic {
@@ -192,6 +193,7 @@ export function verifyCommand(deps: VerifyDeps): Command {
     printGitWarnings();
     if (failed.length > 0) {
       io.stdout(`verify failed: ${failed.join(", ")}\n`);
+      report(io, { step: failed[0] ?? "", reason: "checks-failed", failedSteps: failed });
       return EXIT.failed;
     }
     io.stdout("verify passed\n");

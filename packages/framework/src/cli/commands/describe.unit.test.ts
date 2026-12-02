@@ -92,10 +92,10 @@ describe("PL-31: the framework's own routes and reserved paths (DEC-0967)", () =
       "GET /api/auth/login",
       "GET /api/auth/callback",
       "POST /api/auth/logout",
-      "GET /api/auth/me",
       "POST /api/auth/mock-login",
-      "GET /api/__framework/files/*",
-      "PUT /api/__framework/files/*",
+      "GET /api/auth/me",
+      "PUT /api/__framework/files/:token",
+      "GET /api/__framework/files/:token",
       "GET /api/__framework/test/clock",
       "POST /api/__framework/test/clock",
       "POST /api/__framework/test/reset",
@@ -112,7 +112,7 @@ describe("PL-31: the framework's own routes and reserved paths (DEC-0967)", () =
 });
 
 describe("PL-31: the stage description (DEC-0966)", () => {
-  it(tag("CLI-AC-015", "lists the app's API and page routes, its sign-in mode and the stage kind"), () => {
+  it(tag("CLI-AC-016", "lists the app's API and page routes, its sign-in mode and the stage kind"), () => {
     const d = describeFor("cloudflare", "prod");
     expect(d.routes).toEqual([
       { method: "GET", path: "/api/notes", kind: "api" },
@@ -244,7 +244,7 @@ describe("PL-31: the describe command (DEC-0966, DEC-0968)", () => {
     expect(validateAgainstSchema(DESCRIBE_SCHEMA, outcome)).toEqual([]);
   });
 
-  it(tag("CLI-AC-015", "describes a local stage: target local alone or with --stage local, with no dev server running"), async () => {
+  it(tag("CLI-AC-016", "describes a local stage: target local alone or with --stage local, with no dev server running"), async () => {
     for (const args of [["--target", "local"], ["--target", "local", "--stage", "local"]]) {
       const io = captureIo();
       expect(await describeCommand(deps())(args, io)).toBe(0);
@@ -283,7 +283,7 @@ describe("PL-31: the describe command (DEC-0966, DEC-0968)", () => {
     expect(io.out).not.toContain("POST   /api/auth/mock-login");
   });
 
-  it(tag("CLI-AC-015", "--json prints one outcome object with the description, the human text going to stderr"), async () => {
+  it(tag("CLI-AC-016", "--json prints one outcome object with the description, the human text going to stderr"), async () => {
     const io = captureIo();
     const code = await describeCommand(deps({ files: { "config/cloudflare/test.json": VALUES({ domains: { hostnames: ["t.example.com"], canonical: "t.example.com" } }) } }))(["--target", "cloudflare", "--stage", "test-a", "--json"], io);
     expect(code).toBe(0);

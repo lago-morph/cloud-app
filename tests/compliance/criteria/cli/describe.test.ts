@@ -1,5 +1,5 @@
 /**
- * CLI-AC-015: `describe` on a built reference app (PL-31; cli.md `describe`; DEC-0966…DEC-0969).
+ * CLI-AC-016: `describe` on a built reference app (PL-31; cli.md `describe`; DEC-0966…DEC-0969).
  * Locally: the package binary on a scratch copy of apps/reference, with the real app loader (esbuild), the
  * real values files, real `.dev.vars` and real deploy records (written as `deploy` writes them).
  * The routes and headers are checked against the reference app's own route list (ROUTES.md), not
@@ -76,7 +76,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
     await copy.remove();
   });
 
-  it(tag("CLI-AC-015", "local, no dev server: every documented route, the documented headers, jobs on demand, secrets by state, never a value"), async () => {
+  it(tag("CLI-AC-016", "local, no dev server: every documented route, the documented headers, jobs on demand, secrets by state, never a value"), async () => {
     const r = await describeJson(copy.dir, ["--target", "local"]);
     expect(r.status, r.output).toBe(0);
     expect(r.output).not.toContain(secretValue);
@@ -100,7 +100,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
     expect(d.frameworkRoutes.map((x) => `${x.method} ${x.path}`)).toContain("POST /api/__framework/test/reset");
   });
 
-  it(tag("CLI-AC-015", "a test stage with a recorded deploy: its origin, the mock sign-in, the values file's crons, the account's storage origin"), async () => {
+  it(tag("CLI-AC-016", "a test stage with a recorded deploy: its origin, the mock sign-in, the values file's crons, the account's storage origin"), async () => {
     recordDeployOutput(copy.dir, "cloudflare", "test-desc", "https://reference-test-desc.example-sub.workers.dev");
     const d = outcomeOf(await describeJson(copy.dir, ["--target", "cloudflare", "--stage", "test-desc"])).description!;
     expect(d).toMatchObject({ stageKind: "test", publicOrigin: "https://reference-test-desc.example-sub.workers.dev", originSource: "deploy-record" });
@@ -114,7 +114,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
     expect(d.secrets.every((s) => s.state === "not-checked")).toBe(true);
   });
 
-  it("a production stage with no record: origin unknown, no mock sign-in; with custom domains, the canonical one", async () => {
+  it(tag("CLI-AC-016", "a production stage with no record: origin unknown, no mock sign-in; with custom domains, the canonical one"), async () => {
     const plain = outcomeOf(await describeJson(copy.dir, ["--target", "cloudflare", "--stage", "prodcheck"])).description!;
     expect(plain.stageKind).toBe("production");
     expect(plain.publicOrigin).toBeUndefined();
@@ -127,7 +127,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
     expect(withDomains).toMatchObject({ publicOrigin: "https://app.example.com", originSource: "values-file", domains: { hostnames: ["app.example.com", "www.example.com"], canonical: "app.example.com" } });
   });
 
-  it("sign-in mode none: only /api/__framework/* is reserved and no sign-in route is listed", async () => {
+  it(tag("CLI-AC-016", "sign-in mode none: only /api/__framework/* is reserved and no sign-in route is listed"), async () => {
     const none = await scratchCopy(REFERENCE_DIR, "describe-none");
     try {
       const mode = await none.read("src/server/auth-mode.ts");
@@ -136,6 +136,9 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
       expect(d.auth).toBe("none");
       expect(d.reservedPaths).toEqual(["/api/__framework/*"]);
       expect(d.frameworkRoutes.filter((x) => x.path.startsWith("/api/auth/"))).toEqual([]);
+      // On a cloud, deploy generates no session key for an app with no sign-in (DEC-0937), so none is listed.
+      const cloud = outcomeOf(await describeJson(none.dir, ["--target", "cloudflare", "--stage", "prodcheck"])).description!;
+      expect(cloud.secrets.map((s) => s.name)).not.toContain("frameworkSessionKey");
     } finally {
       await none.remove();
     }
@@ -146,7 +149,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
   // `.dev.vars` values present, on every stage kind and on the failure paths. Requests are recorded
   // by criteria/cli/support/record-requests.mjs (fetch, undici and node:http, the Cloudflare API's
   // and the stage URL's routes alike).
-  it(tag("CLI-AC-015", "sends no request and prints no token, proxy password or .dev.vars value, on every stage kind and failure path"), async () => {
+  it(tag("CLI-AC-016", "sends no request and prints no token, proxy password or .dev.vars value, on every stage kind and failure path"), async () => {
     const dir = mkdtempSync(join(tmpdir(), "describe-eval-"));
     try {
       const token = uniqueValue("cfToken");
@@ -192,7 +195,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
     }
   });
 
-  it("an app the build refuses and a missing values file exit 1 with build-failed", async () => {
+  it(tag("CLI-AC-016", "an app the build refuses and a missing values file exit 1 with build-failed"), async () => {
     const missing = await describeJson(copy.dir, ["--target", "cloudflare", "--stage", "nosuchstage"]);
     expect(missing.status).toBe(1);
     expect(outcomeOf(missing)).toMatchObject({ status: "failed", reason: "build-failed" });
@@ -214,7 +217,7 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
 
 describe.runIf(!isLocal())("CLI: describe, on the run's deployed reference test stage (PL-31)", () => {
   it(
-    tag("CLI-AC-015", "on the cloud, describe in the app that deployed the run's test stage gives its public origin, the mock sign-in and the values file's crons, and the stage answers on that origin"),
+    tag("CLI-AC-016", "on the cloud, describe in the app that deployed the run's test stage gives its public origin, the mock sign-in and the values file's crons, and the stage answers on that origin"),
     async () => {
       const run = runDeployment();
       // The harness deployed the reference app from apps/reference, so its deploy record is there.

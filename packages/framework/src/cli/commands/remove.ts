@@ -15,6 +15,7 @@ import { runRemove } from "../../provision/core/remove.js";
 import type { TargetOperations } from "../../provision/core/operations.js";
 import { parseOptions, TARGETS, UsageError } from "../args.js";
 import { EXIT, type Command } from "../io.js";
+import { report } from "../outcome.js";
 import { checkedStage, refuseUnreachableCloud, type ProcessEnvironment } from "./smoke-cloud.js";
 
 export interface RemoveDeps {
@@ -49,10 +50,18 @@ function parseRemoveOptions(args: readonly string[]): { target: Target; stage: s
 export function removeCommand(deps: RemoveDeps): Command {
   return async (args, io) => {
     const { target, stage } = parseRemoveOptions(args);
+    report(io, { target, stage });
     const refused = refuseUnreachableCloud("remove", deps.env, io);
     if (refused !== undefined) return refused;
     const app = await deps.appName(io.cwd);
     const result = await runRemove(deps.operations({ appDir: io.cwd, target }), { app, stage }, io);
+    // `--json` (CLI-REQ-009, DEC-0951): the backup's location, the leftovers and why it failed.
+    report(io, {
+      ...(result.backup === undefined ? {} : { backup: result.backup.location }),
+      ...(result.leftovers.length === 0 ? {} : { leftovers: result.leftovers }),
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
+      ...(result.message === undefined ? {} : { message: result.message }),
+    });
     if (result.status !== EXIT.ok) return EXIT.failed;
     deps.forgetDeployOutput(io.cwd, target, stage);
     return EXIT.ok;

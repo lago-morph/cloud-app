@@ -51,9 +51,11 @@ export const DESCRIBE_SCHEMA = {
       "enum": [
         "usage",
         "failed",
-        "build-failed"
+        "build-failed",
+        "proxy-invalid",
+        "interrupted"
       ],
-      "description": "Stable reason code of a failure (DEC-0951's codes): usage, a command-line mistake; build-failed, the app or the stage's values file fails the build's checks; failed, anything else. Present whenever status is not ok."
+      "description": "Stable reason code of a failure (DEC-0951's codes): usage, a command-line mistake; build-failed, the app or the stage's values file fails the build's checks; proxy-invalid, the declared proxy is invalid (nothing ran); interrupted, a signal ended the command; failed, anything else. Present whenever status is not ok."
     },
     "message": {
       "type": "string",

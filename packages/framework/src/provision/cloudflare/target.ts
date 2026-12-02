@@ -66,7 +66,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { StageDomains } from "../../config/schema.js";
 import { secretLocation } from "../../config/secret-locations.js";
-import { FRAMEWORK_SECRETS } from "../../secrets/names.js";
+import { cloudGeneratedFrameworkSecrets, FRAMEWORK_SECRETS } from "../../secrets/names.js";
 import type { DeployedCode, DeployInput, HealthOutcome, Stage, StageDatabase, StageResource, StageResources, TargetOperations } from "../core/operations.js";
 import type { AuthMode } from "../../core/public.js";
 import { accountSubdomain, createSharedResources, inspectSharedResources, type SharedResourceOptions } from "./account.js";
@@ -207,7 +207,7 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
     const set = (await listSetSecrets(api, accountId, stage)) ?? new Set<string>();
     // No frameworkAuthSecret: retired with the password provider; a stage's existing one is left in place (DEC-0698, DEC-0856).
     // No session key for an app with no sign-in: nothing reads it (DEC-0937, WP-15 evaluation N-5).
-    if ((options.authMode ?? "cloudflare") !== "none" && !set.has(FRAMEWORK_SECRETS.sessionKey)) await setSecret(api, accountId, stage, FRAMEWORK_SECRETS.sessionKey, randomKey());
+    for (const name of cloudGeneratedFrameworkSecrets(options.authMode)) if (!set.has(name)) await setSecret(api, accountId, stage, name, randomKey());
     // Bound from Secrets Store by the upload itself (DEC-0729); otherwise the Worker-secret fallback.
     if (placement.kind === "secrets-store") return;
     // Written on every deploy, so a stage with a legacy per-stage token, or one deployed before the
@@ -331,10 +331,17 @@ export function createCloudflareTarget(options: CloudflareTargetOptions): Target
       if (signsInWithAuthApp(input.stage)) await authApp.register(workerName(input.stage), `${worker.publicOrigin}${AUTH_CALLBACK_PATH}`);
       // An app without Cloudflare sign-in keeps no return URL: one from an earlier deploy goes (none without an auth app).
       else if (production(input.stage)) await authApp.unregister(workerName(input.stage));
-      if (worker.domains === undefined) return { publicOrigin: worker.publicOrigin };
+      // Every resource of the stage, by the names the owner finds in the dashboard (PL-32, DEC-0952), custom domains included.
+      const resources = [
+        { kind: "Worker", name: workerName(input.stage) },
+        { kind: "R2 bucket", name: filesBucketName(input.stage) },
+        { kind: "D1 database", name: input.database.name },
+        ...(worker.domains ?? []).map((d) => ({ kind: "custom domain", name: d.hostname })),
+      ];
+      if (worker.domains === undefined) return { publicOrigin: worker.publicOrigin, resources };
       // PL-16 (DEC-0945): the zones' page-altering features, read on every deploy, reported, never changed.
       const warnings = await pageAlteringWarnings(api, accountId, zones);
-      return { publicOrigin: worker.publicOrigin, domains: worker.domains.map((d) => d.hostname), warnings };
+      return { publicOrigin: worker.publicOrigin, domains: worker.domains.map((d) => d.hostname), warnings, resources };
     },
 
     setSecret: (stage, name, value) => setSecret(api, accountId, stage, name, value),

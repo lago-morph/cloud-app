@@ -4,8 +4,8 @@
   "testInputs": [
     {
       "paths": ["docs/contracts/**"],
-      "reads": "schemas and .d.ts contracts: unit schema/error tests, the criteria's type imports, the core harness, the SQL suite's error list, FILES app-facing types, COMPL evidence",
-      "unit": ["packages/framework/src/core/errors.unit.test.ts", "packages/framework/src/config/schema.unit.test.ts", "packages/framework/src/evidence/schema.unit.test.ts", "packages/framework/src/log/entry.unit.test.ts", "packages/framework/src/cli/commands/describe.unit.test.ts"],
+      "reads": "schemas and .d.ts contracts: unit schema/error tests, the criteria's type imports, the core harness, the SQL suite's error list, FILES app-facing types, COMPL evidence, the CLI's command outcome (DEC-0950) and stage description (DEC-0968)",
+      "unit": ["packages/framework/src/core/errors.unit.test.ts", "packages/framework/src/config/schema.unit.test.ts", "packages/framework/src/evidence/schema.unit.test.ts", "packages/framework/src/log/entry.unit.test.ts", "packages/framework/src/cli/outcome.unit.test.ts", "packages/framework/src/cli/commands/describe.unit.test.ts", "packages/framework/src/cli/commands/describe.contract.unit.test.ts"],
       "typecheck": true,
       "integration": ["CORE", "CFG", "LOG", "SQL", "FILES", "COMPL"]
     },
@@ -74,7 +74,7 @@
     },
     {
       "paths": ["apps/reference/ROUTES.md"],
-      "reads": "the reference app's route list, which describe's criterion (CLI-AC-015, tests/compliance/criteria/cli/describe.test.ts) compares the described routes with (DEC-0966)",
+      "reads": "the reference app's route list, which describe's criterion (CLI-AC-016, tests/compliance/criteria/cli/describe.test.ts) compares the described routes with (DEC-0966)",
       "integration": ["CLI"]
     }
   ],

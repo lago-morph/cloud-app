@@ -18,6 +18,8 @@ export const FRAMEWORK_CLI = join(REPO_ROOT, "packages", "framework", "bin", "pr
 export interface RunResult {
   readonly status: number;
   readonly output: string;
+  /** Standard output alone (a `--json` outcome, CLI-REQ-009). */
+  readonly stdout: string;
 }
 
 export interface RunOptions {
@@ -33,10 +35,14 @@ export function run(command: string, args: readonly string[], options: RunOption
   return new Promise((resolvePromise) => {
     const child = spawn(command, [...args], { cwd: options.cwd, env: { ...(options.env ?? process.env) }, stdio: ["pipe", "pipe", "pipe"] });
     let output = "";
+    let stdout = "";
     const take = (chunk: Buffer): void => {
       output += chunk.toString("utf8");
     };
-    child.stdout.on("data", take);
+    child.stdout.on("data", (chunk: Buffer) => {
+      take(chunk);
+      stdout += chunk.toString("utf8");
+    });
     child.stderr.on("data", take);
     const timer = setTimeout(() => {
       output += `\n[e2e] ${command} killed after ${String(options.timeoutMs)} ms\n`;
@@ -44,11 +50,11 @@ export function run(command: string, args: readonly string[], options: RunOption
     }, options.timeoutMs);
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolvePromise({ status: 127, output: `${output}${error.message}\n` });
+      resolvePromise({ status: 127, output: `${output}${error.message}\n`, stdout });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolvePromise({ status: code ?? 1, output });
+      resolvePromise({ status: code ?? 1, output, stdout });
     });
     child.stdin.end(options.input ?? "");
   });

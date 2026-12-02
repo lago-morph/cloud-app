@@ -13,7 +13,7 @@
     "exitCode": { "type": "integer", "description": "The process exit status (CLI-REQ-003)." },
     "target": { "type": "string" },
     "stage": { "type": "string" },
-    "reason": { "enum": ["usage", "failed", "build-failed"], "description": "Stable reason code of a failure (DEC-0951's codes): usage, a command-line mistake; build-failed, the app or the stage's values file fails the build's checks; failed, anything else. Present whenever status is not ok." },
+    "reason": { "enum": ["usage", "failed", "build-failed", "proxy-invalid", "interrupted"], "description": "Stable reason code of a failure (DEC-0951's codes): usage, a command-line mistake; build-failed, the app or the stage's values file fails the build's checks; proxy-invalid, the declared proxy is invalid (nothing ran); interrupted, a signal ended the command; failed, anything else. Present whenever status is not ok." },
     "message": { "type": "string", "description": "The failure's first line as printed on standard error." },
     "description": {
       "type": "object",

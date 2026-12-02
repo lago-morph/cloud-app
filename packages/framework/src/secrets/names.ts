@@ -32,6 +32,15 @@ export const FRAMEWORK_SECRETS = Object.freeze({
 /** Every framework-internal name, local-only ones included (a type only: no name in a bundle). */
 export type FrameworkSecretName = (typeof FRAMEWORK_SECRETS)[keyof typeof FRAMEWORK_SECRETS] | LocalFrameworkSecretName;
 
+/**
+ * The framework secrets `deploy` generates on a cloud stage when absent (deploy step 5): the session
+ * key, except for an app with no sign-in, whose runtime never reads one (DEC-0937). `describe` lists
+ * the same ones (DEC-0969).
+ */
+export function cloudGeneratedFrameworkSecrets(authMode: "cloudflare" | "app" | "none" = "cloudflare"): readonly (typeof FRAMEWORK_SECRETS.sessionKey)[] {
+  return authMode === "none" ? [] : [FRAMEWORK_SECRETS.sessionKey];
+}
+
 /** True when `name` starts with the reserved `framework` prefix. */
 export function isReservedSecretName(name: string): boolean {
   return name.startsWith(FRAMEWORK_SECRET_PREFIX);

@@ -95,6 +95,23 @@ describe("stop warns that the stage's scheduled jobs keep running (DEC-0888)", (
     );
   });
 
+  it("when the stage's jobs cannot be listed after a successful stop, it warns with the reason, never a credential, and still exits 0 (ca-cvw.45)", async () => {
+    const token = "cf-token-0123456789abcdef";
+    const h = harness({ CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: "acc-42" });
+    const deps: StopStartDeps = { ...h.deps, stageJobs: async () => Promise.reject(new Error(`values file values.prod.yaml is invalid near ${token}`)) };
+    const io = captureIo("/apps/notes");
+    expect(await stopCommand(deps)(ARGS, io)).toBe(0);
+    expect(h.fake.stageState(STAGE).stopped).toBe(true);
+    expect(io.out).toMatch(/stopped notes stage prod on fake/);
+    expect(io.err).toBe("stop: warning: could not list the stage's scheduled jobs: values file values.prod.yaml is invalid near [redacted]\n");
+    expect(io.err).not.toContain(token);
+
+    const thrown = harness();
+    const plain = captureIo();
+    expect(await stopCommand({ ...thrown.deps, stageJobs: () => { throw "no app"; } })(ARGS, plain)).toBe(0);
+    expect(plain.err).toBe("stop: warning: could not list the stage's scheduled jobs: no app\n");
+  });
+
   it("no jobs on the stage, a failed stop, and start print no warning", async () => {
     const none = harness();
     const quiet = captureIo();
