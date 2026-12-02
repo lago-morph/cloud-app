@@ -272,3 +272,101 @@ describe("[CHECK-AC-001] HTML built in shared code (no-raw-html, DEC-0842)", () 
     expect(forFile(diagnostics, "src/shared/ok.ts"), JSON.stringify(forFile(diagnostics, "src/shared/ok.ts"))).toEqual([]);
   });
 });
+
+/**
+ * Evaluator cases for shared code (ca-cvw.39 evaluation, testing-standards rule 1; DEC-0842),
+ * written from the criterion ("a concatenation or interpolating template, untagged or with any
+ * tag, whose own text shows markup fails; static markup with no value, and text that is not
+ * markup, pass"), not the implementation. Edge cases:
+ * - rejected: nested templates (the outer and the inner each report once); markup only after the
+ *   value (`name + "</p>"`); upper-case tags; an HTML comment; a markup template nested inside a
+ *   non-markup template; a local function named `html` (not the framework's); a file in a
+ *   sub-folder of `src/shared`; `+=` with a markup concatenation on its right; a concatenation
+ *   whose dynamic part is a template; the framework's `html` imported into shared code fails
+ *   `verify` too (through `allowed-imports`), so shared code has no way to opt out;
+ * - accepted (false positives that would block legitimate shared code): comparisons and shifts in
+ *   code; generics in type positions; a template literal type that holds markup; regex literals
+ *   and a `RegExp` built from a template (a tag-stripping helper); an escaping helper; a static
+ *   concatenation of literals; inequality text (`${lo} <= x < ${hi}`); a "less than N units"
+ *   label (`<${n}ms`), whose `<` and `ms` are separate text pieces around a value, not a tag;
+ * - not applicable: boundaries, Unicode, order/time, access, repetition (a static rule over one
+ *   file has no such inputs; case is covered by the upper-case tag); `c.html()`/`new Response()`
+ *   cannot occur in shared code (DEC-0842);
+ * - documented limits, not tested as rejections: `.join()` of a literal array, `.concat()`, a
+ *   `let` built up step by step, a function's return value, and a tag name given as a value
+ *   (`<${t}>${x}</${t}>`) (DEC-0839 known limits; see the ca-cvw.39 evaluation).
+ */
+const SHARED_EVAL_FILES: Record<string, string> = {
+  "src/shared/nested.ts": `export const list = (items: readonly string[]): string =>\n  \`<ul>\${items.map((i) => \`<li>\${i}</li>\`).join("")}</ul>\`;\n`,
+  "src/shared/close-only.ts": `export const end = (name: string): string => name + "</p>";\n`,
+  "src/shared/upper.ts": `export const box = (x: string): string => \`<DIV CLASS="x">\${x}</DIV>\`;\n`,
+  "src/shared/comment.ts": `export const note = (x: string): string => \`<!-- \${x} -->\`;\n`,
+  "src/shared/wrapped.ts": `export const msg = (x: string): string => \`note: \${\`<b>\${x}</b>\`}\`;\n`,
+  "src/shared/fake-html.ts": `const html = (s: TemplateStringsArray, ...v: unknown[]): string => s.reduce((a, p, i) => a + p + String(v[i] ?? ""), "");\nexport const p = (name: string): string => html\`<p>\${name}</p>\`;\n`,
+  "src/shared/ui/deep/card.ts": `export const card = (name: string): string => \`<section>\${name}</section>\`;\n`,
+  "src/shared/plus-eq.ts": `export const rows = (items: readonly string[]): string => {\n  let out = "";\n  for (const i of items) out += "<li>" + i + "</li>";\n  return out;\n};\n`,
+  "src/shared/concat-template.ts": `export const cell = (n: number): string => "<td>" + \`\${n.toFixed(2)}\` + "</td>";\n`,
+  "src/shared/fw-html.ts": `import { html } from "${FW}";\nexport const p = (x: string): unknown => html\`<p>\${x}</p>\`;\n`,
+  "src/shared/ok-code.ts": [
+    `export const between = (a: number, lo: number, hi: number): boolean => (lo < a && a < hi) || a <= lo || a >= hi || a > 0;`,
+    `export const shifted = (a: number, b: number): number => (a << b) + (a >> b) + (a >>> b);`,
+    `export function first<T extends Record<string, unknown>>(xs: Array<T>): T | undefined {\n  const m = new Map<string, Array<T>>();\n  m.set("k", xs);\n  return xs[0];\n}`,
+    `export type Tagged<T extends string> = \`<b>\${T}</b>\`;`,
+    `export const strip = (s: string, tag: string): string => s.replace(new RegExp(\`</?\${tag}\\\\b[^>]*>\`, "gi"), "").replace(/<[^>]*>/g, "");`,
+    `export const escapeText = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");`,
+    `export const STATIC = "<p>" + "none" + "</p>";`,
+    `export const range = (lo: number, hi: number): string => \`\${String(lo)} <= x < \${String(hi)}\`;`,
+    "",
+  ].join("\n"),
+  "src/shared/ok-units.ts": `export const latency = (n: number): string => \`<\${String(n)}ms\`;\n`,
+};
+
+describe("[CHECK-AC-001] no-raw-html shared code: evaluator edge cases (DEC-0842)", () => {
+  let app: CheckApp;
+  let diagnostics: CheckDiagnostic[];
+
+  beforeAll(async () => {
+    app = await createCheckApp(SHARED_EVAL_FILES);
+    diagnostics = await app.lint();
+  }, 120_000);
+
+  afterAll(async () => {
+    await app.dispose();
+  });
+
+  const rule = "prototype-framework/no-raw-html";
+  const raw = (file: string): CheckDiagnostic[] => forFile(diagnostics, file).filter((d) => d.rule === rule);
+
+  for (const [file, how, count] of [
+    ["src/shared/nested.ts", /template/, 2],
+    ["src/shared/close-only.ts", /concatenation/, 1],
+    ["src/shared/upper.ts", /template/, 1],
+    ["src/shared/comment.ts", /template/, 1],
+    ["src/shared/wrapped.ts", /template/, 1],
+    ["src/shared/fake-html.ts", /tag other than the framework's html/, 1],
+    ["src/shared/ui/deep/card.ts", /template/, 1],
+    ["src/shared/plus-eq.ts", /concatenation/, 1],
+    ["src/shared/concat-template.ts", /concatenation/, 1],
+  ] as const) {
+    it(`rejects ${file} (${String(count)} report${count === 1 ? "" : "s"}, naming shared code)`, () => {
+      const found = raw(file);
+      expect(found, JSON.stringify(forFile(diagnostics, file))).toHaveLength(count);
+      expect(found.every((d) => how.test(d.message) && /in shared code/.test(d.message)), JSON.stringify(found)).toBe(true);
+    });
+  }
+
+  it("the framework's html imported into shared code still fails verify (allowed-imports), so shared code cannot opt out", () => {
+    const rules = forFile(diagnostics, "src/shared/fw-html.ts").map((d) => d.rule);
+    expect(rules, JSON.stringify(rules)).toContain("prototype-framework/allowed-imports");
+  });
+
+  it("accepts comparisons, shifts, generics, a template literal type, regexes, an escaping helper, static concatenation and inequality text", () => {
+    const file = "src/shared/ok-code.ts";
+    expect(forFile(diagnostics, file), JSON.stringify(forFile(diagnostics, file))).toEqual([]);
+  });
+
+  it("accepts a less-than label around a value (`<${n}ms`): the text pieces on either side of a value are not one tag", () => {
+    const file = "src/shared/ok-units.ts";
+    expect(forFile(diagnostics, file), JSON.stringify(forFile(diagnostics, file))).toEqual([]);
+  });
+});
