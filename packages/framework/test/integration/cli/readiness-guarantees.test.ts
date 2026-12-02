@@ -132,7 +132,17 @@ function envFor(o: Outside, extra: Record<string, string | undefined> = {}): Rec
     ...extra,
   };
 }
+/**
+ * npm 10.9 and later (the one official Node 22 builds bundle) turns on Node's compile cache in
+ * `$TMPDIR/node-compile-cache` every time it runs, so a step that runs npm (`setup`'s
+ * `npm install`, the browser install's `npm exec`) leaves it there. It is npm's, like its package
+ * cache (evaluation WP-18 N-1); `doctor` runs no npm and must not create it.
+ */
+const NPM_COMPILE_CACHE = "node-compile-cache";
+const withoutNpmCompileCache = (t: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(t).filter(([k]) => k !== NPM_COMPILE_CACHE && !k.startsWith(`${NPM_COMPILE_CACHE}/`)));
 const snapOutside = (o: Outside): Record<string, string>[] => [tree(o.home), tree(o.tmp), tree(o.xdg), tree(o.npmCache), tree(o.browsers)];
+/** As `snapOutside`, with npm's compile cache left out of TMPDIR (for the steps that run npm). */
+const snapOutsideNpm = (o: Outside): Record<string, string>[] => [tree(o.home), withoutNpmCompileCache(tree(o.tmp)), tree(o.xdg), tree(o.npmCache), tree(o.browsers)];
 const show = (r: RunResult): string => `exit ${String(r.code)}:\n${r.output.slice(-6000)}`;
 
 /** Values in `.dev.vars` long enough to be recognisable. */
@@ -296,16 +306,17 @@ describe("setup: writes only inside the app; exit statuses", () => {
     expect(first.code, show(first)).toBe(0);
     expect(first.stdout).toMatch(/setup \(dependencies\): installed the dependencies/);
     expect(first.stdout).toMatch(/setup \(local-secrets\): set a random local value for .*apiKey/);
-    const [home, tmp, xdg, , browsers] = snapOutside(o);
+    // Outside the app, only npm's own caches: its package cache and its compile cache in TMPDIR.
+    const [home, tmp, xdg, , browsers] = snapOutsideNpm(o);
     expect([home, tmp, xdg, browsers]).toEqual([before[0], before[1], before[2], before[4]]);
     // `.framework/` is the framework's own scratch folder in the app (git-ignored): loading the app
     // makes and removes a bundle there on every run, which touches only the folder's own time.
     const appTree = (): Record<string, string> => Object.fromEntries(Object.entries(tree(dir)).filter(([k]) => k !== ".framework"));
-    const afterFirst = [appTree(), ...snapOutside(o)];
+    const afterFirst = [appTree(), ...snapOutsideNpm(o)];
     const second = await run(process.execPath, [BIN, "setup"], dir, { env: envFor(o), timeoutMs: TIMEOUT, offline: true });
     expect(second.code, show(second)).toBe(0);
     for (const step of ["dependencies", "local-secrets"]) expect(second.stdout).toContain(`setup (${step}): already done`);
-    expect([appTree(), ...snapOutside(o)]).toEqual(afterFirst);
+    expect([appTree(), ...snapOutsideNpm(o)]).toEqual(afterFirst);
   }, TIMEOUT);
 
   it("exits 1 when the app's setup:app fails, and still ends with the readiness report; with no browser flag nothing is installed", async () => {
@@ -328,6 +339,6 @@ describe("setup: writes only inside the app; exit statuses", () => {
     expect(r.stdout).toMatch(/missing +e2e-ui browser/);
     expect(r.stdout).toContain("setup: readiness now:");
     // Only the flagged location outside the app was touched: home, TMPDIR, XDG are as they were.
-    expect([tree(o.home), tree(o.tmp), tree(o.xdg)]).toEqual([{}, {}, {}]);
+    expect([tree(o.home), withoutNpmCompileCache(tree(o.tmp)), tree(o.xdg)]).toEqual([{}, {}, {}]);
   }, TIMEOUT);
 });
