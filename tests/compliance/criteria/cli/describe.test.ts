@@ -12,11 +12,13 @@
  * value that must never be printed; an app the build refuses (exit 1); a missing values file.
  * Not applicable: concurrency, paging, time.
  */
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cli, scratchCopy, type CommandResult, type ScratchApp } from "../core/support/processes.js";
-import { isLocal, REFERENCE_DIR, runDeployment, uniqueValue } from "../core/support/repo.js";
+import { isLocal, REFERENCE_DIR, REPO_ROOT, runDeployment, uniqueValue } from "../core/support/repo.js";
 import { tag, target } from "../../harness/index.js";
 import { recordDeployOutput } from "../../../../packages/framework/src/cli/commands/smoke.js";
 import { DESCRIBE_SCHEMA } from "../../../../packages/framework/src/cli/describe-schema.js";
@@ -136,6 +138,57 @@ describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app
       expect(d.frameworkRoutes.filter((x) => x.path.startsWith("/api/auth/"))).toEqual([]);
     } finally {
       await none.remove();
+    }
+  });
+
+  // Evaluator (WP-19): no request of any kind, and no secret on either stream, through the package
+  // binary with a Cloudflare token (environment and secrets file), a proxy with credentials and
+  // `.dev.vars` values present, on every stage kind and on the failure paths. Requests are recorded
+  // by criteria/cli/support/record-requests.mjs (fetch, undici and node:http, the Cloudflare API's
+  // and the stage URL's routes alike).
+  it(tag("CLI-AC-015", "sends no request and prints no token, proxy password or .dev.vars value, on every stage kind and failure path"), async () => {
+    const dir = mkdtempSync(join(tmpdir(), "describe-eval-"));
+    try {
+      const token = uniqueValue("cfToken");
+      const fileToken = uniqueValue("cfFileToken");
+      const proxyPassword = uniqueValue("proxyPw");
+      const sessionKey = uniqueValue("sessionKey");
+      const log = join(dir, "requests.log");
+      const secretsFile = join(dir, "cloudflare");
+      writeFileSync(secretsFile, `CLOUDFLARE_API_TOKEN=${fileToken}\nCLOUDFLARE_ACCOUNT_ID=0123abcd\n`, { mode: 0o600 });
+      await copy.write(".dev.vars", `${await copy.read(".dev.vars")}\nSECRET_FRAMEWORK_SESSION_KEY=${sessionKey}\n`);
+      recordDeployOutput(copy.dir, "cloudflare", "test-eval", "https://reference-test-eval.example-sub.workers.dev");
+      const recorder = pathToFileURL(join(REPO_ROOT, "tests", "compliance", "criteria", "cli", "support", "record-requests.mjs")).href;
+      const env = {
+        CLOUDFLARE_API_TOKEN: token,
+        CLOUDFLARE_ACCOUNT_ID: "0123abcd",
+        CLOUDFLARE_SECRETS_FILE: secretsFile,
+        HTTPS_PROXY: `http://user:${proxyPassword}@127.0.0.1:9`,
+        NODE_OPTIONS: `--import=${recorder}`,
+        COMPLIANCE_REQUEST_LOG: log,
+      };
+      const runs: [string[], number][] = [
+        [["--target", "local"], 0],
+        [["--target", "cloudflare", "--stage", "test-eval"], 0],
+        [["--target", "cloudflare", "--stage", "prodcheck"], 0],
+        [["--target", "cloudflare", "--stage", "nosuchstage"], 1],
+        [["--target", "cloudflare", "--stage", "Bad!"], 2],
+      ];
+      for (const [args, status] of runs) {
+        for (const json of [false, true]) {
+          const r = await cli(["describe", ...args, ...(json ? ["--json"] : [])], { cwd: copy.dir, timeoutMs: MS, env });
+          expect(r.status, r.output).toBe(status);
+          for (const secret of [token, fileToken, proxyPassword, sessionKey, secretValue]) expect(r.output, args.join(" ")).not.toContain(secret);
+          if (json) outcomeOf(r);
+        }
+      }
+      const recorded = readFileSync(log, "utf8").split("\n").filter((l) => l !== "");
+      expect(recorded.filter((l) => l === "started").length, "the recorder ran in every process").toBeGreaterThanOrEqual(runs.length * 2);
+      expect(recorded.filter((l) => l !== "started"), "requests sent").toEqual([]);
+      const local = outcomeOf(await describeJson(copy.dir, ["--target", "local"])).description!;
+      expect(local.secrets.find((x) => x.name === "frameworkSessionKey")).toEqual({ name: "frameworkSessionKey", kind: "framework", state: "set" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
