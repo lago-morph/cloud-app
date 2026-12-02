@@ -16,6 +16,8 @@ In a probe test, `inject("prototypeFrameworkProbe")` is `true` under `probe`; th
 - runs signed out: there is no `as()` and no mock sign-in, a `cookie` or `authorization` header is refused, and no cookie from an answer is kept;
 - refuses a body and a URL on another origin, and follows no redirect (a redirect answer is returned as it is).
 
+Send every request of a probe test through the probe client. Plain `fetch` (or any other client) bypasses these checks, and nothing then stops a probe from changing production.
+
 So a probe checks what any visitor can see: the health route (`GET /api/__framework/health` answers 204), open routes, that signed-in routes answer 401 `AUTH.UNAUTHENTICATED`, and headers. Anything that needs a user, an admin, or a write belongs in the smoke test on a `test-` stage.
 
 ## Limits
