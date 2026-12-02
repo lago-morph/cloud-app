@@ -48,6 +48,12 @@ export interface AuthOptions {
   readonly now?: () => number;
   /** Waits before a role-refresh retry (PAR-427); default a timer (tests record the delays). */
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * Further path prefixes where every POST needs the public origin, session or not, as under
+   * `/api/auth/` (DEC-0516). The local runtime passes the test controls' prefix (DEC-0883), so
+   * that path never appears in a cloud bundle.
+   */
+  readonly originRequiredPrefixes?: readonly string[];
 }
 
 export interface AuthParts {
@@ -61,8 +67,6 @@ const ANONYMOUS: CurrentUser = Object.freeze({ level: "anonymous" });
 const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** Every POST under this path needs the public origin, session or not (AUTH-REQ-007, DEC-0516). */
 const AUTH_PREFIX = "/api/auth/";
-/** Every POST to the local test controls needs the public origin too, session or not (CORE-REQ-009, DEC-0883). */
-const TEST_CONTROLS_PREFIX = "/api/__framework/test/";
 
 /** Only codes of this shape are logged (`SQL.UNAVAILABLE`, `SQLITE_ERROR`, ...); never an error's text. */
 const ERROR_CODE = /^[A-Z][A-Z0-9_.]{0,63}$/;
@@ -213,11 +217,11 @@ export function createAuthParts(options: AuthOptions): AuthParts {
       // that carries a session (any session cookie, valid or not, or the mock's fixed login).
       // DEC-0516: and on every POST under /api/auth/, with or without a session, so that no
       // sign-in, sign-up, verification, reset or resend can be submitted from another site.
-      // DEC-0883: likewise every POST under /api/__framework/test/ (the local test controls), so no
-      // other site can reset the local data or move the local clock.
+      // DEC-0883: likewise every POST under a prefix the runtime names (locally, the test controls),
+      // so no other site can reset the local data or move the local clock.
       if (STATE_CHANGING.has(c.req.method)) {
         const authPost = c.req.method === "POST" && c.req.path.startsWith(AUTH_PREFIX);
-        const controlPost = c.req.method === "POST" && c.req.path.startsWith(TEST_CONTROLS_PREFIX);
+        const controlPost = c.req.method === "POST" && (options.originRequiredPrefixes ?? []).some((prefix) => c.req.path.startsWith(prefix));
         const carriesSession = readCookie(c.req.header("cookie"), cookies().session) !== undefined || c.var.user.level !== "anonymous";
         if ((authPost || controlPost || carriesSession) && c.req.header("origin") !== originOf(c)) {
           throw new FrameworkError(
@@ -225,7 +229,7 @@ export function createAuthParts(options: AuthOptions): AuthParts {
             carriesSession
               ? "a state-changing request with a session came from another origin"
               : controlPost
-                ? "a test-control request came from another origin"
+                ? "a request to a framework control came from another origin"
                 : "a login request came from another origin",
           );
         }

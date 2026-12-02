@@ -28,6 +28,9 @@ import { MAX_TIME_MS, type MovableClock } from "./clock.js";
 /** Where the controls live, under `/api` (the reserved `/api/__framework/` prefix). */
 export const TEST_CONTROLS_PATH = "/__framework/test";
 
+/** Every POST under this full path needs the local origin, session or not (DEC-0883; AUTH's forgery check). */
+export const TEST_CONTROLS_PREFIX = `/api${TEST_CONTROLS_PATH}/`;
+
 export interface TestControlsOptions {
   /** The local runtime's clock: `c.var.clock` and AUTH's time read it. */
   readonly clock: MovableClock;

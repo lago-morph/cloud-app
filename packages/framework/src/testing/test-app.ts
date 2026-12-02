@@ -47,6 +47,7 @@ import { registerLocalTransferRoute } from "../files/local/route.js";
 import { assembleStage } from "../targets/stage.js";
 import { startPlatformProxy } from "../targets/local/platform-proxy.js";
 import { createMovableClock } from "../targets/local/clock.js";
+import { TEST_CONTROLS_PREFIX } from "../targets/local/test-controls.js";
 
 /** Options for `createTestApp` (testing.d.ts). */
 export interface TestAppOptions {
@@ -428,6 +429,8 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
     secretValues: () => Object.values(secretEnv),
     requiredFrameworkSecrets: [FRAMEWORK_SECRETS.sessionKey, ...LOCAL_FRAMEWORK_SECRETS],
     cookies: LOCAL_COOKIES,
+    // As locally (DEC-0883): a test that registers the controls gets the same origin rule.
+    originRequiredPrefixes: [TEST_CONTROLS_PREFIX],
     clock: {
       now: clock.now,
       sleep: async (ms) => {

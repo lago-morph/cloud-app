@@ -80,6 +80,8 @@ export interface StageOptions {
   readonly clock?: { readonly now: () => number; readonly sleep?: (ms: number) => Promise<void> };
   /** The stage's real login provider (the auth-app provider, built per request), or the stub in tests. */
   readonly provider?: LoginProvider | ((c: RuntimeContext) => LoginProvider);
+  /** Path prefixes where every POST needs the public origin, session or not (locally the test controls, DEC-0883). */
+  readonly originRequiredPrefixes?: readonly string[];
   /** Further framework routes under `/api` (the local file-transfer route). */
   readonly routes?: (api: Hono<RuntimeEnv>) => void;
 }
@@ -126,6 +128,7 @@ export function assembleStage<C extends ConfigDeclaration, S extends string>(def
     ...(options.cookies === undefined ? {} : { cookies: options.cookies }),
     ...(options.clock === undefined ? {} : { now: options.clock.now }),
     ...(options.clock?.sleep === undefined ? {} : { sleep: options.clock.sleep }),
+    ...(options.originRequiredPrefixes === undefined ? {} : { originRequiredPrefixes: options.originRequiredPrefixes }),
   });
 
   const app = assembleApp(defined, {

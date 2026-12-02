@@ -23,7 +23,7 @@ import { registerLocalTransferRoute } from "../../files/local/route.js";
 import { workerPublicOrigin, workerSecretValues, workerSql, workerStore, type WorkerHandler } from "../cloudflare/bindings.js";
 import { assembleStage } from "../stage.js";
 import { createMovableClock } from "./clock.js";
-import { registerTestControls } from "./test-controls.js";
+import { registerTestControls, TEST_CONTROLS_PREFIX } from "./test-controls.js";
 
 export type { WorkerHandler } from "../cloudflare/bindings.js";
 
@@ -35,6 +35,7 @@ export function createLocalWorker<C extends ConfigDeclaration, S extends string>
   const hono = assembleStage(app, {
     resolved,
     clock: { now: () => clock.now() },
+    originRequiredPrefixes: [TEST_CONTROLS_PREFIX],
     sink: workerOutputSink(),
     publicOrigin: (c) => workerPublicOrigin(c.env),
     sql: workerSql,
