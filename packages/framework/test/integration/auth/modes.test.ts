@@ -217,6 +217,49 @@ describe('auth "app": the app verifies credentials, the framework keeps the sess
   });
 });
 
+describe("signIn input through createTestApp (AUTH-REQ-012)", () => {
+  /** An app whose sign-in route hands the request body to signIn as is (a deliberate app bug, to see the framework's check). */
+  function rawSignInApp(): DefinedApp<{}, never> {
+    return defineApp({
+      name: "authraw",
+      config: {},
+      secrets: [],
+      tables: {},
+      auth: "app",
+      routes: (api) => {
+        api.post("/raw-signin", async (c) => c.json(await c.var.session.signIn((await c.req.json()) as never)));
+        api.get("/raw-signin", async (c) => c.json(await c.var.session.signIn({ id: "alice", level: "user" })));
+      },
+    });
+  }
+
+  it(tag("AUTH-AC-019", "invalid IDs, levels, display names, unknown fields and a GET are CORE.MISCONFIGURED with no cookie; the boundaries are accepted"), async () => {
+    const t = await newApp(rawSignInApp());
+    for (const body of [
+      { id: "", level: "user" },
+      { id: "x".repeat(129), level: "user" },
+      { id: "a b", level: "user" },
+      { id: "..", level: "user" },
+      { id: "%2F", level: "user" },
+      { id: "é", level: "user" },
+      { id: "alice", level: "anonymous" },
+      { id: "alice", level: "user", displayName: "n".repeat(101) },
+      { id: "alice", level: "user", displayName: "a\u0007" },
+      { id: "alice", level: "user", mockLevel: "admin" },
+    ]) {
+      const res = await t.request("/api/raw-signin", post(body));
+      await expectError(res, "CORE.MISCONFIGURED");
+      expect(sessionCookieSet(res), JSON.stringify(body)).toBeUndefined();
+    }
+    const get = await t.request("/api/raw-signin");
+    await expectError(get, "CORE.MISCONFIGURED");
+    expect(sessionCookieSet(get)).toBeUndefined();
+    for (const body of [{ id: "a", level: "user" }, { id: "x".repeat(128), level: "admin", displayName: "n".repeat(100) }]) {
+      expect((await t.request("/api/raw-signin", post(body))).status, JSON.stringify(body).slice(0, 40)).toBe(200);
+    }
+  });
+});
+
 describe("sign-in protections on the public origin (AUTH-REQ-013)", () => {
   it(tag("AUTH-AC-020", "a cross-origin sign-in never reaches the password check: 403 AUTH.REQUEST_FORGERY, no cookie, no-store, and the app's failure counter is untouched"), async () => {
     const t = await newApp(appVerifiedApp());

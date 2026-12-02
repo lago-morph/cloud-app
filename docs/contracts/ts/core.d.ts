@@ -64,7 +64,7 @@ export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S ext
 
 /**
  * How people sign in to the app (docs/components/auth.md AUTH-REQ-011, DEC-0934):
- * - `"cloudflare"` (the default): members of the owner's Cloudflare account, through the account's auth app;
+ * - `"cloudflare"` (the default): members of the owner's cloud account, through the account's auth app;
  * - `"app"`: the app checks its own credentials and calls `c.var.session.signIn`; the framework
  *   issues and keeps the session, the levels, the forgery check and `no-store` (AUTH-REQ-012, AUTH-REQ-013);
  * - `"none"`: no sign-in: no `/api/auth/*` routes (the prefix is free for the app), no mock, no

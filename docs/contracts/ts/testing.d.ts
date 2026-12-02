@@ -53,7 +53,7 @@ export interface TestAppOptions {
    * Use the test-only stub login provider instead of the authentication mock. Logins then
    * go through the real login, callback, user-ID derivation, and level code paths
    * (docs/components/auth.md). Each subject logged in gets an in-memory account, verified and
-   * with no roles. Only for an app with Cloudflare sign-in (`auth` absent or `"cloudflare"`). Default false.
+   * with no roles. Only for an app with account sign-in (`auth` absent or `"cloudflare"`). Default false.
    */
   readonly stubLoginProvider?: boolean;
   /**
@@ -62,7 +62,7 @@ export interface TestAppOptions {
    * authentication mock. Logins then go through `/api/auth/login`, the fake auth app's `/start`,
    * the callback's code redemption, the user-ID derivation and the role refresh
    * (docs/components/auth.md; plan-v0.2.0 §4.1). Mutually exclusive with `stubLoginProvider` and
-   * with `user`. Only for an app with Cloudflare sign-in. Default false.
+   * with `user`. Only for an app with account sign-in (`auth` absent or `"cloudflare"`). Default false.
    */
   readonly authAppLoginProvider?: boolean;
   /**
