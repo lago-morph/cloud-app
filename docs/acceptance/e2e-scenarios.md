@@ -496,6 +496,15 @@ Pass:
 - step 7: signed in just before, anonymous (guards 401) just past;
 - step 8: the failed form shows the app's message and sets no cookie; after the sign-in the browser holds an HttpOnly, SameSite=Lax session cookie that `document.cookie` does not show, and stays signed in after the reload.
 
+#### E2E-053 — Scheduled jobs run on their own
+Verifies: SYS-REQ-031
+Where: Local; cloud (milestone)
+Origin: ai-proposed
+
+Locally, with `dev` running for a copy of the reference app, run `run-schedule heartbeat` twice, then read `GET /api/ref/schedule`; run `run-schedule refFail` (a job that throws), `run-schedule heart` (an undeclared name that is a prefix of a declared one), `run-schedule` with no name, a trigger request without its header, and `run-schedule heartbeat` after `dev` has stopped. On the reference app's Cloudflare test stage, whose values file runs `heartbeat` every minute, wait for the job to fire with no request.
+
+Pass: locally, each `run-schedule heartbeat` exits 0 with a distinct run ID, the API shows the last run, and its log entry in `.logs/` carries that run ID; `refFail` exits 1 with its code and run ID and its error entry names the job; the undeclared name and the missing name exit 2 and run nothing; the headerless trigger is refused; with `dev` stopped the command exits 1 and says to start `dev`. On the cloud, `GET /api/ref/schedule` shows a run on that stage scheduled after the deploy.
+
 #### E2E-089 — A fresh checkout: readiness, one explicit setup, readiness again
 Verifies: SYS-REQ-022, SYS-REQ-029
 Where: Local

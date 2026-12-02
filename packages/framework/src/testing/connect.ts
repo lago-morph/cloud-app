@@ -200,6 +200,9 @@ function connectedApp(c: Connection, user: CurrentUser | undefined): TestApp {
     revokeRole() {
       return Promise.reject(new Error(`revokeRole is not available on a connected stage: ${rolesOnAStage("as(mockUsers.user())")}`));
     },
+    runSchedule() {
+      return Promise.reject(new Error("runSchedule is not available on a connected stage: a deployed stage runs its jobs only on their cron (DEC-0889); run the job in-process with createTestApp"));
+    },
     async dispose() {
       if (disposed) return;
       disposed = true;

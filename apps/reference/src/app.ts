@@ -12,6 +12,7 @@ import { pageRoutes } from "./server/routes/pages";
 import { refRoutes } from "./server/routes/ref";
 import { signInPages, signInRoutes } from "./server/routes/sign-in";
 import { authors, blobs, posts, signinAccounts, signinAttempts, tags } from "./server/schema";
+import { schedules } from "./server/schedules";
 
 /** The compliance reference app (COMPL §2). Its routes are listed in ROUTES.md. */
 export const app = defineApp({
@@ -40,6 +41,7 @@ export const app = defineApp({
     "/status": { "Referrer-Policy": "no-referrer" },
     "/reports/*": { "Referrer-Policy": "same-origin", "X-Content-Type-Options": null },
   },
+  schedules,
 });
 
 export default app;

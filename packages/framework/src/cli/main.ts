@@ -6,7 +6,7 @@
 import { UsageError } from "./args.js";
 import { describeFailure } from "./failure.js";
 import { EXIT, type CliIo, type Command } from "./io.js";
-import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
+import { buildBinding, cloud, cloudflareSetupBinding, devBinding, generateMigrationBinding, resetLocalBinding, runScheduleBinding, secretsBinding, testBinding, upgradeBinding, verifyBinding, versionCheckBinding } from "./wiring.js";
 import { doctorBinding, setupBinding } from "./wiring.js";
 
 export { EXIT, type CliIo, type Command } from "./io.js";
@@ -53,6 +53,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   "setup-account": { summary: "setup-account --target <t>: one-time account setup", run: setupAccountBinding },
   "cloudflare-setup": { summary: "cloudflare-setup: the re-runnable Cloudflare setup (your one token, the account, everything the framework needs on it)", run: cloudflareSetupBinding },
   "check-login": { summary: "check-login --target <t> --stage <s>: automated real-login check on a production stage", run: checkLoginBinding },
+  "run-schedule": { summary: "run-schedule <name>: run one of the app's scheduled jobs now in the running dev server", run: runScheduleBinding },
   "reset-local": { summary: "clear local state (local D1, R2, .logs/ and .mail/)", run: resetLocalBinding },
   "version-check": { summary: "compare the app's framework, its skill copies and npm's latest release; changes nothing", run: versionCheckBinding },
   doctor: { summary: "is this checkout ready for work (Node, dependencies, local secrets, e2e-ui browser, cloud credentials, proxy, the app's own checks)? changes nothing; names the fix for each miss", run: doctorBinding },

@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { FrameworkError } from "../core/errors.js";
+import { cronProblem, SCHEDULE_NAME_PATTERN, SCHEDULE_NAME_RULE, SCHEDULE_OFF } from "../core/schedules.js";
 import type { ConfigValue } from "./keys.js";
 
 /**
@@ -17,6 +18,8 @@ export interface StageConfigFile {
   readonly framework: {
     /** The framework's own email: only the sender's display name (MAIL-REQ-003, DEC-0514). */
     readonly email?: { readonly senderName?: string };
+    /** Per-stage cron of a scheduled job, or `"off"` (CORE-REQ-010, DEC-0887). Names are checked against the app at resolution. */
+    readonly schedules?: Readonly<Record<string, string>>;
     /**
      * The stage's custom domains (PL-15, DEC-0942): Worker custom domains `deploy` attaches, and
      * the one whose `https://` origin is the stage's public origin. Cloud stages only.
@@ -63,6 +66,14 @@ const stageConfig = z.strictObject({
           .optional(),
       })
       .optional(),
+    schedules: z
+      .record(
+        z.string().regex(SCHEDULE_NAME_PATTERN, SCHEDULE_NAME_RULE),
+        z.string().refine((cron) => cron === SCHEDULE_OFF || cronProblem(cron) === undefined, {
+          error: (issue) => `must be "${SCHEDULE_OFF}" or a cron expression: ${cronProblem(issue.input) ?? "invalid"}`,
+        }),
+      )
+      .optional(),
     domains: z
       .strictObject({
         hostnames: z
@@ -99,12 +110,13 @@ export function parseStageConfig(text: string, file: string): StageConfigFile {
   }
   const result = stageConfig.safeParse(data);
   if (!result.success) throw invalid(file, result.error.issues.flatMap(describeIssue));
-  const { email, domains } = result.data.framework;
+  const { email, domains, schedules } = result.data.framework;
   return {
     values: result.data.values,
     framework: {
       ...(email === undefined ? {} : { email: email.senderName === undefined ? {} : { senderName: email.senderName } }),
       ...(domains === undefined ? {} : { domains: { hostnames: [...domains.hostnames], canonical: domains.canonical } }),
+      ...(schedules === undefined ? {} : { schedules }),
     },
   };
 }
@@ -114,6 +126,8 @@ function describeIssue(issue: z.core.$ZodIssue): string[] {
   if (issue.code === "unrecognized_keys") {
     return issue.keys.map((key) => `unknown field "${where === "" ? key : `${where}.${key}`}"`);
   }
+  // A record key that breaks its rule (a job name in `framework.schedules`): the key rule's own message.
+  if (issue.code === "invalid_key") return [`"${where}": ${issue.issues.map((i) => i.message).join("; ")}`];
   return [`"${where}": ${issue.message}`];
 }
 

@@ -47,11 +47,11 @@ export function readStageConfig(deployment: Deployment, read: FileReader): { rea
  */
 export function resolveStageConfig(
   deployment: Deployment,
-  app: { readonly config: ConfigDeclaration; readonly secrets: readonly string[] },
+  app: { readonly config: ConfigDeclaration; readonly secrets: readonly string[]; readonly schedules?: readonly string[] },
   read: FileReader,
 ): ResolvedConfig {
   const { file, config } = readStageConfig(deployment, read);
-  return resolveConfig({ deployment, declaration: app.config, secrets: app.secrets, file, config });
+  return resolveConfig({ deployment, declaration: app.config, secrets: app.secrets, ...(app.schedules === undefined ? {} : { schedules: app.schedules }), file, config });
 }
 
 /** A reader over the app directory on disk. */

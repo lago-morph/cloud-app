@@ -21,10 +21,11 @@ import { LOCAL_COOKIES } from "../../auth/local-cookies.js";
 import { createLocalTicketIssuer } from "../../files/local/tickets.js";
 import { registerLocalTransferRoute } from "../../files/local/route.js";
 import { BINDINGS, workerPublicOrigin, workerSecretValues, workerSql, workerStore, type WorkerHandler } from "../cloudflare/bindings.js";
-import { assembleStage } from "../stage.js";
+import { assembleStage, createStageScheduler, scheduledHandler, type StageOptions } from "../stage.js";
 import { createMovableClock } from "./clock.js";
 import { registerTestControls, TEST_CONTROLS_PREFIX } from "./test-controls.js";
 import { LOCAL_CLIENT_PAGE_HEADER, onPublicOrigin } from "./client-page.js";
+import { registerScheduleTrigger } from "./schedule-trigger.js";
 
 export type { WorkerHandler } from "../cloudflare/bindings.js";
 
@@ -33,7 +34,7 @@ export function createLocalWorker<C extends ConfigDeclaration, S extends string>
   const ticketKey = (c: RuntimeContext) => createFrameworkSecrets({ read: envSecretReader(c.env, target), log: c.var.log, extra: LOCAL_FRAMEWORK_SECRETS }).get(LOCAL_TICKET_KEY);
   // One clock per Worker isolate: it lasts until `dev` restarts or rebuilds (DEC-0879).
   const clock = createMovableClock();
-  const hono = assembleStage(app, {
+  const stageOptions: StageOptions = {
     resolved,
     clock: { now: () => clock.now() },
     originRequiredPrefixes: [TEST_CONTROLS_PREFIX],
@@ -52,13 +53,18 @@ export function createLocalWorker<C extends ConfigDeclaration, S extends string>
     routes: (api) => {
       registerLocalTransferRoute(api, { key: ticketKey });
       registerTestControls(api, { clock, tables: app.definition.tables });
+      // Jobs never run on a cron locally; `run-schedule <name>` triggers one (DEC-0889).
+      registerScheduleTrigger(api, () => scheduler);
     },
     clientPage: () => new Response(null, { status: 200, headers: { [LOCAL_CLIENT_PAGE_HEADER]: "1" } }),
-  });
+  };
+  const hono = assembleStage(app, stageOptions);
+  const scheduler = createStageScheduler(app, stageOptions);
   return {
     fetch: (request, env, ctx) => {
       const origin = env[BINDINGS.publicOrigin];
       return hono.fetch(onPublicOrigin(request, typeof origin === "string" ? origin : undefined), env, ctx as never);
     },
+    scheduled: scheduledHandler(scheduler),
   };
 }

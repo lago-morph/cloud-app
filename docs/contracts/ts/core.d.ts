@@ -146,6 +146,40 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
    * refused with `CORE.MISCONFIGURED`.
    */
   readonly headers?: HeadersOption;
+  /**
+   * Scheduled jobs by name (lowerCamelCase, at most PAR-520 characters), each with its cron and
+   * its handler (CORE-REQ-010). Every deployed stage runs each job on its cron unless the stage's
+   * values file replaces the cron or turns the job off (`framework.schedules`, see
+   * stage-config.schema.json). Locally, jobs run only when triggered (`run-schedule <name>`,
+   * `TestApp.runSchedule`). Optional; default none.
+   */
+  readonly schedules?: Readonly<Record<string, ScheduleDefinition<C, S>>>;
+}
+
+/**
+ * One scheduled job. `cron` is five fields separated by single spaces, in UTC: minute 0-59,
+ * hour 0-23, day of month 1-31, month 1-12 or JAN-DEC, day of week 1-7 or SUN-SAT with
+ * 1 = Sunday (core.md §2 "Scheduled jobs"); the build rejects anything else.
+ */
+export interface ScheduleDefinition<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> {
+  readonly cron: string;
+  /** The job. A throw or rejection is logged as an `error` entry naming the job and the run ID. */
+  readonly run: (job: ScheduleContext<C, S>) => Promise<void> | void;
+}
+
+/**
+ * What a scheduled job's handler gets: the same services as a request handler, without a user
+ * (no one is signed in), plus the job's name, the run ID (written with every log entry of the
+ * run, as a request's ID is) and the time the run was scheduled for.
+ */
+export interface ScheduleContext<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string> extends Services<C, S> {
+  readonly deployment: DeploymentIdentity;
+  /** The job's name, as declared. */
+  readonly name: string;
+  /** Unique per run; log entries of the run carry it as their `requestId`. */
+  readonly runId: string;
+  /** When the platform scheduled this run (a triggered run: when it was triggered). */
+  readonly scheduledTime: Date;
 }
 
 /** The value an app's entry module exports. Target entry points are generated from it. */
