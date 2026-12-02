@@ -8561,3 +8561,53 @@ Origin: owner-approved (G3 Q3-20 (a) new reference files; plan SK-12, SK-05, SK-
 - **Rule 10:** the router's hard rules and "Done means" are unchanged; no testing reference changed.
 - **To reverse:** delete the reference and example, restore LIM-06.
 Item: v0.2.0-rc03 WP-09, bead ca-cvw.28 (pair P-06, `ca-qsy.2.2.17`).
+
+### DEC-0966 — `describe --target <t> --stage <s> [--json]`: a stage's contract from the build and this checkout's records, no request sent
+Origin: owner (plan PL-31 approved at G3; pair P-16 r2; in rc03 per the owner, 2026-12-01) · Status: accepted · Amends: CLI-REQ-001 (command table) · Affects: `packages/framework/src/cli/commands/describe.ts` (new), `packages/framework/src/build/inspect.ts` (`appRoutes`), `packages/framework/src/cli/main.ts`, `apps/template/package.json` (`describe` script), `docs/components/cli.md`, CLI-AC-015
+
+- **Choice:** a command of its own that prints the stage's externally observable contract: public origin and custom domains, sign-in mode, reserved prefixes and the framework's own routes (DEC-0967), the app's routes and methods, the client-page fallback, the headers (defaults with the policy's report-only or enforced state and the stage's storage origin, then the `headers` option by pattern in its order), each job with the stage's cron and its state, and each secret by name, kind and state (DEC-0969).
+- **Sources:** the app's code (loaded as the build loads it, with the build's checks, so an app the build refuses is not described: exit 1), the stage's values file (as the build resolves it), the running `dev` server's record locally and the stage's recorded deploy output on a cloud (DEC-0272), else the values file's canonical domain. It writes no build output and sends no request, so it works offline and on production with no risk; what only the platform knows (a cloud stage's secrets, whether a stage is stopped) is not shown, and a note says where to look.
+- **Route introspection** (`appRoutes`, `build/inspect.ts`): the registration callbacks are called on throwaway routers, as `checkAppRoutes` already does; Hono's route inspection leaves out middleware (a function declaring `next`), so a route's own validators and `use` are not listed, nor a final handler written with a `next` parameter (stated in the code). Each method and path once, in registration order; a `GET` route also answers `HEAD` (said in the text).
+- **Options:** as `smoke`: `--target local` alone or with `--stage local`; a cloud needs `--stage`. A stage name that breaks the rule is a usage error (exit 2), like the cloud commands.
+- **Tests:** unit (`describe.unit.test.ts`, `inspect.unit.test.ts`); integration on the reference app, checked against its ROUTES.md (`test/integration/cli/describe.test.ts`); CLI-AC-015 and E2E-093 (DEC-0970).
+- **Tests changed** (rule 8): `behaviour-changed` (this decision): `packages/framework/src/cli/main.unit.test.ts` "registers every CLI-REQ-001 command" gains `describe`; `tests/compliance/criteria/cli/commands.test.ts` (CLI-AC-001) runs `describe --target local` among the local commands in both forms.
+- **To reverse:** remove the command, its script and `appRoutes`; restore LIM-13.
+Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).
+
+### DEC-0967 — The framework routes `describe` lists, by sign-in mode and stage kind
+Origin: ai-proposed (PL-31 "framework reserved paths") · Status: accepted · Affects: `packages/framework/src/cli/commands/describe.ts` (`frameworkRoutes`), `docs/components/cli.md`
+
+- **Reserved prefixes:** `/api/__framework/*` always, `/api/auth/*` unless the mode is `"none"` (DEC-0934), from `reservedPrefixes`.
+- **Routes:** `GET /api/__framework/health` everywhere; `"cloudflare"`: `GET /api/auth/login`, `GET /api/auth/callback`; `"cloudflare"` and `"app"`: `POST /api/auth/logout`, `GET /api/auth/me`; locally and on test stages, unless the mode is `"none"`: `POST /api/auth/mock-login`; locally only: `GET`/`PUT /api/__framework/files/*`, `GET`/`POST /api/__framework/test/clock`, `POST /api/__framework/test/reset`, `POST /api/__framework/schedules/:name`. A production stage therefore shows no test-only access (P-15).
+- **Why a table, not introspection:** the framework's routes are registered by the target runtimes with their bindings; assembling a runtime to read them would need the stage's bindings. E2E-093 keeps the table honest: every listed route exists on the running server and on a deployed test stage, and an unlisted path in each reserved prefix is `HTTP.NOT_FOUND`.
+- **To reverse:** list the prefixes only.
+Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).
+
+### DEC-0968 — `describe --json`: the command outcome's fields plus `description`, in its own schema until WP-17's contract merges
+Origin: ai-proposed (PL-31 "[--json]"; WP-17's `--json` convention, PR #234, not yet merged) · Status: accepted · Affects: `docs/contracts/schemas/stage-description.schema.json` (new), `packages/framework/src/cli/describe-schema.ts` (new, embedded copy), `packages/framework/src/evidence/schema.ts` (`validateAgainstSchema`, `boolean`: the same lines as WP-17's), `packages/framework/src/cli/commands/describe.ts`
+
+- **Shape:** one object on standard output, human text on standard error, as WP-17's DEC-0950: `schema` (`prototype-framework/command-outcome/1`), `command` (`describe`), `status`, `exitCode`, `target`, `stage`, and `reason` and `message` on failure (codes from DEC-0951: `usage`, `build-failed`, `failed`), plus `description` on success. Maps (headers) are lists of `{ name, value }`, and absent values are left out, so the framework's own schema checker (no `null`, no schema-valued `additionalProperties`) validates it.
+- **Own schema:** `stage-description.schema.json` describes the whole `describe` output, because `command-outcome.schema.json` is not on `main` yet. `describe` handles `--json` itself, so it works whichever of WP-17 and WP-19 merges first. When both are on `main`, the second to merge adds `describe` to the outcome's `command` enum and a `description` property naming this schema, and may route `describe` through WP-17's `jsonMode` (owner's choice; recorded in the PR).
+- **To reverse:** drop `--json` and the schema.
+Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).
+
+### DEC-0969 — Secrets in `describe`: names, kinds and states only; a cloud stage's states are not checked
+Origin: ai-proposed (PL-31; the task's "never secret values, tokens or credentials, only names and states") · Status: accepted · Affects: `packages/framework/src/cli/commands/describe.ts`, `docs/components/cli.md`
+
+- **What is shown:** each declared app secret (`app`, or `generated` when the app declares it generated, SEC-REQ-006) and each framework secret the CLI generates on the target (as `secrets list`, DEC-0855), with its state: locally `set` or `missing` from which `.dev.vars` locations hold a value (the value is never read into the output); on a cloud `not-checked`, with a note naming `secrets list`, because the states live on the platform and `describe` sends no request.
+- **Never shown:** a secret value, a token, a credential. The Cloudflare settings are merged (DEC-0795) only so the default policy can name the account's storage origin, which every response's policy header carries anyway; without an account ID it shows a placeholder and says so.
+- **Origins:** the recorded public origin is printed as `deploy` prints it (a `workers.dev` origin includes the account subdomain; `describe` writes no evidence, so DEC-0086 does not apply).
+- **To reverse:** list names only.
+Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).
+
+### DEC-0970 — Skill: `describe` in `testing/probe.md`, the task-map row, LIM-13 removed; E2E-093 and CLI-AC-015 added
+Origin: owner-approved (G3 Q3-20 (a); plan SK-16 `describe` section, SK-05 probe row text) · Status: accepted · Affects: `skill/reference/testing/probe.md`, `skill/SKILL.md`, `skill/reference/limits.md`, `docs/acceptance/e2e-scenarios.md`, `docs/components/cli.md`, `tests/compliance/e2e/E2E-093-describe.spec.ts` (new), `scripts/ci/path-map.json`
+
+- **Reference:** a "Describing a stage: `describe`" section in `testing/probe.md`: what it prints, that it reads code and records and sends no request (origin unknown until `dev` runs or a deploy from this checkout; cloud secrets `not-checked`), that it never prints a secret, that it describes the code as it is now, and that probe tests can be written from it. Its "Read this when" and stopping condition name it.
+- **Router** (PAR-070): the row becomes "Check a production stage from outside; describe a stage"; the LIM-13 line is removed (net about −22 bytes).
+- **Limits:** LIM-13 ("No description of a stage's contract") is removed from `limits.md` and the router.
+- **E2E-093** (new scenario, Where: Local, cloud): the operator flow with its errors and edge cases; CLI-AC-015 (new criterion). `tests/compliance/harness/catalogue.unit.test.ts` and `tests/compliance/tools/traceability.unit.test.ts` count them (rule 8 `behaviour-changed`, this decision: 33 to 34 scenarios, 161 to 162 criteria, 194 to 196 rows).
+- **Path map:** `describe.unit.test.ts` reads the contract schema; the CLI integration directory reads `apps/reference/ROUTES.md`.
+- **Rule 10:** the router's hard rules and "Done means" are unchanged; `testing/probe.md` gains a section and loosens no testing rule; the reference keeps its "Read this when" and stopping condition.
+- **To reverse:** remove the section, restore the row text and LIM-13; retire E2E-093.
+Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).

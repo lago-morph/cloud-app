@@ -14,14 +14,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 - **Instead:** keep calls to outside services behind a small function of your own and test the rest; a test that needs the real service runs only where it is reachable.
 - **Status:** not planned for 0.2.0.
 
-## LIM-13 No description of a stage's contract
-
-<!-- limit: LIM-13 · removed-by: WP-19 · decisions: DEC-0966..DEC-0973 -->
-
-- **Cannot:** print what a deployed stage offers (its address, routes, reserved paths, sign-in mode) in one command.
-- **Instead:** read `deploy`'s output and the app's code.
-- **Status:** planned for 0.2.0.
-
 ## LIM-14 App names have no dashes
 
 <!-- limit: LIM-14 · permanent -->

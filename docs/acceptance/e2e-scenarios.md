@@ -505,6 +505,25 @@ Locally, with `dev` running for a copy of the reference app, run `run-schedule h
 
 Pass: locally, each `run-schedule heartbeat` exits 0 with a distinct run ID, the API shows the last run, and its log entry in `.logs/` carries that run ID; `refFail` exits 1 with its code and run ID and its error entry names the job; the undeclared name and the missing name exit 2 and run nothing; the headerless trigger is refused; with `dev` stopped the command exits 1 and says to start `dev`. On the cloud, `GET /api/ref/schedule` shows a run on that stage scheduled after the deploy.
 
+#### E2E-093 — Describe a stage's contract with `describe`
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+Someone who does not read the source learns what a stage offers from `describe --json` and checks the running stage against it (PL-31, DEC-0966, DEC-0970). Locally, with `dev` running for a copy of the reference app:
+1. run `describe --target local --json`; request every framework route it lists, signed out and without `Origin`, an unlisted path inside each reserved prefix, and a listed page route; request `/status`, `/api/ref/config` and `/reports/q3` and compare their headers with the description;
+2. stop `dev` and run `describe` again.
+
+On the run's reference test stage: run `describe --target <t> --stage <test stage> --json` where the harness deployed it from, request the health route, the listed mock sign-in, `/status` and `/reports/q3`.
+
+Expected errors: `--target local --stage prod` is a usage mistake (exit 2, outcome `usage-error`, reason `usage`); a production stage without its values file exits 1 (outcome `failed`, reason `build-failed`).
+
+Pass:
+- every `--json` run prints one object on standard output that validates against `stage-description.schema.json`;
+- step 1: the described public origin is the dev server's; no listed framework route answers the router's `HTTP.NOT_FOUND`, and each unlisted reserved path does; the page route answers 200; each response carries exactly the headers the description's defaults and patterns give for its path (`/status` the exact pattern, `/reports/*` with a default removed, `/api/ref/config` the defaults and `/*` only);
+- step 2: exit 0, the origin unknown, and a note saying to start `dev`;
+- on the test stage: the described origin is the stage's, health answers 204, the listed mock sign-in exists, and the headers match as locally.
+
 ## Retired scenarios
 
 A retired scenario is kept here for the record, outside any `####` heading and with no `Where:` line, so the compliance catalogue no longer expects it. Its ID is never reused (CONVENTIONS §2, §4). E2E-019 is retired (DEC-0804). v0.2.0 rewrote E2E-005…E2E-008 in place for sign-in through the auth app and removed their password, mail and `admins` clauses: E2E-005's mock-only cloud run, E2E-006's test-mail route and sign-in page, E2E-007's sign-up, `mail last` and `admins grant`/`revoke` steps on `prodcheck`, and E2E-008's eight password and mail steps of `check-login` (DEC-0753, DEC-0754).
