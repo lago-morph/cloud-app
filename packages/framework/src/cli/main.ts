@@ -27,6 +27,9 @@ const probeBinding: Command = cloud("probe", async (env) => {
   return withCloudProcessCheck(await probe(), env, "probe");
 });
 
+/** `describe` (PL-31, DEC-0966): sends no request; on Cloudflare the secrets file gives only the account ID for the storage origin. */
+const describeBinding: Command = cloud("describe", async (env) => (await import("./commands/describe.js")).describeBinding(env));
+
 /** The cloud commands (D-05), each bound through `cloud` (the secrets file, DEC-0795). */
 const deployBinding: Command = cloud("deploy", async (env) => (await import("./commands/deploy.js")).deployBinding(env));
 const removeBinding: Command = cloud("remove", async (env) => (await import("./commands/remove.js")).removeBinding(env));
@@ -45,6 +48,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   deploy: { summary: "deploy --target <t> --stage <s> [--start]: deploy a stage (a stopped stage stays stopped unless --start)", run: deployBinding },
   smoke: { summary: "smoke --target <t> --stage <s>: run the app's smoke tests against a stage", run: smokeBinding },
   probe: { summary: "probe --target <t> --stage <s>: run the app's probe tests against any stage, production included (GET and HEAD only, signed out)", run: probeBinding },
+  describe: { summary: "describe --target <t> --stage <s> [--json]: what a stage offers from outside (origin, routes, reserved paths, headers, sign-in, schedules, secret names and states), from the app and this checkout's records; sends no request", run: describeBinding },
   remove: { summary: "remove --target <t> --stage <s> [--confirm-production <s>]: remove a stage (a production stage is backed up first)", run: removeBinding },
   stop: { summary: "stop --target <t> --stage <s>: stop a stage; deploy leaves it stopped", run: stopBinding },
   start: { summary: "start --target <t> --stage <s>: start a stopped stage", run: startBinding },

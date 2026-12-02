@@ -17,6 +17,7 @@
     "deploy": "prototype-framework deploy",
     "smoke": "prototype-framework smoke",
     "probe": "prototype-framework probe",
+    "describe": "prototype-framework describe",
     "remove": "prototype-framework remove",
     "stop": "prototype-framework stop",
     "start": "prototype-framework start",
