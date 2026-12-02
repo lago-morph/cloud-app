@@ -7,10 +7,11 @@
  *
  * `secrets list --target <t> --stage <s>` (SEC-REQ-007, DEC-0855): each declared secret and each
  * generated framework secret, set or missing, never a value (`list-command.ts`). Locally it reads
- * `.dev.vars`; on a cloud the stage's secret names. Exit status 0 whatever is missing.
+ * `.dev.vars`; on a cloud the stage's secret names, and only the framework secrets `deploy` generates
+ * for the app's sign-in mode (DEC-0937). Exit status 0 whatever is missing.
  */
 import { secretLocation } from "../../config/secret-locations.js";
-import { localSetNames, parseSecretsListArgs, secretsListReport, secretsListRows } from "../../secrets/list-command.js";
+import { localSetNames, parseSecretsListArgs, secretsListReport, secretsListRows, type SecretsAuthMode } from "../../secrets/list-command.js";
 import { declaredSecretNames } from "../../secrets/names.js";
 import type { SecretDeclaration } from "../../secrets/public.js";
 import { checkSettableName, parseSecretsSetArgs, readSecretValue, SecretsSetUsageError } from "../../secrets/set-command.js";
@@ -23,6 +24,11 @@ import type { CloudSecrets } from "./secrets-cloud.js";
 export interface SecretsDeps {
   /** The secrets the app in `appDir` declares: names and generated entries. */
   loadDeclaredSecrets(appDir: string): Promise<readonly SecretDeclaration[]>;
+  /**
+   * The app's sign-in mode (`authModeOf`), which decides the framework secrets a cloud stage gets
+   * (DEC-0937). Without it, `"cloudflare"`.
+   */
+  loadAuthMode?(appDir: string): Promise<SecretsAuthMode>;
   setLocalSecret(appDir: string, name: string, value: string): Promise<void>;
   /** The `.dev.vars` locations in `appDir` that hold a non-empty value (never the values). */
   listLocalSecrets(appDir: string): Promise<ReadonlySet<string>>;
@@ -58,10 +64,12 @@ async function list(deps: SecretsDeps, args: readonly string[], io: CliIo): Prom
     if (refused !== undefined) return refused;
   }
   const declared = await deps.loadDeclaredSecrets(io.cwd);
+  const authMode = target === "local" ? undefined : await deps.loadAuthMode?.(io.cwd);
   const set = target !== "local" && deps.cloud !== undefined ? await deps.cloud.list(io.cwd, target, stage) : localSetNames(declared, await deps.listLocalSecrets(io.cwd));
-  io.stdout(`${secretsListReport({ target, stage, declared, set }).join("\n")}\n`);
+  const input = { target, stage, declared, set, ...(authMode === undefined ? {} : { authMode }) };
+  io.stdout(`${secretsListReport(input).join("\n")}\n`);
   // `--json` (CLI-REQ-009): states and names only; `missingSecrets` are the owner's to set (generated ones are written for them).
-  const rows = secretsListRows({ target, stage, declared, set });
+  const rows = secretsListRows(input);
   report(io, { secrets: rows, missingSecrets: rows.filter((r) => r.kind === "app" && r.state === "missing").map((r) => r.name) });
   return EXIT.ok;
 }

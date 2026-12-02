@@ -8798,3 +8798,13 @@ Origin: owner-approved (G3 Q3-20 (a); plan SK-16 `describe` section, SK-05 probe
 - **Rule 10:** the router's hard rules and "Done means" are unchanged; `testing/probe.md` gains a section and loosens no testing rule; the reference keeps its "Read this when" and stopping condition.
 - **To reverse:** remove the section, restore the row text and LIM-13; retire E2E-093.
 Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).
+
+### DEC-0971 — `secrets list` on a cloud lists the framework secrets `deploy` generates for the app's sign-in mode
+Origin: ai-proposed (WP-19 evaluation N-1; bead ca-cvw.49) · Status: accepted · Builds on: DEC-0855, DEC-0937, DEC-0969 · Affects: SEC-REQ-007, `docs/components/secrets.md` §2 "Status", `packages/framework/src/secrets/list-command.ts`, `packages/framework/src/cli/commands/secrets.ts`, `packages/framework/src/cli/wiring.ts`
+
+- **Rule:** on a cloud target, `secrets list` (text and `--json`) lists the framework secrets of `cloudGeneratedFrameworkSecrets(authMode)`, the rule deploy's step 5 and `describe` use: no `frameworkSessionKey` for an app with `auth: "none"`. Before, it always listed the session key, so such an app showed it as missing forever.
+- **How it knows:** the CLI wiring loads the app once and passes its declarations and `authModeOf(definition)`; without a sign-in mode the list is the default (`"cloudflare"`).
+- **Unchanged:** locally the list stays `dev`'s (`frameworkSessionKey`, `frameworkLocalTicketKey`) in every mode, as `dev`, the local setup and `describe` generate and list them; `secrets set` still accepts every framework name (a stage that had a session key keeps it, DEC-0937). No value is read or printed.
+- **Tests:** added only (no once-green test changed).
+- **To reverse:** list the session key on every cloud stage again.
+Item: v0.2.0-rc03, bead ca-cvw.49.

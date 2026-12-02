@@ -4,12 +4,14 @@
  * value. The caller reads which secrets are set: locally the non-empty assignments in `.dev.vars`,
  * on a cloud the stage's secret names (Cloudflare lists names only). The framework secrets that
  * `deploy` copies from the account (the R2 signing credential, which may be a Secrets Store
- * binding instead of a secret) are not listed. Workers-compatible (no Node APIs).
+ * binding instead of a secret) are not listed. On a cloud the list is `deploy`'s, shared with it and
+ * with `describe`: no session key for an app with no sign-in (DEC-0937, DEC-0969). Workers-compatible
+ * (no Node APIs).
  */
 import { secretLocation } from "../config/secret-locations.js";
 import type { Target } from "../core/identity.js";
 import { DEV_GENERATED_SECRETS } from "./local-names.js";
-import { declaredSecretNames, FRAMEWORK_SECRETS, generatedSecrets } from "./names.js";
+import { cloudGeneratedFrameworkSecrets, declaredSecretNames, generatedSecrets } from "./names.js";
 import type { SecretDeclaration } from "./public.js";
 import { SecretsSetUsageError } from "./set-command.js";
 
@@ -44,9 +46,15 @@ export function parseSecretsListArgs(args: readonly string[]): SecretsListArgs {
   return { target: target as Target, stage };
 }
 
-/** The framework secrets the CLI generates on each target: `dev` locally, `deploy` on a cloud. */
-function generatedFrameworkSecrets(target: Target): readonly string[] {
-  return target === "local" ? DEV_GENERATED_SECRETS : [FRAMEWORK_SECRETS.sessionKey];
+/** The app's sign-in mode, which decides the cloud's generated framework secrets (DEC-0937). */
+export type SecretsAuthMode = "cloudflare" | "app" | "none";
+
+/**
+ * The framework secrets the CLI generates on each target: `dev` locally (in every sign-in mode),
+ * `deploy` on a cloud (`cloudGeneratedFrameworkSecrets`, the rule deploy's step 5 and `describe` use).
+ */
+function generatedFrameworkSecrets(target: Target, authMode: SecretsAuthMode | undefined): readonly string[] {
+  return target === "local" ? DEV_GENERATED_SECRETS : cloudGeneratedFrameworkSecrets(authMode);
 }
 
 /** What `secrets list` reports per secret, for `--json` (CLI-REQ-009): name, set or missing, and whose it is. Never a value. */
@@ -61,6 +69,8 @@ export interface SecretsListInput {
   readonly stage: string;
   readonly declared: readonly SecretDeclaration[];
   readonly set: ReadonlySet<string> | null;
+  /** The app's sign-in mode (default `"cloudflare"`): under `"none"` a cloud stage gets no session key (DEC-0937). */
+  readonly authMode?: SecretsAuthMode;
 }
 
 /** The report's rows in its order: app secrets in declaration order, then the generated framework secrets. */
@@ -69,7 +79,7 @@ export function secretsListRows(input: SecretsListInput): SecretsListRow[] {
   const state = (name: string): SecretsListRow["state"] => (input.set?.has(name) === true ? "set" : "missing");
   return [
     ...declaredSecretNames(input.declared).map((name) => ({ name, state: state(name), kind: generated.has(name) ? ("generated" as const) : ("app" as const) })),
-    ...generatedFrameworkSecrets(input.target).map((name) => ({ name, state: state(name), kind: "framework" as const })),
+    ...generatedFrameworkSecrets(input.target, input.authMode).map((name) => ({ name, state: state(name), kind: "framework" as const })),
   ];
 }
 
@@ -89,7 +99,7 @@ export function secretsListReport(input: SecretsListInput): string[] {
       if (bytes === undefined) return { name, set, what: set ? "app secret" : `app secret; set it with: secrets set ${name} --target ${target} --stage ${stage}` };
       return { name, set, what: `app secret, generated (${bytes} random bytes)${set ? "" : ` by the next ${generator}`}` };
     }),
-    ...generatedFrameworkSecrets(target).map((name) => {
+    ...generatedFrameworkSecrets(target, input.authMode).map((name) => {
       const set = input.set?.has(name) === true;
       return { name, set, what: `framework secret, generated${set ? "" : ` by the next ${generator}`}` };
     }),
@@ -104,6 +114,6 @@ export function secretsListReport(input: SecretsListInput): string[] {
 
 /** The logical names among `declared` and the target's generated framework secrets whose local location is in `locations`. */
 export function localSetNames(declared: readonly SecretDeclaration[], locations: ReadonlySet<string>): ReadonlySet<string> {
-  const names = [...declaredSecretNames(declared), ...generatedFrameworkSecrets("local")];
+  const names = [...declaredSecretNames(declared), ...generatedFrameworkSecrets("local", undefined)];
   return new Set(names.filter((name) => locations.has(secretLocation("local", name))));
 }
