@@ -4,22 +4,21 @@
  * assertion on a status 0 says which hop broke and why: a reset, a timeout, a closed page.
  *
  * The text goes into assertion messages, which reach the public CI job log and the test's report.
- * Free text cannot be filtered safely (the ca-cvw.43 evaluation, B-1 to B-4 and R-1 to R-3:
- * Playwright's call log lists every header, cookies included, and a message line can hold a JWT,
- * a bare cookie value or look-alike characters). So nothing is kept unless it matches a strict
- * shape:
- * - the error's name, and its `code`, `errno` and `syscall` fields (`[A-Z0-9_]`, a short word or
- *   a number);
+ * Free text cannot be filtered safely (the ca-cvw.43 evaluation, B-1 to B-4, R-1 to R-3 and S-1
+ * to S-3: Playwright's call log lists every header, cookies included, and a message can hold a
+ * JWT, a cookie value, a PIN or an opaque path segment). So only closed allowlists are kept:
+ * - the error's name, and its `code`, `errno` and `syscall` fields when they are known values
+ *   (`CODES`, `SYSCALLS`, a negative errno);
  * - from the first line of its message only (cut at any line separator, control characters
- *   removed): words that are short plain ASCII words, known error codes (`ECONNRESET`,
- *   `ERR_…`, `net::ERR_…`), small numbers (`30000ms`), dotted identifiers (`route.fetch`), and
- *   paths whose segments are plain words, numbers or UUIDs (a URL is reduced to its path, and its
- *   query, fragment and userinfo are dropped). Every other word becomes `…`;
- * - a fixed category (`connection reset`, `timeout`, `target closed`, …) chosen by known message
- *   patterns, written as the constant, never the matched text (except a `net::ERR_…` code);
+ *   removed): words of the fixed vocabulary those errors use (`VOCABULARY`), known codes, known
+ *   dotted names (`route.fetch`), durations (`30000ms`) and paths. Every other word becomes `…`;
+ * - in a path (a URL is reduced to its path; query, fragment and userinfo are dropped), only
+ *   route words, numbers of up to 4 digits and canonical UUIDs; any other segment becomes `…`.
+ *   `describeRecorded` applies the same rule to the recorded path;
+ * - a fixed category (`connection reset`, `timeout`, `connection refused`, `target closed`, …)
+ *   chosen by known message patterns, written as the constant, never the matched text;
  * - stack frames whose location is a plain ASCII file path, as `file:line:col`;
- * - the name and fields of each cause (up to 3 deep), never their messages.
- * The method and path of the request come from the Recorder itself (`describeRecorded`).
+ * - the name and known fields of each cause (up to 3 deep), never their messages.
  */
 
 const MAX_FRAMES = 10;
@@ -30,25 +29,53 @@ const LINE_END = /[\r\n\u000b\u000c\u0085\u2028\u2029]/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
-/** Known errno codes kept as words of a message (an all-caps word is otherwise dropped). */
-const ERRNO = new Set(["ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ENETDOWN", "EADDRINUSE", "EPROTO", "ENOENT", "EACCES", "EMFILE"]);
+/** Network error codes of Node, undici and Chromium (Playwright's `net::` errors). */
+const NET_ERRORS = [
+  "ERR_CONNECTION_RESET", "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_ABORTED", "ERR_CONNECTION_FAILED", "ERR_CONNECTION_TIMED_OUT",
+  "ERR_TIMED_OUT", "ERR_EMPTY_RESPONSE", "ERR_FAILED", "ERR_ABORTED", "ERR_NAME_NOT_RESOLVED", "ERR_INTERNET_DISCONNECTED", "ERR_ADDRESS_UNREACHABLE",
+  "ERR_NETWORK_CHANGED", "ERR_INCOMPLETE_CHUNKED_ENCODING", "ERR_CONTENT_LENGTH_MISMATCH", "ERR_SOCKET_NOT_CONNECTED", "ERR_PROXY_CONNECTION_FAILED",
+  "ERR_HTTP2_PROTOCOL_ERROR", "ERR_INVALID_RESPONSE",
+] as const;
+const CODES = new Set<string>([
+  "ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ENETDOWN", "EADDRINUSE",
+  "EADDRNOTAVAIL", "EPROTO", "ENOENT", "EACCES", "EMFILE", "ECANCELED",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_ABORTED", "UND_ERR_CLOSED", "UND_ERR_DESTROYED",
+  "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH", "UND_ERR_RES_CONTENT_LENGTH_MISMATCH", "UND_ERR_INFO", "UND_ERR_RESPONSE_STATUS_CODE", "UND_ERR_NOT_SUPPORTED",
+  "ERR_STREAM_PREMATURE_CLOSE", "ERR_SOCKET_CLOSED", "ERR_SOCKET_CONNECTION_TIMEOUT", "ERR_HTTP_HEADERS_SENT", "ERR_STREAM_DESTROYED", "ABORT_ERR",
+  ...NET_ERRORS,
+  ...NET_ERRORS.map((code) => `net::${code}`),
+]);
+const SYSCALLS = new Set(["connect", "read", "write", "writev", "getaddrinfo", "open", "close", "shutdown", "socket", "bind", "listen"]);
+/** Dotted names Playwright and Node put at the start of their error messages. */
+const DOTTED = new Set([
+  "route.fetch", "route.fulfill", "route.abort", "route.continue", "route.fallback", "apiRequestContext.fetch", "apiRequestContext._wrapApiCall",
+  "apiResponse.text", "apiResponse.body", "apiResponse.json", "response.text", "response.body", "page.route", "browserContext.route",
+]);
+/** The words of the network, timeout and closed-target errors of Node, undici and Playwright. */
+const VOCABULARY = new Set([
+  "socket", "hang", "up", "read", "write", "connect", "getaddrinfo", "timeout", "timed", "out", "exceeded", "waiting", "while", "after", "before", "for",
+  "at", "on", "in", "to", "from", "of", "by", "with", "the", "a", "an", "is", "was", "has", "have", "been", "be", "not", "no", "or", "and", "other", "side",
+  "target", "page", "context", "browser", "closed", "close", "crashed", "disconnected", "request", "response", "fetch", "failed", "failure", "error", "aborted",
+  "abort", "reset", "refused", "connection", "network", "premature", "unexpected", "end", "ended", "terminated", "destroyed", "body", "headers", "stream",
+  "pending", "cancelled", "canceled", "interrupted", "lost", "operation", "this", "already", "handled", "route", "server", "client", "hung",
+  "get", "post", "put", "patch", "delete", "head", "options",
+]);
+const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 
-const WORD = /^(?:[a-z]{1,14}|[A-Z][a-z]{1,14}|[A-Z]{1,6})$/;
-const CODE = /^(?:net::)?ERR_[A-Z_]{2,40}$/;
-const NUMBER = /^\d{1,6}(?:ms|s)?$/;
-const IDENTIFIER = /^_?[A-Za-z]{1,24}\._?[A-Za-z]{1,24}$/;
-const SEGMENT = /^(?:[A-Za-z]{1,30}(?:[-_][A-Za-z]{1,30}){0,4}|\d{1,12}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DURATION = /^\d{1,6}ms$/;
+const SEGMENT = /^(?:[a-z][a-z-]{0,19}|[A-Z][a-z-]{0,19}|[A-Za-z]|\d{1,4}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const PATH_CHARS = /^\/?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
 
 /** Fixed categories, by known message patterns. Only the constant is written. */
 const CATEGORIES: readonly (readonly [RegExp, string])[] = [
-  [/ECONNRESET|socket hang up|connection reset/i, "connection reset"],
-  [/ECONNREFUSED|connection refused/i, "connection refused"],
-  [/ECONNABORTED|\baborted\b/i, "aborted"],
-  [/ETIMEDOUT|timeout|timed out/i, "timeout"],
+  [/ECONNRESET|socket hang up|connection reset|ERR_CONNECTION_RESET|UND_ERR_SOCKET/i, "connection reset"],
+  [/ECONNREFUSED|connection refused|ERR_CONNECTION_REFUSED/i, "connection refused"],
+  [/ECONNABORTED|\baborted\b|ERR_ABORTED|UND_ERR_ABORTED/i, "aborted"],
+  [/ETIMEDOUT|timeout|timed out|TIMED_OUT/i, "timeout"],
   [/(?:target|page|context|browser)(?: page, context or browser)?(?: has been)? closed/i, "target closed"],
   [/EPIPE|broken pipe/i, "broken pipe"],
-  [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, "name resolution failed"],
+  [/ENOTFOUND|EAI_AGAIN|getaddrinfo|ERR_NAME_NOT_RESOLVED/i, "name resolution failed"],
+  [/net::ERR_/, "browser network error"],
 ];
 
 function firstLine(text: string): string {
@@ -56,7 +83,16 @@ function firstLine(text: string): string {
   return (withoutEscapes.split(LINE_END)[0] ?? "").replace(CONTROL, " ");
 }
 
-/** A URL or path reduced to its path, each segment kept only if plain; undefined if not a path. */
+/** A path with every segment that is not a route word, a short number or a UUID replaced by `…`. */
+function safeSegments(path: string): string {
+  const end = path.search(/[?#]/);
+  return (end === -1 ? path : path.slice(0, end))
+    .split("/")
+    .map((segment, i) => (i === 0 || segment === "" || SEGMENT.test(segment) ? segment : "…"))
+    .join("/");
+}
+
+/** A URL or path reduced to its safe path; undefined if `token` is not a path. */
 function safePath(token: string): string | undefined {
   let t = token;
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(t);
@@ -66,13 +102,7 @@ function safePath(token: string): string | undefined {
     if (slash === -1) return undefined;
     t = rest.slice(slash);
   }
-  if (!t.startsWith("/")) return undefined;
-  const end = t.search(/[?#]/);
-  if (end !== -1) t = t.slice(0, end);
-  return t
-    .split("/")
-    .map((segment, i) => (i === 0 || segment === "" || SEGMENT.test(segment) ? segment : "…"))
-    .join("/");
+  return t.startsWith("/") ? safeSegments(t) : undefined;
 }
 
 function safeWord(token: string): string {
@@ -81,7 +111,8 @@ function safeWord(token: string): string {
   if (/[^\x21-\x7e]/.test(core)) return "…";
   const path = safePath(core);
   if (path !== undefined) return `${open}${path}${close}`;
-  if (WORD.test(core) || ERRNO.has(core) || CODE.test(core) || NUMBER.test(core) || IDENTIFIER.test(core) || (core === "" && (open !== "" || close !== ""))) return `${open}${core}${close}`;
+  const known = (/^[A-Za-z]{1,20}$/.test(core) && VOCABULARY.has(core.toLowerCase())) || CODES.has(core) || DOTTED.has(core) || DURATION.test(core);
+  if (known || (core === "" && (open !== "" || close !== ""))) return `${open}${core}${close}`;
   return "…";
 }
 
@@ -96,17 +127,13 @@ function safeName(error: Error): string {
   return /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(name) ? name : "Error";
 }
 
-/** `code`, `errno` and `syscall`, when each has a strict shape. */
+/** `code`, `errno` and `syscall`, only when each is a known value. */
 function fields(error: unknown): string {
   const e = (error ?? {}) as { code?: unknown; errno?: unknown; syscall?: unknown };
   const kept: string[] = [];
-  const field = (label: string, value: unknown): void => {
-    if (typeof value === "number" && Number.isInteger(value) && Math.abs(value) < 100_000) kept.push(`${label} ${String(value)}`);
-    else if (typeof value === "string" && (/^[A-Z0-9_]{1,40}$/.test(value) || /^[A-Za-z]{1,12}$/.test(value))) kept.push(`${label} ${value}`);
-  };
-  field("code", e.code);
-  field("errno", e.errno);
-  field("syscall", e.syscall);
+  if (typeof e.code === "string" && CODES.has(e.code)) kept.push(`code ${e.code}`);
+  if (typeof e.errno === "number" && Number.isInteger(e.errno) && e.errno < 0 && e.errno > -10_000) kept.push(`errno ${String(e.errno)}`);
+  if (typeof e.syscall === "string" && SYSCALLS.has(e.syscall)) kept.push(`syscall ${e.syscall}`);
   return kept.length === 0 ? "" : ` (${kept.join(", ")})`;
 }
 
@@ -129,8 +156,8 @@ function category(error: unknown): string | undefined {
     e = e instanceof Error ? e.cause : undefined;
   }
   const all = texts.join("\n");
-  const net = /net::(ERR_[A-Z_]{2,40})\b/.exec(all);
-  if (net !== null) return `net::${net[1] ?? ""}`;
+  const net = /net::(ERR_[A-Z0-9_]{2,40})/.exec(all);
+  if (net !== null && CODES.has(net[1] ?? "")) return `net::${net[1] ?? ""}`;
   return CATEGORIES.find(([pattern]) => pattern.test(all))?.[1];
 }
 
@@ -150,8 +177,8 @@ export function describeFetchError(error: unknown): string {
   return lines.join("\n");
 }
 
-/** A recorded request as `METHOD /path STATUS`, the path without its query, plus the kept error. */
+/** A recorded request as `METHOD /path STATUS` (safe path segments only), plus the kept error. */
 export function describeRecorded(r: { readonly method: string; readonly path: string; readonly status: number; readonly error?: string }): string {
-  const end = r.path.search(/[?#]/);
-  return `${r.method} ${end === -1 ? r.path : r.path.slice(0, end)} ${String(r.status)}${r.error === undefined ? "" : ` (no response: ${r.error})`}`;
+  const method = METHODS.has(r.method) ? r.method : "…";
+  return `${method} ${safeSegments(r.path)} ${String(r.status)}${r.error === undefined ? "" : ` (no response: ${r.error})`}`;
 }
