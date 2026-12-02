@@ -16,6 +16,9 @@
  * - text: `NO_PROXY` forms: a leading-dot domain (subdomains direct, a mere suffix not), `*` (all
  *   direct), an entry with a port (other ports still proxied), upper-case entries, entries separated
  *   by spaces; lower-case `no_proxy` alone; loopback `[::1]` direct;
+ * - re-evaluation: every unset/blank/set combination of the upper- and lower-case HTTPS and HTTP
+ *   variables, and `NO_PROXY=*` / `no_proxy=*`: the command and a Node child it starts with
+ *   `childProxyEnvironment` go to the same proxy (or none);
  * - not applicable: boundaries (no sizes), order and time, access, repetition (one dispatcher per
  *   process; installing twice is the unit test's).
  */
@@ -219,4 +222,89 @@ describe(tag(["CLI-AC-011"], "declared proxy: NO_PROXY forms (evaluator)"), () =
       await new Promise<void>((resolve) => v6.close(() => resolve()));
     }
   });
+});
+
+describe(tag(["CLI-AC-011"], "declared proxy: the command and its Node children pick the same proxy (evaluator, re-evaluation)"), () => {
+  // Two real proxies: "A" is given in the upper-case variables, "B" in the lower-case ones.
+  let lowerProxy: ForwardProxy;
+  beforeAll(async () => {
+    lowerProxy = await startForwardProxy({});
+  });
+  afterAll(async () => {
+    await lowerProxy.stop();
+  });
+
+  type Slot = "unset" | "blank" | "set";
+  const SLOTS: readonly Slot[] = ["unset", "blank", "set"];
+  /** `NAME`/`name` filled per slot: `set` gives the upper-case variable proxy A and the lower-case one proxy B. */
+  function pair(name: string, upper: Slot, lower: Slot): Record<string, string | undefined> {
+    const fill = (slot: Slot, url: string): string | undefined => (slot === "unset" ? undefined : slot === "blank" ? "" : url);
+    return { [name.toUpperCase()]: fill(upper, proxy.url), [name.toLowerCase()]: fill(lower, lowerProxy.url) };
+  }
+
+  /**
+   * Runs a Node program as the CLI process would be (only `env`'s proxy variables, the dispatcher
+   * installed by `installDeclaredProxy(process.env)`), fetching `https://parent-s.invalid/` and
+   * `http://parent-h.invalid/`; it then starts a Node child with `childProxyEnvironment(process.env)`
+   * added, as smoke does for its workers, which fetches `child-s`/`child-h`. Returns, for parent and
+   * child, which proxy (A, B or none) each scheme went to.
+   */
+  async function routes(env: Record<string, string | undefined>): Promise<{ parent: string[]; child: string[] }> {
+    const proxyJs = join(import.meta.dirname, "../../../dist/cli/proxy.js");
+    const childProgram = 'for (const u of ["https://child-s.invalid/", "http://child-h.invalid/"]) await fetch(u).catch(() => {});';
+    const program = [
+      `const { installDeclaredProxy, childProxyEnvironment } = await import(${JSON.stringify(proxyJs)});`,
+      'const { spawn } = await import("node:child_process");',
+      "installDeclaredProxy(process.env);",
+      'for (const u of ["https://parent-s.invalid/", "http://parent-h.invalid/"]) await fetch(u).catch(() => {});',
+      `await new Promise((r) => spawn(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(childProgram)}], { env: { ...process.env, ...childProxyEnvironment(process.env) }, stdio: "ignore" }).on("exit", r));`,
+    ].join("\n");
+    const base: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(https?|no|all)_proxy$/i.test(k) && k !== "NODE_USE_ENV_PROXY") base[k] = v;
+    for (const [k, v] of Object.entries(env)) if (v !== undefined) base[k] = v;
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", program], { env: base, stdio: "ignore" });
+      child.on("error", reject);
+      child.on("exit", () => resolve());
+    });
+    const entries = [...(await proxy.log()).map((e) => ({ via: "A", target: e.target })), ...(await lowerProxy.log()).map((e) => ({ via: "B", target: e.target }))];
+    await lowerProxy.clear();
+    await proxy.clear();
+    const pick = (who: string): string[] =>
+      ["s", "h"].map((scheme) => {
+        const hit = entries.filter((e) => e.target.includes(`${who}-${scheme}.invalid`)).map((e) => e.via);
+        return `${scheme === "s" ? "https" : "http"}:${hit.length === 0 ? "direct" : [...new Set(hit)].join("+")}`;
+      });
+    return { parent: pick("parent"), child: pick("child") };
+  }
+
+  it("[CLI-AC-011] every unset/blank/set combination of HTTPS_PROXY and https_proxy: the child uses the command's proxy (or none) for https:", async () => {
+    for (const upper of SLOTS)
+      for (const lower of SLOTS) {
+        const r = await routes(pair("https_proxy", upper, lower));
+        const label = `HTTPS_PROXY ${upper}, https_proxy ${lower}`;
+        expect(r.child, label).toEqual(r.parent);
+        // The command's own rule: upper case wins, blank counts as unset.
+        const expected = upper === "set" ? "A" : lower === "set" ? "B" : "direct";
+        expect(r.parent[0], label).toBe(`https:${expected}`);
+      }
+  }, 180_000);
+
+  it("[CLI-AC-011] with an HTTPS proxy declared, every unset/blank/set combination of HTTP_PROXY and http_proxy: the child uses the command's proxy (or none) for http:", async () => {
+    for (const upper of SLOTS)
+      for (const lower of SLOTS) {
+        const r = await routes({ HTTPS_PROXY: proxy.url, ...pair("http_proxy", upper, lower) });
+        const label = `HTTP_PROXY ${upper}, http_proxy ${lower}`;
+        expect(r.child, label).toEqual(r.parent);
+        const expected = upper === "set" ? "A" : lower === "set" ? "B" : "direct";
+        expect(r.parent[1], label).toBe(`http:${expected}`);
+      }
+  }, 180_000);
+
+  it("[CLI-AC-011] NO_PROXY=* (and no_proxy=* alone) sends the command and its children direct", async () => {
+    for (const extra of [{ NO_PROXY: "*" }, { no_proxy: " * " }]) {
+      const r = await routes({ HTTPS_PROXY: proxy.url, HTTP_PROXY: proxy.url, ...extra });
+      expect(r, JSON.stringify(extra)).toEqual({ parent: ["https:direct", "http:direct"], child: ["https:direct", "http:direct"] });
+    }
+  }, 60_000);
 });
