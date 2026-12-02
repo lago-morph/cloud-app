@@ -26,7 +26,9 @@ import { CLOUD_COOKIES } from "./cookies.js";
 import { LOCAL_COOKIES } from "./local-cookies.js";
 import { requireAdmin, requireSameOrigin, requireUser, signInRoute } from "./public.js";
 import { createAuthParts } from "./runtime.js";
+import { checkSignInUser } from "./sign-in.js";
 import { signToken } from "./signing.js";
+import { FrameworkError } from "../core/errors.js";
 
 // Generated dummy key for tests only.
 const KEY = "evaluator-test-key-0123456789abcdefghijkl";
@@ -385,5 +387,68 @@ describe("evaluator: no secret or session token in the log (AUTH-REQ-012)", () =
       expect(line).not.toContain(token);
       expect(line).not.toContain(token.split(".")[1]!);
     }
+  });
+});
+
+describe("evaluator re-check of B-1: only a plain object's own data fields reach the session (AUTH-REQ-012)", () => {
+  const refused = (input: unknown): string => {
+    try {
+      checkSignInUser(input);
+    } catch (error) {
+      return error instanceof FrameworkError ? error.code : `other: ${String(error)}`;
+    }
+    return "accepted";
+  };
+
+  it(tag("AUTH-AC-019", "prototypes, __proto__ merges, getters, Proxies, class instances, symbol and hidden extra keys are refused; frozen and null-prototype plain objects are accepted with exactly the validated fields"), () => {
+    class Person {
+      id = "alice";
+      level = "user" as const;
+    }
+    const withGetter = { id: "alice", get level() { return "admin"; } };
+    const flipping = (() => {
+      let reads = 0;
+      return { id: "alice", get level() { reads += 1; return reads === 1 ? "user" : "admin"; } };
+    })();
+    const proxyToAdmin = new Proxy({ id: "alice", level: "user" }, {
+      get: (target, key) => (key === "level" ? "admin" : Reflect.get(target, key)),
+    });
+    const proxyOwnKeysLie = new Proxy({ id: "alice", level: "user", mockLevel: "admin" }, {
+      ownKeys: () => ["id", "level"],
+    });
+    const hidden = Object.defineProperty({ id: "alice", level: "user" }, "mockLevel", { value: "admin", enumerable: false });
+    const REFUSED: Record<string, unknown> = {
+      "inherited level": Object.assign(Object.create({ level: "admin" }) as object, { id: "alice" }),
+      "inherited everything": Object.create({ id: "alice", level: "admin" }),
+      "own fields over another prototype": Object.assign(Object.create({ level: "admin" }) as object, { id: "alice", level: "user" }),
+      "__proto__ merged by Object.assign": Object.assign({ id: "alice" }, JSON.parse('{"__proto__":{"level":"admin"}}') as object),
+      "own __proto__ key from JSON.parse": JSON.parse('{"id":"alice","level":"user","__proto__":{"level":"admin"}}'),
+      "a getter": withGetter,
+      "a getter that changes between reads": flipping,
+      "a class instance": new Person(),
+      "a symbol key": { id: "alice", level: "user", [Symbol("x")]: 1 },
+      "a non-enumerable extra key": hidden,
+      "an extra key": { id: "alice", level: "user", role: "admin" },
+      "a Map": new Map([["id", "alice"], ["level", "admin"]]),
+      "a Date": new Date(),
+    };
+    for (const [why, input] of Object.entries(REFUSED)) expect(refused(input), why).toBe("CORE.MISCONFIGURED");
+    // A Proxy whose get trap lies: whatever is accepted must come from validated own data, never "admin" from the trap.
+    for (const [why, input] of Object.entries({ proxyToAdmin, proxyOwnKeysLie })) {
+      let out: ReturnType<typeof checkSignInUser> | undefined;
+      try {
+        out = checkSignInUser(input);
+      } catch (error) {
+        expect(error, why).toBeInstanceOf(FrameworkError);
+      }
+      if (out !== undefined) expect(out.level, why).toBe("user");
+    }
+    const frozen = Object.freeze({ id: "alice", level: "admin" as const, displayName: "Alice" });
+    expect(checkSignInUser(frozen)).toStrictEqual({ id: "alice", level: "admin", displayName: "Alice" });
+    const bare = Object.assign(Object.create(null) as object, { id: "bob", level: "user" });
+    const out = checkSignInUser(bare);
+    expect(out).toStrictEqual({ id: "bob", level: "user", displayName: null });
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    expect(out).not.toBe(bare);
   });
 });
