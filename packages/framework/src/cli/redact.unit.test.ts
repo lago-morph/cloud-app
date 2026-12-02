@@ -1,11 +1,11 @@
 /**
- * No secret on either stream (CLI-REQ-004; WP-17 evaluation B-2, B-3; DEC-0957): known secret values
+ * No secret on either stream (CLI-REQ-004; WP-17 evaluation B-2, B-3; DEC-0974): known secret values
  * and secret-shaped text are replaced before anything is printed.
  */
 import { describe, expect, it } from "vitest";
 import { REDACTED, redactSecrets, registerSecretValue, secretValuesOf } from "./redact.js";
 
-describe("secretValuesOf (DEC-0957)", () => {
+describe("secretValuesOf (DEC-0974)", () => {
   it("takes the values of secret-named variables and a proxy URL's userinfo, never other values or short ones", () => {
     const values = secretValuesOf({
       CLOUDFLARE_API_TOKEN: "tok-0123456789abcdef",
@@ -28,7 +28,7 @@ describe("secretValuesOf (DEC-0957)", () => {
   });
 });
 
-describe("redactSecrets (DEC-0957)", () => {
+describe("redactSecrets (DEC-0974)", () => {
   it("replaces every given value, every registered value, bearer tokens and URL userinfo", () => {
     registerSecretValue("registered-generated-value-42");
     const text = [
@@ -42,6 +42,16 @@ describe("redactSecrets (DEC-0957)", () => {
     expect(out).toContain(`token ${REDACTED} in a line`);
     expect(out).toContain(`Bearer ${REDACTED}`);
     expect(out).toContain(`http://${REDACTED}@proxy.example:3128`);
+  });
+
+  it("re-evaluation R-1, R-2 (DEC-0974): any URL-valued variable's password and secret-looking query values are secrets; a secret's JSON-escaped and URL-encoded forms are masked too", () => {
+    const values = secretValuesOf({ DATABASE_URL: "postgres://app:db-pass-0123456789@db:5432/app", HOOK_URL: "https://h.example/x?token=tok-abcdefghij&channel=ops", SITE_URL: "https://example.test/a" });
+    expect(values).toEqual(expect.arrayContaining(["db-pass-0123456789", "tok-abcdefghij"]));
+    expect(values).not.toContain("ops");
+    expect(values).not.toContain("https://example.test/a");
+    const secret = 'quo"te\\back-0123456789';
+    const out = redactSecrets(`${JSON.stringify(secret)} ${encodeURIComponent(secret)}`, [secret]);
+    expect(out).toBe(`"${REDACTED}" ${REDACTED}`);
   });
 
   it("leaves ordinary text alone", () => {

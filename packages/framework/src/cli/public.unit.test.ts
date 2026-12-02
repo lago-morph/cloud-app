@@ -23,7 +23,7 @@ describe("main (CLI-REQ-001; DEC-0902)", () => {
     expect(getGlobalDispatcher()).toBeInstanceOf(EnvHttpProxyAgent);
   });
 
-  it("WP-17 evaluation B-2 (DEC-0957, amending DEC-0902): a declared proxy that is not a URL stops the command with exit 1, never prints the proxy URL or its password, and under --json prints one object", async () => {
+  it("WP-17 evaluation B-2 (DEC-0974, amending DEC-0902): a declared proxy that is not a URL stops the command with exit 1, never prints the proxy URL or its password, and under --json prints one object", async () => {
     const password = "proxy-password-0123456789";
     const out: string[] = [];
     const err: string[] = [];

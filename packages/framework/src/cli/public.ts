@@ -3,7 +3,7 @@
  * honest exit statuses (CLI-REQ-003), no secret output (CLI-REQ-004). The working directory
  * is the app directory. A declared HTTPS proxy is installed before any command runs (DEC-0902).
  *
- * DEC-0957 (after WP-17's evaluation B-1, B-2; amends the start-up of DEC-0902/DEC-0903):
+ * DEC-0974 (after WP-17's evaluation B-1, B-2; amends the start-up of DEC-0902/DEC-0903):
  * - the process's secret values (secret-named variables, a proxy URL's userinfo) are registered
  *   for redaction before anything is printed;
  * - a declared proxy that cannot be installed (not a URL) stops the command with exit 1 and a

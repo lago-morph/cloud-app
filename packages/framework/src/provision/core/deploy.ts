@@ -459,7 +459,7 @@ async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequ
     await step("code", `${state}; generated secret ${name} is not set`, "run deploy again", async () => {
       try {
         const value = randomSecret(bytes);
-        // Never printed; registered so that an echo of it in a failure is redacted too (DEC-0957).
+        // Never printed; registered so that an echo of it in a failure is redacted too (DEC-0974).
         registerSecretValue(value);
         await ops.setSecret(stage, name, value);
       } catch (error) {

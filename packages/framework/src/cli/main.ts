@@ -75,7 +75,7 @@ export type CommandTable = Readonly<Record<string, Entry>>;
 
 export { describeFailure };
 
-/** How the package binary runs a command beyond the table (DEC-0957). */
+/** How the package binary runs a command beyond the table (DEC-0974). */
 export interface RunOptions {
   /**
    * Called in `--json` mode only, with the handler that prints the interrupted outcome; the binary
@@ -86,7 +86,7 @@ export interface RunOptions {
   readonly startupFailure?: string;
 }
 
-/** `io` with every printed line redacted (CLI-REQ-004, DEC-0957). */
+/** `io` with every printed line redacted (CLI-REQ-004, DEC-0974). */
 function redacting(io: CliIo): CliIo {
   return { ...io, stdout: (text) => io.stdout(redactSecrets(text)), stderr: (text) => io.stderr(redactSecrets(text)) };
 }

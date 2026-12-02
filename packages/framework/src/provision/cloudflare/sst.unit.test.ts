@@ -223,7 +223,7 @@ describe("running SST (DEC-0107)", () => {
     expect(error.message).toBe("sst deploy --stage test-abc failed (exit 1):\n[sst] Deploying\n[sst] ✕ Failed: boom");
   });
 
-  it("WP-17 evaluation B-3 (DEC-0957): a token SST was given is redacted from the quoted lines, as is a bearer token", async () => {
+  it("WP-17 evaluation B-3 (DEC-0974): a token SST was given is redacted from the quoted lines, as is a bearer token", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sst-"));
     mkdirSync(join(dir, ".sst", "platform"), { recursive: true });
     const token = "api-token-0123456789abcdef";

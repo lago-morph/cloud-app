@@ -119,7 +119,7 @@ describe("--json outcomes (CLI-REQ-009, DEC-0950)", () => {
   });
 });
 
-describe("--json on the exit paths outside the command (WP-17 evaluation B-1, B-2; DEC-0957)", () => {
+describe("--json on the exit paths outside the command (WP-17 evaluation B-1, B-2; DEC-0974)", () => {
   it("an interrupt while the command runs prints one object: failed, reason interrupted, exit 130, with what was reported so far; nothing after it", async () => {
     let interrupt: ((signal: string) => void) | undefined;
     const io = captureIo();

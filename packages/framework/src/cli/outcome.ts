@@ -13,7 +13,7 @@
  * a secret store or a credential.
  */
 import type { CliIo } from "./io.js";
-import { redactSecrets } from "./redact.js";
+import { redactDeep, redactSecrets } from "./redact.js";
 
 /** The value of every outcome's `schema` field; a new major shape gets a new value. */
 export const OUTCOME_SCHEMA_ID = "prototype-framework/command-outcome/1";
@@ -129,7 +129,7 @@ const STATUS: Readonly<Record<number, OutcomeStatus>> = { 0: "ok", 1: "failed", 
 export function outcomeOf(command: string, exitCode: number, details: OutcomeDetails): CommandOutcome {
   const status = STATUS[exitCode] ?? "failed";
   const reason = details.reason ?? (status === "failed" ? "failed" : status === "usage-error" ? "usage" : undefined);
-  // `message`: the first line only, the framework's own words; a tool's quoted lines never enter the object (DEC-0957).
+  // `message`: the first line only, the framework's own words; a tool's quoted lines never enter the object (DEC-0974).
   const message = details.message === undefined ? {} : { message: details.message.split("\n")[0] ?? "" };
   return { schema: OUTCOME_SCHEMA_ID, command, status, exitCode, ...details, ...message, ...(reason === undefined ? {} : { reason }) };
 }
@@ -153,11 +153,12 @@ export function jsonMode(io: CliIo): { readonly io: CliIo; emit(command: string,
   let emitted = false;
   return {
     io: quiet,
-    // Once only: an interrupt (DEC-0957) may race the command's own end. Redacted like every printed line.
+    // Once only: an interrupt (DEC-0974) may race the command's own end. Redacted like every printed line.
     emit(command, exitCode, extra = {}) {
       if (emitted) return;
       emitted = true;
-      io.stdout(`${redactSecrets(JSON.stringify(outcomeOf(command, exitCode, { ...details, ...extra })))}\n`);
+      // Redacted before serialising (an escaped secret would not match afterwards), and again after (DEC-0974).
+      io.stdout(`${redactSecrets(JSON.stringify(redactDeep(outcomeOf(command, exitCode, { ...details, ...extra }))))}\n`);
     },
   };
 }
