@@ -20,8 +20,12 @@ export interface Hop {
  * ai/review/rc02-feedback/04-rc03/diagnoses/e2e005-018-front-502.md).
  */
 export function expectStatus(hop: Hop, status: number, label?: string): void {
-  const body = hop.text.length > 2000 ? `${hop.text.slice(0, 2000)}…` : hop.text;
-  expect(hop.status, `${label === undefined ? "" : `${label}; `}body: ${body}`).toBe(status);
+  expect(hop.status, `${label === undefined ? "" : `${label}; `}body: ${clip(hop.text)}`).toBe(status);
+}
+
+/** A body for a failure message, cut at 2000 characters. */
+function clip(text: string): string {
+  return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
 }
 
 export class Browser {
@@ -83,7 +87,7 @@ export class Browser {
     try {
       return JSON.parse(hop.text) as Record<string, unknown>;
     } catch {
-      throw new Error(`/api/auth/me answered ${String(hop.status)} with a body that is not JSON: ${hop.text}`);
+      throw new Error(`/api/auth/me answered ${String(hop.status)} with a body that is not JSON: ${clip(hop.text)}`);
     }
   }
 

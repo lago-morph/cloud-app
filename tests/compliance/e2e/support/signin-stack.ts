@@ -31,6 +31,7 @@ import { ACCOUNT_ID, startEdge, type Edge } from "../../../../packages/framework
 import { startMockOAuth2, type MockOAuth2 } from "../../../support/mock-oauth2/launcher.js";
 import { copyApp, removeDir } from "./apps.js";
 import { frameworkCli, REFERENCE_DIR, tail } from "./process.js";
+import { frontFailure } from "./front-failure.js";
 
 /** The production stage the app is built as; its app ID at the auth app is `reference-prodcheck`. */
 export const STAGE = "prodcheck";
@@ -177,17 +178,17 @@ export async function startSignInStack(): Promise<SignInStack> {
     })().catch((e: unknown) => {
       // Any throw above (getWorker, the Worker fetch, reading the body, writeHead) becomes this
       // front's own 502, not the app's. Log it with its stack on stderr so the job log and the
-      // harness's raw Playwright report keep the cause (root-cause record
-      // ai/review/rc02-feedback/04-rc03/diagnoses/e2e005-018-front-502.md), and put it in the body
-      // so a status assertion that prints the body shows it too.
-      const detail = e instanceof Error ? (e.stack ?? String(e)) : String(e);
-      console.error(`signin-stack front (${worker}): ${req.method ?? "GET"} ${req.url ?? "/"} threw, answering 502: ${detail}`);
+      // harness's raw Playwright report keep the cause, and put it in the body so a status assertion
+      // that prints the body shows it too; query values (sign-in codes, state) are redacted
+      // (support/front-failure.ts).
+      const failure = frontFailure(worker, req.method ?? "GET", req.url ?? "/", e);
+      console.error(failure.line);
       if (res.headersSent) {
         res.destroy();
         return;
       }
       res.writeHead(502);
-      res.end(detail);
+      res.end(failure.body);
     });
   };
   appFront.on("request", forward("app", appOrigin, true));
