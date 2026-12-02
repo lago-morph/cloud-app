@@ -73,3 +73,66 @@ The comment says: "The harness redacts the test secret and tokens from it (write
 ## Tests added by the evaluator
 
 None. The coverage gap for B-1 belongs with its fix: red-first, written by the implementer.
+
+## Re-evaluation (commit `05cc0d0b`)
+
+- **Evaluator:** the same independent subagent. It did not write either commit.
+- **Scope:** B-1, B-2, N-1 and N-2 as fixed in `05cc0d0b`, re-checked as an attacker would. That covers the front's output under fault injection, `frontFailure` against bypass inputs, and every file the CI artifact still uploads, for every test in the compliance run and not only the sign-in tests.
+
+### Final verdict: PASS
+
+B-1 and B-2 are resolved. I found no secret leak that any request or test in this run can reach. The non-blocking findings below are hardening and diagnostic quality only.
+
+### B-1: resolved
+
+- **Code.** `support/front-failure.ts` prints the method, the path and the query keys, and replaces every query value with `<redacted>`. It then removes each raw and decoded query value from the error's message and stack, and the 502 body is that scrubbed text. `front-failure.unit.test.ts` (3 tests) passes locally and ran in CI's unit layer (`checks` log, run 46817861549). It is red against `7a67c779`, because the old line held the raw URL.
+- **Live fault injection.** This was a scratch edit, reverted afterwards and never committed. The front threw `Error("fetch failed for <full URL> (decoded: <decoded URL>)")`, once on the gate's `/callback` and once on the app's `/api/auth/callback`, with real codes and state from mock-oauth2-server and the auth app. I ran it with `npx playwright test --project=e2e-api --retries=0 tests/compliance/e2e/E2E-007-E2E-018-signin.spec.ts`. Both runs printed `GET /callback?code=<redacted>&state=<redacted> threw, answering 502: Error: EVAL41 fetch failed for http://localhost:…/callback?code=<redacted>&state=<redacted> (decoded: …<redacted>…)`, and the assertion message showed the same scrubbed text. A search of both outputs for `code=` or `state=` followed by 15 or more characters of a value found 0 matches. The stack still names the throwing frame, so (a) still holds.
+- **Bypass probes** (scratch unit test calling `frontFailure`, not committed). Cases that held:
+  - `+` for a space;
+  - `;` as a separator;
+  - duplicate keys;
+  - a value repeated in the message.
+
+  Cases that do get through:
+  - a key with no value (`?<secret>`), or a secret inside a key name;
+  - a secret in the path;
+  - a fragment;
+  - userinfo in an absolute-form URL;
+  - a value the message repeats with different percent-encoding case (`%2f` against `%2F`).
+
+  None of these is reachable in this stack:
+  - The front gets `req.url` from Node's `http` server in origin form. Fragments are never sent to a server, and origin form carries no userinfo.
+  - No route on either Worker has a path parameter: the reference app's routes are fixed paths, and the auth app has `/start`, `/callback` and `/`.
+  - No route takes a key-only query.
+  - The sign-in codes and `state` are base64url, so they have no percent-encoded form at all. The only percent-encoded values are `return` URLs and E2E-005's `kv`/`files` probe names, and none of them is secret.
+
+  This is non-blocking N-4.
+
+### B-2: resolved
+
+- The comment now says that `--target local` redacts nothing. The upload is limited to the run record (`validation/local/*.json`) and `raw/{playwright,vitest}.{json,log}`. `dev.log`, `build.log`, `typecheck.log` and `test-results/` (traces, page snapshots, error-context files) are no longer uploaded.
+- **What those files can hold, across the whole run:**
+  - `raw/<runner>.log` is the runner's combined output. The harness echoes that same text to the job log (`node-deps.ts` `run`), so the artifact adds nothing to what the public job log already shows.
+  - `raw/playwright.json`: `config` holds argv, project and reporter settings, and `metadata` (`actualWorkers`), with no environment and no headers. Per test it holds errors, stdout and stderr, which also appear in the log. Its `attachments` are path-only. In a harness run with two failures, every attachment was an `error-context` entry with a `test-results/…` path and an empty body, and that folder is not uploaded. No spec calls `testInfo.attach`.
+  - `raw/vitest.json`: assertion results and failure messages. Vitest's JSON reporter carries no console output.
+  - The run record: commit, command, versions and per-ID results.
+- **Secrets the job could expose at all.** `ci.yml` references no `secrets.*`, checkout uses `persist-credentials: false`, and `run:` steps get no Actions runtime or OIDC token. So the job holds no long-lived credential. Its secret-like values are per-run values on a discarded runner:
+  - the local `apiKey`;
+  - each sign-in stack's session key, client secret and `apiKey`;
+  - mock-oauth2-server's keys and codes.
+- **The local `apiKey`.** The three tests that read it (`http/errors.test.ts`, `secrets/no-leak.test.ts`, `secrets/read.test.ts`) check it only with boolean `includes(secret)` → `toBe(false)` assertions or a SHA-256 comparison, so even a failure message does not print it. My earlier harness run found it in no evidence file, and found no `__Host-session=` values either.
+
+### Earlier non-blocking findings
+
+- **N-1:** resolved. The formatter has a unit test.
+- **N-2:** resolved. `me()` cuts the body at 2000 characters.
+- **N-3:** unchanged and fine.
+
+### New non-blocking findings
+
+- **N-4.** `frontFailure` scrubs only query values. Possible hardening, for other uses of the front: redact query keys that look like values, redact path segments, and scrub decoded variants regardless of percent-encoding case. Today no request in this stack can reach these cases (see B-1 above).
+- **N-5.** Scrubbing very short values damages the diagnostics. The E2E-018 `/start` cases send `state=s`, so a front failure on one of those requests would replace every `s` in the stack with `<redacted>`, and a value like `1` would hit line numbers. This is not a leak. A fix: scrub only values of at least 8 characters, since the codes and state in real sign-in flows are much longer. Those are already replaced in the line's query part.
+
+### CI
+
+Run 46817861549 on `05cc0d0b`: `classify`, `checks`, `compliance` and `verify` all pass.
