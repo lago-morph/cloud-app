@@ -138,16 +138,17 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-065 (probe, DEC-0914): 20. Then plus E2E-025 (pages outside /api, DEC-0833): 21.
     // Then plus E2E-033 (app error bodies, DEC-0849): 22. Then plus E2E-049 (test controls, DEC-0882): 23.
     // Then plus E2E-037 (generated secrets, DEC-0857): 24.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(27);
     expect(ids).toContain("E2E-033");
     // Then plus E2E-061 (a cloud command behind a declared proxy, DEC-0903): 25.
+    // Then plus E2E-057 (starter names, DEC-0898): 27.
+    // Then plus E2E-085 (scripting the cloud commands from --json, DEC-0956): 28.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(28);
     expect(ids).toContain("E2E-020");
     expect(ids).toContain("E2E-061");
     expect(ids).toContain("E2E-025");
     expect(ids).toContain("E2E-049");
     // Then plus E2E-041 (a fast test loop, DEC-0864): 26.
     expect(ids).toContain("E2E-041");
-    // Then plus E2E-085 (scripting the cloud commands from --json, DEC-0956): 27.
     expect(ids).toContain("E2E-085");
     expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);

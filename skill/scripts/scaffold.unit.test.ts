@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
-import { scaffold } from "./scaffold.mjs";
+import { main, scaffold, TYPE_MODULE_WARNING } from "./scaffold.mjs";
 
 const PKG = "@lago-morph/prototype-framework";
 let root: string;
@@ -183,6 +183,121 @@ describe("scaffold", () => {
       .map((line) => line.trim().replace(/\/$/, ""));
     for (const entry of [".dev.vars", ".framework", ".wrangler", ".logs", "node_modules"]) {
       expect(real).toContain(entry);
+    }
+  });
+});
+
+// ca-cvw.19 (DEC-0818, DEC-0820; SKILL-AC-009's output, as the starter's tests check it): what
+// `skill/scripts/scaffold --force` prints. `main` is the command's whole run (arguments, pack,
+// scaffold, output) with the npm pack and npm install steps replaced by fakes.
+describe("scaffold command: what --force prints", () => {
+  type Run = { code: number; out: string[]; err: string[] };
+  const cli = async (...args: string[]): Promise<Run> => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(args, {
+      templateDir: template,
+      pack: () => ({ tarball, version: "0.1.0" }),
+      install,
+      log: (s: string) => out.push(...s.split("\n")),
+      warn: (s: string) => err.push(...s.split("\n")),
+    });
+    return { code, out, err };
+  };
+
+  it("prints the merged files, each kept dependency under one heading, each skipped file, then the scaffolded line", async () => {
+    const target = join(root, "app");
+    mkdirSync(join(target, "src"), { recursive: true });
+    writeFileSync(join(target, "src", "app.ts"), "// mine\n");
+    writeFileSync(join(target, ".gitignore"), "mine/\n");
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine", type: "module", devDependencies: { hono: "4.0.0", [PKG]: "0.0.9" } }));
+    const r = await cli(target, "--force");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([
+      "Merged the template's entries into your .gitignore, package.json (your values kept).",
+      "Kept 2 dependency(ies) your package.json already lists, without the template's entry:",
+      `  ${PKG}`,
+      "  hono",
+      "Kept 1 existing file(s) as they were, without the template's version:",
+      "  src/app.ts",
+      `Scaffolded ${target}. Next: cd there, then npm run dev / npm run verify.`,
+    ]);
+    expect(r.err).toEqual([]);
+    expect(installs).toEqual([target]);
+  });
+
+  it("lists an existing vendor/ tarball among the skipped files", async () => {
+    const target = join(root, "app");
+    mkdirSync(join(target, "vendor"), { recursive: true });
+    writeFileSync(join(target, "vendor", "lago-morph-prototype-framework-0.1.0.tgz"), "mine");
+    const r = await cli(target, "--force");
+    expect(r.out).toContain("Kept 1 existing file(s) as they were, without the template's version:");
+    expect(r.out).toContain("  vendor/lago-morph-prototype-framework-0.1.0.tgz");
+  });
+
+  it('warns on standard error, with the exact line to add, when the merged package.json has no "type": "module"', async () => {
+    // The real template is ES modules; the fixture template becomes so too for this case.
+    writeFileSync(join(template, "package.json"), JSON.stringify({ name: "template", type: "module", dependencies: { [PKG]: "0.1.0", hono: "4.13.13" } }, null, 2) + "\n");
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine" }));
+    const r = await cli(target, "--force");
+    expect(r.code).toBe(0);
+    expect(r.err).toEqual(TYPE_MODULE_WARNING.split("\n"));
+    expect(r.err).toContain('  "type": "module"');
+    expect(r.err.join("\n")).toMatch(/the build may fail/);
+    expect(r.err.join("\n")).toMatch(/CommonJS/);
+    expect(r.out.join("\n")).not.toContain('"type": "module"');
+  });
+
+  it('prints no warning when the merged package.json has "type": "module", and no kept-dependency heading when none was kept', async () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: "mine", type: "module" }));
+    const r = await cli(target, "--force");
+    expect(r.err).toEqual([]);
+    expect(r.out).toEqual(["Merged the template's entries into your package.json (your values kept).", `Scaffolded ${target}. Next: cd there, then npm run dev / npm run verify.`]);
+  });
+
+  it("prints only the scaffolded line for a new directory, with or without --force", async () => {
+    for (const [name, force] of [["a", false], ["b", true]] as const) {
+      const target = join(root, name);
+      const r = await cli(target, ...(force ? ["--force"] : []));
+      expect(r).toEqual({ code: 0, out: [`Scaffolded ${target}. Next: cd there, then npm run dev / npm run verify.`], err: [] });
+    }
+  });
+
+  it("refuses a non-empty directory without --force: exit 1, the reason on standard error, nothing printed or installed", async () => {
+    const target = join(root, "app");
+    mkdirSync(target);
+    writeFileSync(join(target, "README.md"), "mine\n");
+    const r = await cli(target);
+    expect(r.code).toBe(1);
+    expect(r.out).toEqual([]);
+    expect(r.err.join("\n")).toMatch(/^scaffold: target directory .* is not empty; nothing was changed/);
+    expect(installs).toEqual([]);
+  });
+
+  it("exits 2 with the usage on bad arguments", async () => {
+    for (const args of [[], ["a", "b"], ["a", "--bogus"]]) {
+      const r = await cli(...args);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(r.err).toEqual(["usage: scaffold <new-app-dir> [--force]"]);
+    }
+  });
+});
+
+// WP-10 evaluator (ca-cvw.19): the real executable routes `main`'s output to the process's
+// standard output and error (the tests above use captured fakes).
+describe("WP-10 evaluator: skill/scripts/scaffold as a process", () => {
+  it("bad arguments: exit 2, the usage on standard error, nothing on standard output", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const bin = join(dirname(fileURLToPath(import.meta.url)), "scaffold");
+    for (const args of [[], ["a", "--bogus"]]) {
+      const r = spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: "utf8" });
+      expect(r.status, args.join(" ")).toBe(2);
+      expect(r.stderr).toBe("usage: scaffold <new-app-dir> [--force]\n");
+      expect(r.stdout).toBe("");
     }
   });
 });
