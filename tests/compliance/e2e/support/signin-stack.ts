@@ -175,8 +175,19 @@ export async function startSignInStack(): Promise<SignInStack> {
       res.writeHead(answer.status, out);
       res.end(bytes);
     })().catch((e: unknown) => {
+      // Any throw above (getWorker, the Worker fetch, reading the body, writeHead) becomes this
+      // front's own 502, not the app's. Log it with its stack on stderr so the job log and the
+      // harness's raw Playwright report keep the cause (root-cause record
+      // ai/review/rc02-feedback/04-rc03/diagnoses/e2e005-018-front-502.md), and put it in the body
+      // so a status assertion that prints the body shows it too.
+      const detail = e instanceof Error ? (e.stack ?? String(e)) : String(e);
+      console.error(`signin-stack front (${worker}): ${req.method ?? "GET"} ${req.url ?? "/"} threw, answering 502: ${detail}`);
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       res.writeHead(502);
-      res.end(String(e));
+      res.end(detail);
     });
   };
   appFront.on("request", forward("app", appOrigin, true));
