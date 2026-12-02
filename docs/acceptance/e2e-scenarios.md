@@ -455,8 +455,8 @@ A fresh checkout of an app is checked without being changed, then set up on one 
 Expected errors: `npm run setup -- --yes` and `npm run doctor -- --fix` each exit 2 and change nothing; the app's own check fails before setup.
 
 Pass:
-- step 2 exits 0, lists the missing local secret (`apiKey`), the missing pinned browser and the failing app check, each with the request that fixes it (`npm run setup`; `npm run setup -- --install-browser` only with the user's yes), and the checkout, the home folder and the browsers' directory are exactly as before; both reports are equal;
-- step 3 fills the local secrets, runs `setup:app`, says the browser was not installed and how to ask for it, and installs nothing (the browsers' directory and the home folder stay empty); the next report shows only the browser missing;
+- step 2 exits 0, lists the missing local secret (`apiKey`), the missing pinned browser and the failing app check, each with the request that fixes it (`npm run setup`; `npm run setup -- --install-browser` only with the user's yes), and the checkout, the home folder (apart from npm's own `~/.npm`) and the browsers' directory are exactly as before; both reports are equal;
+- step 3 fills the local secrets, runs `setup:app`, says the browser was not installed and how to ask for it, and installs nothing (the browsers' directory stays empty, and the home folder holds only npm's own `~/.npm`; npm's cache is not inherited from the runner); the next report shows only the browser missing;
 - step 4's setup says every step is already done and leaves `.dev.vars` as it was; the report with the override says ready;
 - no output holds a `.dev.vars` value.
 

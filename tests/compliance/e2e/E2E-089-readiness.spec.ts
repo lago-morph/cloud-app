@@ -20,7 +20,8 @@
  * - repetition: doctor twice (same report, nothing changed); setup twice (already done, `.dev.vars`
  *   the same);
  * - access: the browser install outside the app is refused without its flag (the browsers folder
- *   stays empty); nothing is written in the home folder;
+ *   stays empty); nothing is written in the home folder but npm's own cache and logs (`~/.npm`, npm's
+ *   writes, outside the framework's guarantee; npm's cache is not inherited, so this is seen as written);
  * - failures (expected errors): an unknown option to setup or doctor exits 2 and changes nothing;
  *   the app's own check fails before setup and passes after;
  * - text: no output holds a `.dev.vars` value;
@@ -44,6 +45,9 @@ let root = "";
 test.afterAll(() => {
   if (root !== "") rmSync(root, { recursive: true, force: true });
 });
+
+/** `home` without npm's own folder (`.npm`: its cache and logs, written by every npm run). */
+const homeWithoutNpm = (home: string): Record<string, string> => Object.fromEntries(Object.entries(snapshot(home)).filter(([p]) => !p.startsWith(join(home, ".npm"))));
 
 /** Every path under `dir` with its mode, size and modification time, skipping `node_modules` and `.git`. */
 function snapshot(dir: string): Record<string, string> {
@@ -70,6 +74,9 @@ test(tag("E2E-089", "a fresh checkout: doctor lists the misses and changes nothi
   mkdirSync(browsers);
   const env = { ...noCredentials(process.env, undefined), ...GIT_ENV, HOME: home, PLAYWRIGHT_BROWSERS_PATH: browsers, CLOUDFLARE_SECRETS_FILE: join(home, "no-secrets-file") };
   delete (env as Record<string, string | undefined>).APP_E2E_BROWSER;
+  // npm's cache and logs go to the empty home (`~/.npm`), not to an inherited cache: the claim
+  // "nothing outside the app but npm's own files" is then checked as written (evaluation N-1).
+  for (const name of Object.keys(env)) if (/^npm_config_cache$/i.test(name)) delete (env as Record<string, string | undefined>)[name];
   const npm = (cwd: string, args: readonly string[], extra: Record<string, string> = {}): Promise<RunResult> => run("npm", args, { cwd, env: { ...env, ...extra }, timeoutMs: 15 * 60_000 });
 
   // The app, committed by the starter, with its own check and setup step committed on top.
@@ -105,11 +112,11 @@ test(tag("E2E-089", "a fresh checkout: doctor lists the misses and changes nothi
 
   let firstReport = "";
   await test.step("doctor lists the misses, each with its fix, and changes nothing (run twice)", async () => {
-    const before = [snapshot(checkout), snapshot(home), snapshot(browsers)];
+    const before = [snapshot(checkout), homeWithoutNpm(home), snapshot(browsers)];
     const first = await npm(checkout, ["run", "--silent", "doctor"]);
     const second = await npm(checkout, ["run", "--silent", "doctor"]);
     expect(first.status, tail(first.output)).toBe(0);
-    expect([snapshot(checkout), snapshot(home), snapshot(browsers)]).toEqual(before);
+    expect([snapshot(checkout), homeWithoutNpm(home), snapshot(browsers)]).toEqual(before);
     expect(second.output).toBe(first.output);
     firstReport = first.output;
     expect(first.output).toMatch(/ok +dependencies/);
@@ -138,7 +145,7 @@ test(tag("E2E-089", "a fresh checkout: doctor lists the misses and changes nothi
     expect(r.output).toMatch(/setup \(app\): ran setup:app/);
     expect(r.output).toMatch(/setup \(browser, outside the app\): not done/);
     expect(readdirSync(browsers)).toEqual([]);
-    expect(readdirSync(home)).toEqual([]);
+    expect(readdirSync(home).filter((n) => n !== ".npm"), "outside the app, only npm's own ~/.npm").toEqual([]);
     const after = await npm(checkout, ["run", "--silent", "doctor"]);
     expect(after.output).toMatch(/ok +local secrets/);
     expect(after.output).toMatch(/ok +app checks/);

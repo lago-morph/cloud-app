@@ -69,7 +69,7 @@ export function setupCommand(deps: SetupDeps): Command {
     const { installBrowser } = parseSetupArgs(args);
     const say = (line: string): void => io.stdout(`${line}\n`);
     let failed = false;
-    say("setup: this checkout's setup (it writes only inside the app; anything outside it needs its own flag)");
+    say("setup: this checkout's setup (it writes only inside the app, apart from npm's own cache and logs; anything else outside it needs its own flag)");
 
     for (const outcome of await deps.localSetup(io.cwd)) {
       say(`setup (${outcome.step}): ${outcome.result === "already" ? "already done" : (outcome.message ?? "done")}`);
