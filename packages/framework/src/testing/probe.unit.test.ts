@@ -161,3 +161,73 @@ describe("probeTestApp: the same client in-process (under verify)", () => {
     expect(calls).toEqual([]);
   });
 });
+
+/**
+ * Evaluator's cases (WP-12 test-case author, written from PL-30, G3 Q3-15 (a), testing.d.ts and
+ * cli.md, not from the implementation). Edge cases added to the list above: credential headers
+ * given as a `Headers` object or as tuples; other origins spelt with backslashes, and the stage's
+ * host over another scheme; dot segments and percent-encoding in the path; a same-origin redirect
+ * (also returned, not followed); an empty-string body; the in-process form refusing what the stage
+ * form refuses (`OPTIONS`, `DELETE` in lower case, `authorization`) and accepting methods in any case.
+ */
+describe("evaluator: probe client edge cases", () => {
+  it("refuses credential headers however they are given (Headers object, tuples, mixed case)", async () => {
+    const { sent, fetch } = recorder();
+    const probe = probeClientWith(PROD, fetch);
+    await expect(probe.request("/api/notes", { headers: new Headers({ Cookie: "s=1" }) })).rejects.toThrow(/signed out.*cookie/);
+    await expect(probe.request("/api/notes", { headers: [["Authorization", "Bearer x"]] })).rejects.toThrow(/signed out.*authorization/);
+    await expect(probe.request("/api/notes", { headers: [["accept", "*/*"], ["cOoKiE", "s=1"]] })).rejects.toThrow(/signed out/);
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses another origin spelt with backslashes, and the stage's host over another scheme", async () => {
+    const { sent, fetch } = recorder();
+    const probe = probeClientWith(PROD, fetch);
+    await expect(probe.request("\\\\evil.example/api/hello")).rejects.toThrow(/evil\.example/);
+    await expect(probe.request("/\\evil.example/api/hello")).rejects.toThrow(/evil\.example/);
+    await expect(probe.request("http://app-prod.acct.workers.dev/api/hello")).rejects.toThrow(/not the app's origin/);
+    expect(sent).toEqual([]);
+  });
+
+  it("stays on the stage's origin for paths with dot segments and percent-encoding", async () => {
+    const { sent, fetch } = recorder();
+    const probe = probeClientWith(PROD, fetch);
+    await probe.request("/api/../api/%2e%2e/hello");
+    expect(sent).toHaveLength(1);
+    expect(new URL(sent[0]?.url ?? "").origin).toBe("https://app-prod.acct.workers.dev");
+  });
+
+  it("returns a same-origin redirect as it is too (no redirect is followed)", async () => {
+    const { sent, fetch } = recorder(() => new Response(null, { status: 307, headers: { location: "/api/other" } }));
+    const probe = probeClientWith(PROD, fetch);
+    const res = await probe.request("/api/hello");
+    expect(res.status).toBe(307);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.init.redirect).toBe("manual");
+  });
+
+  it("refuses an empty-string body (a body, even an empty one)", async () => {
+    const { sent, fetch } = recorder();
+    const probe = probeClientWith(PROD, fetch);
+    await expect(probe.request("/api/hello", { body: "" } as never)).rejects.toThrow(/body/);
+    expect(sent).toEqual([]);
+  });
+
+  it("in-process: refuses OPTIONS, delete and authorization, and accepts get/head in any case, before the test app sees anything", async () => {
+    const calls: (RequestInit | undefined)[] = [];
+    const app = {
+      request: (_path: string, init?: RequestInit) => {
+        calls.push(init);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    } as unknown as TestApp;
+    const probe = probeTestApp(app);
+    await expect(probe.request("/api/notes", { method: "OPTIONS" as never })).rejects.toThrow(/OPTIONS \/api\/notes.*only GET and HEAD/);
+    await expect(probe.request("/api/notes", { method: "delete" as never })).rejects.toThrow(/DELETE \/api\/notes.*only GET and HEAD/);
+    await expect(probe.request("/api/notes", { headers: { Authorization: "Bearer x" } })).rejects.toThrow(/signed out/);
+    expect(calls).toEqual([]);
+    await probe.request("/api/hello", { method: "get" as never });
+    await probe.request("/api/hello", { method: "head" as never });
+    expect(calls.map((c) => c?.method)).toEqual(["GET", "HEAD"]);
+  });
+});

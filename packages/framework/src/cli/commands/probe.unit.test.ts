@@ -182,3 +182,40 @@ describe("probe: the test run and its evidence", () => {
     expect(io.err).toContain("probe: the test runner failed: vitest exploded");
   });
 });
+
+// Evaluator's cases (WP-12 test-case author, from cli.md `probe` "exit 0 only when at least one test
+// ran and every test passed" and DEC-0910 "evidence like smoke"): a skipped probe test fails the run
+// and is recorded not-run; the local run's record names `probe --target local --stage local` and
+// nothing in it or the output is named `smoke`; the connection passed on is the stage's.
+describe("evaluator: probe evidence edge cases", () => {
+  it("a skipped probe test fails the run (exit 1) and is recorded not-run", async () => {
+    const run: SmokeTestRun = {
+      tests: [...PASSING.tests, { file: "tests/probe/probe.test.ts", name: "later", state: "skipped", errors: [] }],
+      fileErrors: [],
+    };
+    const h = harness({ run });
+    const io = captureIo();
+    expect(await h.probe(["--target", "cloudflare", "--stage", "prod"], io)).toBe(1);
+    expect(h.written[0]?.record.exitStatus).toBe(1);
+    expect(h.written[0]?.record.results.at(-1)).toMatchObject({ id: "probe: tests/probe/probe.test.ts > later", status: "not-run" });
+  });
+
+  it("locally, the record names the probe command with stage local, and nothing is named smoke", async () => {
+    const h = harness();
+    const io = captureIo("/repo/apps/template");
+    expect(await h.probe(["--target", "local"], io)).toBe(0);
+    expect(h.ran).toEqual([{ target: "local", stage: "local", baseUrl: "http://localhost:5179" }]);
+    const input = h.written[0];
+    expect(input?.record.command).toBe("probe --target local --stage local");
+    expect(JSON.stringify(input?.record)).not.toMatch(/smoke/);
+    expect(Object.keys(input?.raw ?? {})).not.toContain("smoke.log");
+    expect(`${io.out}${io.err}`).not.toMatch(/smoke/);
+  });
+
+  it("on a production stage, the tests get the stage's recorded origin", async () => {
+    const h = harness();
+    expect(await h.probe(["--target", "cloudflare", "--stage", "production"], captureIo())).toBe(0);
+    expect(h.asked).toEqual([{ target: "cloudflare", stage: "production" }]);
+    expect(h.ran).toEqual([{ target: "cloudflare", stage: "production", baseUrl: "https://template-production.owner-sub.workers.dev" }]);
+  });
+});
