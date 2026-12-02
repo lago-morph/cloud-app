@@ -38,6 +38,7 @@ Each file has exactly two members:
 
 - `values` holds values for your declared keys; keys with a default may be left out. A key you did not declare, a missing value for a key without a default, or a wrong type fails the build with `CORE.MISCONFIGURED`, naming the file and every bad field.
 - `framework` is empty (`{}`): the framework sends no email, and who may sign in comes from the owner's Cloudflare account ([current-user.md](current-user.md)). `framework.admins` and `framework.users` fail the build.
+- `framework.domains` gives a cloud stage its own domains and its canonical public origin; see [deploying.md](deploying.md) §7.
 - A production stage reads only its own file and never falls back to `test.json`, so create `config/<target>/<stage>.json` before its first deploy.
 - Never put a secret in these files: there is no place for one.
 
