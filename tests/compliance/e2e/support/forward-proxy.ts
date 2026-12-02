@@ -30,10 +30,10 @@ export interface ForwardProxy {
   stop(): Promise<void>;
 }
 
-/** `GET` or `DELETE` of the proxy's `/__log` (node:http, so no dispatcher of the test's process is involved). */
+/** `GET` or `DELETE` of the proxy's `/__log` (node:http, so no dispatcher of the test's process is involved; no keep-alive, so a test that blocks its event loop finds no closed socket). */
 function logRequest(port: number, method: "GET" | "DELETE"): Promise<ProxyLogEntry[]> {
   return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path: "/__log", method }, (res) => {
+    const req = request({ host: "127.0.0.1", port, path: "/__log", method, agent: false }, (res) => {
       let body = "";
       res.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
       res.on("end", () => resolve(JSON.parse(body) as ProxyLogEntry[]));

@@ -29,6 +29,11 @@ describe("declaredProxyOptions (PL-34, DEC-0902)", () => {
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", no_proxy: "svc.local" })?.noProxy).toBe(`svc.local,${LOOPBACK_NO_PROXY}`);
   });
 
+  it("[CLI-AC-010] NO_PROXY=* (never proxy) is kept as written: undici reads the wildcard only as the whole value", () => {
+    expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", NO_PROXY: "*" })?.noProxy).toBe("*");
+    expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", no_proxy: " * " })?.noProxy).toBe("*");
+  });
+
   it("HTTP_PROXY is passed on with a declared HTTPS proxy, for http: URLs", () => {
     expect(declaredProxyOptions({ HTTPS_PROXY: "http://p:1", http_proxy: "http://h:2" })).toEqual({ httpsProxy: "http://p:1", httpProxy: "http://h:2", noProxy: LOOPBACK_NO_PROXY });
   });
@@ -83,12 +88,16 @@ describe("routesThroughProxy", () => {
 });
 
 describe("childProxyEnvironment (DEC-0902: Node child processes keep NODE_USE_ENV_PROXY=1)", () => {
-  it("[CLI-AC-010] with a declared proxy a Node child (smoke's Vitest workers) gets NODE_USE_ENV_PROXY=1 and the same NO_PROXY list, loopback included", () => {
-    const loopback = { NODE_USE_ENV_PROXY: "1", NO_PROXY: LOOPBACK_NO_PROXY, no_proxy: LOOPBACK_NO_PROXY };
-    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1" })).toEqual(loopback);
-    expect(childProxyEnvironment({ https_proxy: "http://p:1" })).toEqual(loopback);
+  it("[CLI-AC-010] with a declared proxy a Node child (smoke's Vitest workers) gets NODE_USE_ENV_PROXY=1, the resolved proxy in both cases, and the same NO_PROXY list, loopback included", () => {
+    const resolved = { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", NO_PROXY: LOOPBACK_NO_PROXY, no_proxy: LOOPBACK_NO_PROXY };
+    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1" })).toEqual(resolved);
+    expect(childProxyEnvironment({ https_proxy: "http://p:1" })).toEqual(resolved);
     const listed = `svc.local,${LOOPBACK_NO_PROXY}`;
-    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", no_proxy: "svc.local" })).toEqual({ NODE_USE_ENV_PROXY: "1", NO_PROXY: listed, no_proxy: listed });
+    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", no_proxy: "svc.local" })).toEqual({ ...resolved, NO_PROXY: listed, no_proxy: listed });
+  });
+
+  it("[CLI-AC-010] a blank lower-case variable beside the upper-case one (unset for the command) is overwritten with the resolved value, as is HTTP_PROXY", () => {
+    expect(childProxyEnvironment({ HTTPS_PROXY: "http://p:1", https_proxy: "", HTTP_PROXY: "http://h:2", http_proxy: " " })).toMatchObject({ HTTPS_PROXY: "http://p:1", https_proxy: "http://p:1", HTTP_PROXY: "http://h:2", http_proxy: "http://h:2" });
   });
 
   it("with no declared proxy it adds nothing", () => {

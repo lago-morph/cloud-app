@@ -37,7 +37,8 @@ export function declaredProxyOptions(env: Environment): DeclaredProxyOptions | u
   return {
     httpsProxy,
     ...(httpProxy === undefined ? {} : { httpProxy }),
-    noProxy: declared === undefined ? LOOPBACK_NO_PROXY : `${declared},${LOOPBACK_NO_PROXY}`,
+    // `*` means "never proxy" only as the whole value (undici, Node), so it is kept as written (DEC-0902).
+    noProxy: declared === undefined ? LOOPBACK_NO_PROXY : declared === "*" ? "*" : `${declared},${LOOPBACK_NO_PROXY}`,
   };
 }
 
@@ -55,12 +56,23 @@ export function installDeclaredProxy(env: Environment = process.env, set: (dispa
 /**
  * What a Node child process of the CLI (smoke's Vitest workers) adds to its environment: the
  * in-process dispatcher does not reach a child, so with a declared proxy the child gets
- * `NODE_USE_ENV_PROXY=1` (DEC-0085), and its own `fetch` uses the proxy too, with the same
- * exceptions as this process: `NO_PROXY` and `no_proxy` both set to the declared list plus loopback.
+ * `NODE_USE_ENV_PROXY=1` (DEC-0085), and its own `fetch` uses the same proxy with the same
+ * exceptions as this process. Node's built-in proxy reads the lower-case variables first and counts a
+ * blank one as set, so both cases of each variable get the value this process resolved:
+ * `HTTPS_PROXY`/`https_proxy`, `HTTP_PROXY`/`http_proxy` when one was resolved, and
+ * `NO_PROXY`/`no_proxy` (the declared list plus loopback).
  */
 export function childProxyEnvironment(env: Environment): Record<string, string> {
   const options = declaredProxyOptions(env);
-  return options === undefined ? {} : { NODE_USE_ENV_PROXY: "1", NO_PROXY: options.noProxy, no_proxy: options.noProxy };
+  if (options === undefined) return {};
+  return {
+    NODE_USE_ENV_PROXY: "1",
+    HTTPS_PROXY: options.httpsProxy,
+    https_proxy: options.httpsProxy,
+    ...(options.httpProxy === undefined ? {} : { HTTP_PROXY: options.httpProxy, http_proxy: options.httpProxy }),
+    NO_PROXY: options.noProxy,
+    no_proxy: options.noProxy,
+  };
 }
 
 /** Whether `dispatcher` sends requests through a proxy (one of undici's proxy agents). */
