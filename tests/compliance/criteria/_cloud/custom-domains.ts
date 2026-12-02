@@ -70,19 +70,24 @@ export async function answeringAt(origin: string): Promise<ComplianceClient> {
   return c;
 }
 
-/** The zone's page-altering settings that are on, read the way deploy reads them (PL-16, DEC-0945). */
-export async function zoneSettingsOn(zone: string, ids: readonly string[]): Promise<string[]> {
+/**
+ * The zone's page-altering settings, read the way deploy reads them (PL-16, DEC-0945): `read` names
+ * those the zone answered for, `on` those that are on.
+ */
+export async function zoneSettingsOn(zone: string, ids: readonly string[]): Promise<{ readonly read: string[]; readonly on: string[] }> {
   const zones = await cfOk<{ id: string; name: string }[]>(`zone ${zone}`, "GET", `/zones?name=${encodeURIComponent(zone)}&account.id=${accountId()}`);
   const z = zones.find((x) => x.name === zone);
   if (z === undefined) throw new Error(`the test zone ${zone} is not a zone of the test account`);
   const on: string[] = [];
+  const read: string[] = [];
   for (const id of ids) {
     try {
       const s = await cfOk<{ value?: unknown }>(`zone setting ${id}`, "GET", `/zones/${z.id}/settings/${id}`);
+      read.push(id);
       if (s.value === "on") on.push(id);
     } catch {
       // a setting the zone does not have, as deploy skips it
     }
   }
-  return on;
+  return { read, on };
 }

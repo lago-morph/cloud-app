@@ -87,7 +87,11 @@ if (target().target !== "local") {
       expect(c.expectStatus(await c.get("/api/ref/deployment"), 200).json<{ deployment: { publicOrigin: string } }>().deployment.publicOrigin).toBe(`https://${canonical}`);
 
       // PL-16: a warning for each altering feature the zone has on, none for the others.
-      const on = await zoneSettingsOn(zone, ZONE_HTML_SETTINGS.map((s) => s.id));
+      const { read, on } = await zoneSettingsOn(zone, ZONE_HTML_SETTINGS.map((s) => s.id));
+      // Not vacuous: the zone's feature states were read, so each "warned iff on" below compares something.
+      expect(read.length, `the page-altering settings of zone ${zone} could be read`).toBeGreaterThan(0);
+      // A zone with every feature off leaves the warning path without Cloud evidence (unit and fake layers only; DEC-0947).
+      test.info().annotations.push({ type: "zone-features-on", description: on.length === 0 ? "none: the warning path has no Cloud evidence in this run" : on.join(", ") });
       for (const s of ZONE_HTML_SETTINGS) {
         const warned = deployed.output.includes(`warning: zone ${zone} has ${s.label} on`);
         expect(warned, `${s.label} is ${on.includes(s.id) ? "on" : "off"} in zone ${zone}`).toBe(on.includes(s.id));
