@@ -1,5 +1,5 @@
 /**
- * `test` (CLI-REQ-007, CLI-AC-010; PL-22, PL-23; DEC-0862, DEC-0863), run as `npx <package> test`
+ * `test` (CLI-REQ-008, CLI-AC-012; PL-22, PL-23; DEC-0862, DEC-0863), run as `npx <package> test`
  * in fixture apps on real SQLite and PGlite (the app's own tests open them through createTestApp).
  *
  * Edge cases listed before writing (testing-standards resources/edge-cases.md):
@@ -73,9 +73,9 @@ it("waits for something that never comes", async ({ onTestFinished }) => {
 }, 500);
 `;
 
-describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
+describe("test: subset runs with verify's configuration (CLI-REQ-008)", () => {
   it(
-    tag("CLI-AC-010", "a named file runs on both dialects with verify's 60 s timeouts; the file whose name it prefixes and the other files do not run"),
+    tag("CLI-AC-012", "a named file runs on both dialects with verify's 60 s timeouts; the file whose name it prefixes and the other files do not run"),
     async () => {
       const app = await fixture({ "tests/note.test.ts": SLOW, "tests/notes.test.ts": FAILING });
       const result = await app.cli(["test", "tests/note.test.ts", "--dialect", "both"]);
@@ -90,7 +90,7 @@ describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
   );
 
   it(
-    tag("CLI-AC-010", "with no dialect it runs SQLite only; -t runs only the matching tests; a folder selects the files under it"),
+    tag("CLI-AC-012", "with no dialect it runs SQLite only; -t runs only the matching tests; a folder selects the files under it"),
     async () => {
       const app = await fixture({ "tests/more/notes.test.ts": FAILING });
       const named = await app.cli(["test", "-t", "hello route"]);
@@ -108,7 +108,7 @@ describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
   );
 
   it(
-    tag("CLI-AC-010", "a failing test shows its own error (the timeout reason) first; the errors after it are one line each, and the log holds their full text"),
+    tag("CLI-AC-012", "a failing test shows its own error (the timeout reason) first; the errors after it are one line each, and the log holds their full text"),
     async () => {
       const app = await fixture({ "tests/noisy.test.ts": NOISY });
       const result = await app.cli(["test", "tests/noisy.test.ts"]);
@@ -129,7 +129,7 @@ describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
   );
 
   it(
-    tag("CLI-AC-010", "a missing file, a file outside tests/ and an unknown option are usage errors (exit 2) that run nothing"),
+    tag("CLI-AC-012", "a missing file, a file outside tests/ and an unknown option are usage errors (exit 2) that run nothing"),
     async () => {
       const app = await fixture({});
       const missing = await app.cli(["test", "tests/nope.test.ts"]);
@@ -149,7 +149,7 @@ describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
 });
 
 /**
- * Evaluator's cases (WP-06 evaluation, written from CLI-REQ-007 / CLI-AC-010 / PL-22 / PL-23 / P-11,
+ * Evaluator's cases (WP-06 evaluation, written from CLI-REQ-008 / CLI-AC-012 / PL-22 / PL-23 / P-11,
  * not from the implementation). Edge cases listed before writing (resources/edge-cases.md):
  * - boundaries: a `-t` name that matches no test (fails, "no test ran"); an existing folder under
  *   tests/ with no test file in it (fails, "no test ran"); a run with no failure at all (exit 0, no
@@ -159,8 +159,8 @@ describe("test: subset runs with verify's configuration (CLI-REQ-007)", () => {
  * - text: `tests/../src/app.ts` (`..` out of tests/) and a file under tests/ that is not `*.test.ts`
  *   are usage errors;
  * - failures: an error raised BEFORE the failing test (a beforeAll of an earlier suite in the same
- *   file) is a cause, not teardown, so it is printed (P-11 r2, CLI-REQ-007 "errors raised after it");
- *   `verify` prints cause first too (CLI-REQ-007 second paragraph) and still runs both dialects;
+ *   file) is a cause, not teardown, so it is printed (P-11 r2, CLI-REQ-008 "errors raised after it");
+ *   `verify` prints cause first too (CLI-REQ-008 second paragraph) and still runs both dialects;
  * - access, repetition, time: not applicable (a local command; no users; no clock).
  */
 const PASSING = `import { expect, it } from "vitest";
@@ -192,9 +192,9 @@ it("evaluator failing check", () => {
 });
 `;
 
-describe("test: evaluator's edge cases (CLI-REQ-007, CLI-AC-010)", () => {
+describe("test: evaluator's edge cases (CLI-REQ-008, CLI-AC-012)", () => {
   it(
-    tag("CLI-AC-010", "a -t name that matches no test, and a folder with no test file, fail with no test ran; usage errors for a bad or missing dialect, .. out of tests/ and a non-test file run nothing"),
+    tag("CLI-AC-012", "a -t name that matches no test, and a folder with no test file, fail with no test ran; usage errors for a bad or missing dialect, .. out of tests/ and a non-test file run nothing"),
     async () => {
       const app = await fixture({ "tests/empty/README.md": "no tests here\n", "tests/support.ts": "export const x = 1;\n" });
       const none = await app.cli(["test", "-t", "no test is called this"]);
@@ -223,7 +223,7 @@ describe("test: evaluator's edge cases (CLI-REQ-007, CLI-AC-010)", () => {
   );
 
   it(
-    tag("CLI-AC-010", "--dialect postgres runs only Postgres on real PGlite; a run with no failure exits 0 with no FAIL or teardown line"),
+    tag("CLI-AC-012", "--dialect postgres runs only Postgres on real PGlite; a run with no failure exits 0 with no FAIL or teardown line"),
     async () => {
       const app = await fixture({ "tests/note.test.ts": SLOW, "tests/ok.test.ts": PASSING });
       const pg = await app.cli(["test", "tests/note.test.ts", "--dialect", "postgres"]);
@@ -241,7 +241,7 @@ describe("test: evaluator's edge cases (CLI-REQ-007, CLI-AC-010)", () => {
   );
 
   it(
-    tag("CLI-AC-010", "an error raised before the failing test (an earlier suite's beforeAll) is a cause and is printed, not collapsed as teardown"),
+    tag("CLI-AC-012", "an error raised before the failing test (an earlier suite's beforeAll) is a cause and is printed, not collapsed as teardown"),
     async () => {
       const app = await fixture({ "tests/setup.test.ts": SETUP_CAUSE });
       const result = await app.cli(["test", "tests/setup.test.ts"]);
@@ -253,7 +253,7 @@ describe("test: evaluator's edge cases (CLI-REQ-007, CLI-AC-010)", () => {
   );
 
   it(
-    tag("CLI-AC-010", "verify prints a failed test's own error first and its teardown errors in one line naming the log, on both dialects"),
+    tag("CLI-AC-012", "verify prints a failed test's own error first and its teardown errors in one line naming the log, on both dialects"),
     async () => {
       const app = await fixture({ "tests/noisy.test.ts": NOISY_SIMPLE });
       const result = await app.cli(["verify"]);

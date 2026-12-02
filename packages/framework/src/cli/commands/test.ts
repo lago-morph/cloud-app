@@ -1,5 +1,5 @@
 /**
- * `test [files…] [-t <name>] [--dialect sqlite|postgres|both]` (CLI-REQ-007, PL-22, DEC-0862):
+ * `test [files…] [-t <name>] [--dialect sqlite|postgres|both]` (CLI-REQ-008, PL-22, DEC-0862):
  * a subset run of the app's tests for the edit-test loop. It uses `verify`'s test runner and
  * options (the PAR-116 include, 60 s test and hook timeouts, a process per dialect, the app's
  * Vitest configuration not read), so a result here means what it means in `verify`; it runs one

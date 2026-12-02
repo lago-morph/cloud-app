@@ -55,6 +55,7 @@ Run them in the app directory, as `npm run <command>` (flags after `--`) or `npm
 | `generate-migration` | Writes the next migration pair from your tables ([sql-and-migrations.md](sql-and-migrations.md)) |
 | `smoke --target local` | Runs `tests/smoke/**` against the running `dev` server ([testing.md](testing.md)) |
 | `secrets set <name> --target local --stage local` | Sets a local secret from standard input ([secrets.md](secrets.md)) |
+| `secrets list --target local --stage local` | Shows which secrets are set or missing in `.dev.vars`, never values ([secrets.md](secrets.md)) |
 | `reset-local` | Deletes local data: `.wrangler/` (database, KV, files) and `.logs/`. Sources, `config/`, `migrations/` and `.dev.vars` stay |
 
 `dev` does not rebuild while it runs: stop it with Ctrl-C and start it again after changing server code, configuration, secrets or migrations. A failing migration makes `dev` exit with an error naming the file, before anything is served; fix the schema, delete the undeployed migration pair, generate it again, and restart.
@@ -71,6 +72,7 @@ Run them in the app directory, as `npm run <command>` (flags after `--`) or `npm
 | Login | The authentication mock |
 
 - Open the app only as `http://localhost:<port>/` exactly as printed: requests with another host name (including `127.0.0.1`) are refused with 403.
+- The app sees that same origin: `c.req.url` and `c.var.deployment.publicOrigin` name `http://localhost:<port>`, the origin the browser sends, so an `Origin` check that is right on a stage is right locally too. Page routes outside `/api` and the 404 for unknown files behave as on a stage ([pages-and-headers.md](pages-and-headers.md)).
 - The login button logs you in as the default mock user (level `user`). To try admin pages in your browser, run this once in the browser's developer console on the app's page, then reload:
   `await fetch("/api/auth/mock-login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ level: "admin" }) })`
   This is a development aid only; app code never does this, and production stages have no mock.

@@ -2,8 +2,9 @@
  * The stage Worker's settings (cloudflare.md §2 "Worker settings"; config.md §2 "Delivery"),
  * target data for provisioning (D-03 maps them onto the SST Worker; `wranglerWorkerConfig` gives
  * the same settings in Wrangler's form, used to run them under local workerd):
- * - the Worker runs first for `/api` and `/api/*`; other paths are static assets, with fallback
- *   to the entry page (`single-page-application`);
+ * - the Worker runs first for `/api` and `/api/*`; other paths are static assets when a file
+ *   matches, and otherwise reach the Worker (`not_found_handling: "none"`), which answers app page
+ *   routes, the client page for navigations (through the `ASSETS` binding) and 404 (DEC-0831);
  * - the compatibility date and the flag `nodejs_compat` (CF-REQ-003, DEC-0516);
  * - bindings: D1 `DB`, the stage bucket `FILES`, the shared log bucket `prototype-logs` as `LOGS`;
  *   these carry the database, bucket and log-bucket identifiers to the runtime;
@@ -46,7 +47,7 @@ export interface CloudflareWorkerSettings {
   readonly main: string;
   readonly compatibilityDate: string;
   readonly compatibilityFlags: readonly string[];
-  readonly assets: { readonly directory: string; readonly notFoundHandling: "single-page-application"; readonly runWorkerFirst: readonly string[] };
+  readonly assets: { readonly directory: string; readonly binding: string; readonly notFoundHandling: "none"; readonly runWorkerFirst: readonly string[] };
   readonly d1Databases: readonly { readonly binding: string; readonly databaseId: string; readonly databaseName: string }[];
   readonly r2Buckets: readonly { readonly binding: string; readonly bucketName: string }[];
   /** Plain-text Worker variables. */
@@ -57,7 +58,7 @@ const HTTPS_ORIGIN = /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/;
 
 /** Refuses settings that declare a `SECRET_*` variable or binding (`CORE.MISCONFIGURED`). */
 export function checkWorkerSettings(settings: CloudflareWorkerSettings): void {
-  const names = [...Object.keys(settings.vars), ...settings.d1Databases.map((d) => d.binding), ...settings.r2Buckets.map((b) => b.binding)];
+  const names = [...Object.keys(settings.vars), settings.assets.binding, ...settings.d1Databases.map((d) => d.binding), ...settings.r2Buckets.map((b) => b.binding)];
   const reserved = names.filter((name) => name.startsWith("SECRET_"));
   if (reserved.length > 0) {
     throw new FrameworkError(
@@ -76,7 +77,7 @@ export function cloudflareWorkerSettings(input: StageWorkerInput): CloudflareWor
     main: input.bundle,
     compatibilityDate: COMPATIBILITY_DATE,
     compatibilityFlags: [...COMPATIBILITY_FLAGS],
-    assets: { directory: input.assetsDirectory, notFoundHandling: "single-page-application", runWorkerFirst: [...RUN_WORKER_FIRST] },
+    assets: { directory: input.assetsDirectory, binding: BINDINGS.assets, notFoundHandling: "none", runWorkerFirst: [...RUN_WORKER_FIRST] },
     d1Databases: [{ binding: BINDINGS.database, databaseId: input.database.id, databaseName: input.database.name }],
     r2Buckets: [
       { binding: BINDINGS.files, bucketName: input.filesBucket },
@@ -97,7 +98,12 @@ export function wranglerWorkerConfig(settings: CloudflareWorkerSettings): Record
     compatibility_date: settings.compatibilityDate,
     compatibility_flags: [...settings.compatibilityFlags],
     workers_dev: true,
-    assets: { directory: settings.assets.directory, not_found_handling: settings.assets.notFoundHandling, run_worker_first: [...settings.assets.runWorkerFirst] },
+    assets: {
+      directory: settings.assets.directory,
+      binding: settings.assets.binding,
+      not_found_handling: settings.assets.notFoundHandling,
+      run_worker_first: [...settings.assets.runWorkerFirst],
+    },
     d1_databases: settings.d1Databases.map((d) => ({ binding: d.binding, database_id: d.databaseId, database_name: d.databaseName })),
     r2_buckets: settings.r2Buckets.map((b) => ({ binding: b.binding, bucket_name: b.bucketName })),
     vars: { ...settings.vars },

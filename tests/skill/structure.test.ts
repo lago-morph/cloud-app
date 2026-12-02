@@ -91,7 +91,8 @@ describe("SKILL: reference structure and router task coverage", () => {
   // plan-v0.2.0 §7a.3: the skill tells the app's agent to run failure diagnosis, review changes to
   // once-green tests, state test impact, keep e2e current and fuzz only where it qualifies, each in a
   // reference read only when needed. testing.md, which the task map links, is where they are reached from.
-  const TESTING_WORKFLOWS = ["failures.md", "test-changes.md", "e2e.md", "fuzzing.md"] as const;
+  // `probe.md` (PL-30, SK-16, DEC-0913): checking a production stage from outside.
+  const TESTING_WORKFLOWS = ["failures.md", "test-changes.md", "e2e.md", "fuzzing.md", "probe.md"] as const;
 
   it("reference/testing/ holds the testing workflow references, and testing.md links each one (plan-v0.2.0 §7a.3)", () => {
     const present = markdownFiles(TESTING_REFERENCE_DIR).map((f) => f.slice(TESTING_REFERENCE_DIR.length + 1));
@@ -99,6 +100,15 @@ describe("SKILL: reference structure and router task coverage", () => {
     const linked = linkedFiles(join(REFERENCE_DIR, "testing.md"));
     const missing = TESTING_WORKFLOWS.filter((f) => !linked.has(join(TESTING_REFERENCE_DIR, f)));
     expect(missing, "testing workflow references testing.md does not link").toEqual([]);
+  });
+
+  // SK-05 (PL-30, DEC-0913): the task map has a row for checking a production stage from outside,
+  // linking testing/probe.md, so an agent asked to check production finds the probe, not smoke.
+  it("the router's task map has a row for checking a production stage from outside, linking testing/probe.md", () => {
+    const rows = tableRows(withoutFrontMatter(read(ROUTER)));
+    const want = join(TESTING_REFERENCE_DIR, "probe.md");
+    const hit = rows.some((cells) => /\bproduction\b/i.test(cells[0] ?? "") && linkedFiles(ROUTER, cells.slice(1).join(" | ")).has(want));
+    expect(hit, "a task-map row naming production that links reference/testing/probe.md").toBe(true);
   });
 
   it("testing.md no longer limits app tests to the API or forbids a browser driver (plan-v0.2.0 §7a.3, TS-14)", () => {

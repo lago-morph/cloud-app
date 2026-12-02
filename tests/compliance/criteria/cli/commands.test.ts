@@ -32,7 +32,7 @@ type Form = "npx" | "npm";
 const FORMS: readonly Form[] = ["npx", "npm"];
 
 /** Commands that run fully locally: they must succeed. */
-const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "version-check"] as const;
+const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "probe", "version-check"] as const;
 /**
  * Commands that need a cloud, a token or the npm registry: dispatched only (the cloud ones with
  * `--target local`, `upgrade` with a version npm does not have, `cloudflare-setup` with no token).
@@ -58,6 +58,7 @@ const ARGS: Readonly<Record<string, readonly string[]>> = {
   test: [],
   "reset-local": [],
   smoke: ["--target", "local", "--stage", "local"],
+  probe: ["--target", "local", "--stage", "local"],
   deploy: ["--target", "local", "--stage", "local"],
   "deploy --start": ["--target", "local", "--stage", "local", "--start"],
   stop: ["--target", "local", "--stage", "local"],
@@ -95,15 +96,16 @@ async function runDev(form: Form, cwd: string): Promise<CommandResult> {
   }
 }
 
-async function runSmoke(form: Form, cwd: string): Promise<CommandResult> {
+/** `smoke` or `probe` (PL-30, DEC-0914), each against a `dev` server started for it. */
+async function runSmoke(form: Form, cwd: string, command: "smoke" | "probe" = "smoke"): Promise<CommandResult> {
   let dev;
   try {
     dev = await startDev(cwd);
   } catch (error) {
-    return { command: `${form} smoke`, status: -2, output: `dev for smoke failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { command: `${form} ${command}`, status: -2, output: `dev for ${command} failed: ${error instanceof Error ? error.message : String(error)}` };
   }
   try {
-    return await run(form, "smoke", ARGS.smoke ?? [], cwd);
+    return await run(form, command, ARGS[command] ?? [], cwd);
   } finally {
     const devOutput = dev.output();
     await dev.stop();
@@ -133,7 +135,7 @@ if (isLocal()) {
           for (const command of group) {
             let r: CommandResult;
             if (command === "dev") r = await runDev(form, copy.dir);
-            else if (command === "smoke") r = await runSmoke(form, copy.dir);
+            else if (command === "smoke" || command === "probe") r = await runSmoke(form, copy.dir, command);
             else r = await run(form, commandOf(command), ARGS[command] ?? [], copy.dir, command === "secrets" ? `${secret}\n` : undefined);
             results.set(`${form} ${command}`, r);
             if (command === "upgrade") packageJsonAfterUpgrade = await copy.read("package.json");

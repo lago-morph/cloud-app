@@ -38,6 +38,7 @@ import {
   demoDefinition,
   demoForThisRun,
   demoTestApp,
+  describeRecorded,
   expectAllowed,
   expectNotShown,
   expectRefused,
@@ -473,7 +474,7 @@ test(tag("DEMO-AC-007", "a share link created through the page shows the draft t
     await expectNotShown(anon.page, title, "an altered link shows nothing of the draft");
     expect(
       refused.some((r) => r.status >= 400 && r.status < 500),
-      `an altered link is refused by the app (responses: ${refused.map((r) => `${r.method} ${r.path} ${String(r.status)}`).join(", ")})`,
+      `an altered link is refused by the app (responses: ${refused.map(describeRecorded).join(", ")})`,
     ).toBe(true);
     expect(refused.every((r) => !r.response.includes(title)), "no response carries the draft").toBe(true);
     await openSettled(author.page, postUrl);

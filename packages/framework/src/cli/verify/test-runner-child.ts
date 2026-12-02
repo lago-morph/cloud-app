@@ -2,7 +2,7 @@
  * Child process of `verify`'s and `test`'s test step (`tests.ts`):
  * `node test-runner-child.js <appDir> <summary.json> [<selection JSON>]` with
  * `PROTOTYPE_FRAMEWORK_DIALECT` set. Runs the app's tests once with Vitest's Node API (all of
- * them, or the selection's files and name pattern, CLI-REQ-007) and writes the summary with the
+ * them, or the selection's files and name pattern, CLI-REQ-008) and writes the summary with the
  * run's full error text; exits 0 when the summary was written (the parent judges the results).
  */
 import { writeFileSync } from "node:fs";

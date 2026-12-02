@@ -7,6 +7,8 @@ import { FrameworkError } from "./errors.js";
 import { createDeployment } from "./identity.js";
 import { defineApp, type AppEnv, type Services } from "./public.js";
 
+const ORIGIN = "http://localhost:5173";
+
 interface Written {
   component: string;
   severity: Severity;
@@ -20,6 +22,7 @@ function fakeParts(overrides: Partial<RuntimeParts> = {}) {
   const written: Written[] = [];
   const parts: RuntimeParts = {
     deployment: createDeployment({ app: "notes", stage: "dev", target: "local" }),
+    publicOrigin: () => ORIGIN,
     createLog: (c) => {
       calls.push("log");
       const requestId = c.get("requestId");
@@ -60,6 +63,87 @@ describe("assembleApp: routes", () => {
   });
 });
 
+function withPages(routes: (api: Hono<AppEnv>) => void, pages: (app: Hono<AppEnv>) => void, overrides: Partial<RuntimeParts> = {}) {
+  const fake = fakeParts(overrides);
+  const hono = assembleApp(defineApp({ name: "notes", config: {}, secrets: [], tables: {}, routes, pages }), fake.parts);
+  return { hono, ...fake };
+}
+
+describe("assembleApp: page routes outside /api (DEC-0831)", () => {
+  it(tag("HTTP-AC-001", "a page route answers at its own path with the status, headers and body it chooses, redirects included"), async () => {
+    const { hono } = withPages(
+      () => {},
+      (app) => {
+        app.get("/healthz", (c) => c.text("ok"));
+        app.get("/denied", (c) => c.html("<p>no</p>", 403, { "X-Page": "denied" }));
+        app.get("/old", (c) => c.redirect("/new", 301));
+      },
+    );
+    const health = await hono.request("/healthz");
+    expect([health.status, await health.text()]).toEqual([200, "ok"]);
+    const denied = await hono.request("/denied");
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("x-page")).toBe("denied");
+    expect(await denied.text()).toBe("<p>no</p>");
+    const old = await hono.request("/old");
+    expect(old.status).toBe(301);
+    expect(old.headers.get("location")).toBe("/new");
+  });
+
+  it("page routes run behind the same middleware as API routes (request ID, log, services, user, forgery check)", async () => {
+    let requestId = "";
+    const { hono, calls } = withPages(
+      () => {},
+      (app) =>
+        app.post("/signout", (c) => {
+          calls.push("route");
+          requestId = c.var.requestId;
+          return c.redirect("/", 303);
+        }),
+    );
+    expect((await hono.request("/signout", { method: "POST" })).status).toBe(303);
+    expect(calls).toEqual(["log", "services", "user", "forgery", "route"]);
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("a page route's errors become ErrorResponses like an API route's", async () => {
+    const { hono } = withPages(
+      () => {},
+      (app) =>
+        app.get("/secret-page", () => {
+          throw new FrameworkError("AUTH.FORBIDDEN", "not yours");
+        }),
+    );
+    const res = await hono.request("/secret-page");
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("AUTH.FORBIDDEN");
+  });
+
+  it("API routes win: a page pattern never answers a path under /api", async () => {
+    const { hono } = withPages(
+      (api) => api.get("/hello", (c) => c.text("api")),
+      (app) => {
+        app.get("/:a", (c) => c.text("page"));
+        app.get("/:a/:b", (c) => c.text("page"));
+        app.get("/:a/:b/:c", (c) => c.text("page"));
+      },
+    );
+    expect(await (await hono.request("/api/hello")).text()).toBe("api");
+    for (const path of ["/api", "/api/nope", "/api/deep/nope"]) expect((await hono.request(path)).status, path).toBe(404);
+    expect(await (await hono.request("/apix")).text()).toBe("page");
+  });
+
+  it("a page route under /api is refused (CORE.MISCONFIGURED) at the first request", async () => {
+    const { hono } = withPages(
+      () => {},
+      (app) => app.get("/api/page", (c) => c.text("x")),
+    );
+    const res = await hono.request("/anything");
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("CORE.MISCONFIGURED");
+  });
+});
+
 describe("assembleApp: request IDs", () => {
   it("gives each request its own non-empty ID, never taken from request headers", async () => {
     const { hono } = app((api) => api.get("/id", (c) => c.text(c.var.requestId)));
@@ -92,7 +176,23 @@ describe("assembleApp: middleware order and c.var", () => {
       }),
     );
     await hono.request("/api/vars");
-    expect(keys).toEqual(["config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"]);
+    expect(keys).toEqual(["clock", "config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"]);
+  });
+
+  it(tag("CORE-AC-009", "c.var.clock reads the runtime's clock, so a test can move the app's time"), async () => {
+    let t = 1_000_000;
+    const { hono } = app((api) => api.get("/now", (c) => c.json({ now: c.var.clock.now() })), { clock: { now: () => t } });
+    expect(await (await hono.request("/api/now")).json()).toEqual({ now: 1_000_000 });
+    t += 86_400_000;
+    expect(await (await hono.request("/api/now")).json()).toEqual({ now: 87_400_000 });
+  });
+
+  it(tag("CORE-AC-009", "without a runtime clock, c.var.clock is real time"), async () => {
+    const { hono } = app((api) => api.get("/now", (c) => c.json({ now: c.var.clock.now() })));
+    const before = Date.now();
+    const { now } = (await (await hono.request("/api/now")).json()) as { now: number };
+    expect(now).toBeGreaterThanOrEqual(before);
+    expect(now).toBeLessThanOrEqual(Date.now());
   });
 
   it(tag("CORE-AC-003", "forged Host and forwarding headers do not change c.var.deployment"), async () => {
@@ -100,7 +200,34 @@ describe("assembleApp: middleware order and c.var", () => {
     const res = await hono.request("http://evil.example/api/who", {
       headers: { Host: "other-app-prod.example", "X-Forwarded-Host": "x-prod.example", Forwarded: "host=y", "X-Forwarded-Proto": "https" },
     });
-    expect(await res.json()).toEqual({ app: "notes", stage: "dev" });
+    expect(await res.json()).toEqual({ app: "notes", stage: "dev", publicOrigin: ORIGIN });
+  });
+
+  it(tag("CORE-AC-003", "c.var.deployment.publicOrigin is the runtime's configured origin, never the request's Host or URL"), async () => {
+    const { hono } = app((api) => api.get("/origin", (c) => c.text(c.var.deployment.publicOrigin)));
+    const res = await hono.request("http://evil.example/api/origin", { headers: { Host: "evil.example", "X-Forwarded-Host": "x.example" } });
+    expect(await res.text()).toBe(ORIGIN);
+  });
+
+  it("without a configured origin, reading publicOrigin is CORE.MISCONFIGURED and other requests are unaffected", async () => {
+    const { publicOrigin: _configured, ...withoutOrigin } = fakeParts().parts;
+    const hono = assembleApp(
+      defineApp({
+        name: "notes",
+        config: {},
+        secrets: [],
+        tables: {},
+        routes: (api) => {
+          api.get("/origin", (c) => c.text(c.var.deployment.publicOrigin));
+          api.get("/stage", (c) => c.text(c.var.deployment.stage));
+        },
+      }),
+      withoutOrigin,
+    );
+    expect(await (await hono.request("/api/stage")).text()).toBe("dev");
+    const res = await hono.request("/api/origin");
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("CORE.MISCONFIGURED");
   });
 });
 
@@ -235,7 +362,8 @@ describe("assembleApp: HTTP slots", () => {
   });
 
   it("registers framework routes under /api ahead of app routes, after the framework middleware", async () => {
-    const { hono, calls } = app((api) => api.get("/__framework/health", (c) => c.text("app")), {
+    // An app route at the reserved path itself is refused (DEC-0831); a pattern that also matches it still loses.
+    const { hono, calls } = app((api) => api.get("/:any/health", (c) => c.text("app")), {
       frameworkRoutes: (api) =>
         api.get("/__framework/health", (c) => {
           calls.push("health");

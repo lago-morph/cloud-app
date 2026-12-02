@@ -40,7 +40,7 @@ describe("verify's app test runs (CLI-REQ-002 step 4, LOCAL-REQ-003, PAR-116)", 
     expect(options.hookTimeout).toBeGreaterThanOrEqual(60_000);
   });
 
-  it("[CLI-AC-010] a subset run uses the same options; -t adds only the name pattern; every run records which errors the test itself raised (PL-22, PL-23)", () => {
+  it("[CLI-AC-012] a subset run uses the same options; -t adds only the name pattern; every run records which errors the test itself raised (PL-22, PL-23)", () => {
     const all = testRunnerOptions("/apps/one");
     const named = testRunnerOptions("/apps/one", { files: ["tests/a.test.ts"], namePattern: "negative limit" });
     expect(all.runner).toMatch(/cause-first-runner\.js$/);
@@ -50,7 +50,7 @@ describe("verify's app test runs (CLI-REQ-002 step 4, LOCAL-REQ-003, PAR-116)", 
     expect("testNamePattern" in all).toBe(false);
   });
 
-  it("[CLI-AC-010] selects exactly the files and folders given: a folder is a prefix with its slash, a file is matched whole", () => {
+  it("[CLI-AC-012] selects exactly the files and folders given: a folder is a prefix with its slash, a file is matched whole", () => {
     const found = ["/apps/one/tests/notes.test.ts", "/apps/one/tests/note/a.test.ts", "/apps/one/tests/sub/tests/notes.test.ts", "/apps/one/tests/Notes.test.ts", "/apps/one/tests/hello.test.ts"];
     expect(selectTestFiles("/apps/one", found, [])).toEqual(found);
     expect(selectTestFiles("/apps/one", found, ["tests/notes.test.ts"])).toEqual(["/apps/one/tests/notes.test.ts"]);
@@ -59,7 +59,7 @@ describe("verify's app test runs (CLI-REQ-002 step 4, LOCAL-REQ-003, PAR-116)", 
     expect(selectTestFiles("/apps/one", found, ["tests/missing.test.ts"])).toEqual([]);
   });
 
-  it("[CLI-AC-010] splits a failed test's errors: its own (the cause) first, the ones after it (afterEach, cleanup) only counted (PL-23)", () => {
+  it("[CLI-AC-012] splits a failed test's errors: its own (the cause) first, the ones after it (afterEach, cleanup) only counted (PL-23)", () => {
     const files = [
       {
         type: "suite",

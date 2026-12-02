@@ -31,6 +31,8 @@ const BUILDS: Build[] = [
 const MOCK = [/mock-login/];
 const STUB_PROVIDER = [/stubLoginProvider/, /loginWithStub/, /stubFailure/];
 const LOCAL_TRANSFER_ROUTE = [/__framework\/files/];
+/** The local test controls (CORE-REQ-009, DEC-0879): never in a cloud bundle, test stages included. */
+const TEST_CONTROLS = [/__framework\/test/, /registerTestControls/, /resetLocalState/, /createMovableClock/];
 const TICKET_KEY = [/ticket[_-]?key/i, /SECRET_[A-Z0-9_]*TICKET/];
 // An AWS endpoint host, except the issuer template of the credential library's (unused) Cognito
 // social provider, `cognito-idp.${region}.amazonaws.com`, which better-auth/minimal bundles (PWD).
@@ -106,7 +108,7 @@ describe("CORE-REQ-006 clean runtime bundles", () => {
     it(
       tag(
         "CORE-AC-006",
-        `Cloudflare bundle part, stage "${build.stage}": no AWS SDK, provisioning or Postgres harness; no stub login provider, local file-transfer route or its ticket key${build.production ? "; no mock" : ""}`,
+        `Cloudflare bundle part, stage "${build.stage}": no AWS SDK, provisioning or Postgres harness; no stub login provider, local file-transfer route or its ticket key, no local test controls${build.production ? "; no mock" : ""}`,
       ),
       () => {
         const text = assertBuilt(build);
@@ -116,6 +118,7 @@ describe("CORE-REQ-006 clean runtime bundles", () => {
         expect(hits(text, STUB_PROVIDER), "stub login provider").toEqual([]);
         expect(hits(text, LOCAL_TRANSFER_ROUTE), "local file-transfer route").toEqual([]);
         expect(hits(text, TICKET_KEY), "local ticket key").toEqual([]);
+        expect(hits(text, TEST_CONTROLS), "local test controls").toEqual([]);
         if (build.production) expect(hits(text, MOCK), "authentication mock").toEqual([]);
       },
     );

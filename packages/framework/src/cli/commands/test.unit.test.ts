@@ -1,5 +1,5 @@
 /**
- * `test` (CLI-REQ-007, PL-22, DEC-0862): a subset run of the app's tests with `verify`'s test
+ * `test` (CLI-REQ-008, PL-22, DEC-0862): a subset run of the app's tests with `verify`'s test
  * runner, on one dialect by default.
  *
  * Edge cases listed before writing (testing-standards resources/edge-cases.md):
@@ -36,7 +36,7 @@ function deps(runTests: TestDeps["runTests"] = async () => passing): TestDeps {
   return { runTests, pathKind };
 }
 
-describe("test argument parsing (CLI-REQ-007)", () => {
+describe("test argument parsing (CLI-REQ-008)", () => {
   it("no arguments: every test, SQLite only", () => {
     expect(parseTestArgs([], APP, pathKind)).toEqual({ selection: { files: [] }, dialects: ["sqlite"] });
   });
@@ -86,7 +86,7 @@ describe("test argument parsing (CLI-REQ-007)", () => {
   });
 });
 
-describe("test (CLI-REQ-007)", () => {
+describe("test (CLI-REQ-008)", () => {
   it("runs the selection on SQLite only by default, says a subset run is not verify, and passes", async () => {
     const calls: { dialect: string; selection: TestSelection }[] = [];
     const io = captureIo(APP);

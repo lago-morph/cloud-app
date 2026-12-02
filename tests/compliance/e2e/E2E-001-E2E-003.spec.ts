@@ -140,18 +140,18 @@ test(tag(["E2E-001", "LOCAL-AC-001"], "a scaffolded app installs the framework f
 });
 
 /**
- * E2E-041 — A fast test loop in a new app (Where: Local; CLI-REQ-007, DEC-0864). The same
+ * E2E-041 — A fast test loop in a new app (Where: Local; CLI-REQ-008, DEC-0864). The same
  * scaffolded app, with no network: `npm test -- <file>` and `npm test -- -t <name>` run only what
  * they name, on SQLite only, and say a subset run is not `verify`; a failing test whose teardown
  * also fails shows its own error first and its teardown errors in one line each (full text in the
  * log); a missing file and an unknown option exit 2 and run nothing.
  *
  * Edge cases listed before writing (resources/edge-cases.md):
- * - boundaries: one file; one test by name; the selection matching no test is CLI-AC-010's and the
+ * - boundaries: one file; one test by name; the selection matching no test is CLI-AC-012's and the
  *   unit tests';
  * - text: a missing file name and an unknown option (expected errors); the prefix and folder cases
- *   are CLI-AC-010's;
- * - order: one dialect only (no Postgres section) by default; `--dialect both` is CLI-AC-010's;
+ *   are CLI-AC-012's;
+ * - order: one dialect only (no Postgres section) by default; `--dialect both` is CLI-AC-012's;
  * - access, repetition, time: not applicable (a local command; no users, no stored state, no clock);
  * - failures: teardown after a failure (afterEach and afterAll hooks that throw); local versus cloud:
  *   not applicable (`test` is local only).

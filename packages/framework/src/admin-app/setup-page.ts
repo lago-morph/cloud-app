@@ -9,18 +9,27 @@
  * takes the account's setup lock (DEC-0811, DEC-0819) after the read-only checks, over the same
  * HTTP API with the page's grant (`d1.write`; no D1 binding). Another run holding it: the same
  * message as `cloudflare-setup`'s, nothing written. A Worker gets no stop signal: the lock is freed
- * in `finally`, and a request that dies holds it until its expiry.
+ * in `finally`, and a request that dies holds it until its expiry, PAR-538 (3 minutes) after it was
+ * taken or last renewed.
+ *
+ * A Worker request may make 50 subrequests on Workers Free, the OAuth ones included (DEC-0918): the
+ * run stays within PAR-536 in the measured account states, and within 50 in every state by stopping
+ * itself at PAR-537 API requests (one kept to free the lock), saying to run the page again, rather
+ * than being cut off with the lock held.
  */
 import { runAccountSetup } from "../provision/cloudflare/account-setup-run.js";
 import { lockHeldText, SetupLockHeld } from "../provision/cloudflare/setup-lock.js";
 import type { AdminPage, GrantContext } from "./app.js";
 import { esc } from "./html.js";
+import { SETUP_PAGE_API_REQUEST_CAP, SETUP_PAGE_LOCK_TTL_SECONDS } from "./params.js";
 
 export interface SetupPageOptions {
   /** The auth app's Worker module, compiled into the admin app (bundle.ts). */
   readonly authAppSource: () => string;
   /** This framework's version, recorded in the setup record. */
   readonly frameworkVersion: string;
+  /** The most Cloudflare API requests one run sends (default PAR-537; tests set fewer). */
+  readonly maxApiRequests?: number;
 }
 
 /** Where the page's run says it runs, to a run that finds the lock held. */
@@ -33,7 +42,7 @@ export function createSetupPage(options: SetupPageOptions): AdminPage {
     // The same account setup `cloudflare-setup` runs with the user's token (DEC-0798).
     let lines: readonly string[];
     try {
-      ({ lines } = await runAccountSetup(ctx.api, ctx.accountId, { authAppSource: options.authAppSource, frameworkVersion: options.frameworkVersion, now: ctx.now, lock: { owner: crypto.randomUUID(), holder: ADMIN_LOCK_HOLDER } }));
+      ({ lines } = await runAccountSetup(ctx.api, ctx.accountId, { authAppSource: options.authAppSource, frameworkVersion: options.frameworkVersion, now: ctx.now, lock: { owner: crypto.randomUUID(), holder: ADMIN_LOCK_HOLDER, ttlSeconds: SETUP_PAGE_LOCK_TTL_SECONDS }, cap: { requests: options.maxApiRequests ?? SETUP_PAGE_API_REQUEST_CAP, again: `run ${AGAIN} again` } }));
     } catch (error) {
       if (!(error instanceof SetupLockHeld)) throw error;
       return lockHeldText(error.held, AGAIN)

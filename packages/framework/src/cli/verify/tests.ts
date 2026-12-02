@@ -5,7 +5,7 @@
  * (`test-runner-child.ts`) runs Vitest through its Node API with the framework's options only
  * (the app's Vitest configuration is not read), and writes a summary file the parent reads.
  *
- * `test` (CLI-REQ-007, DEC-0862) runs a subset through the same child and options: the files it
+ * `test` (CLI-REQ-008, DEC-0862) runs a subset through the same child and options: the files it
  * names (exactly, from those the include glob finds) and Vitest's test name pattern. Every run
  * records, per test, how many errors the test itself raised (the custom runner,
  * `cause-first-runner.ts`), so the output shows the cause first and counts the errors after it
@@ -22,7 +22,7 @@ import type { TestCase, TestRun } from "../commands/verify.js";
 /** PAR-116. */
 export const TEST_GLOB = "tests/**/*.test.ts";
 
-/** What a `test` run selects (CLI-REQ-007); `verify` selects everything. */
+/** What a `test` run selects (CLI-REQ-008); `verify` selects everything. */
 export interface TestSelection {
   /** App-relative test files, and folders ending in "/"; empty: every test file. */
   readonly files: readonly string[];

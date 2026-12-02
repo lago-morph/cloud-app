@@ -153,7 +153,7 @@ describe("verify (CLI-REQ-002)", () => {
     expect(throwingIo.out).not.toContain("WARNING");
   });
 
-  it("[CLI-AC-010] prints a failed test's own error first and collapses the errors after it into one line naming the log (PL-23)", async () => {
+  it("[CLI-AC-012] prints a failed test's own error first and collapses the errors after it into one line naming the log (PL-23)", async () => {
     const io = captureIo();
     const run: TestRun = {
       tests: [{ file: "tests/slow.test.ts", name: "times out", state: "failed", errors: ["Test timed out in 60000ms."], teardownErrors: 12 }],
@@ -181,7 +181,7 @@ describe("verify (CLI-REQ-002)", () => {
     expect(io.out).not.toContain("connection terminated");
   });
 
-  it("[CLI-AC-010] unhandled errors are never collapsed: printed in full after the tests, naming the test that ran (WP-06 evaluation N-2)", async () => {
+  it("[CLI-AC-012] unhandled errors are never collapsed: printed in full after the tests, naming the test that ran (WP-06 evaluation N-2)", async () => {
     const io = captureIo();
     const run: TestRun = {
       tests: [{ file: "tests/a.test.ts", name: "fails", state: "failed", errors: ["own"] }],
@@ -199,7 +199,7 @@ describe("verify (CLI-REQ-002)", () => {
     expect(io.out).not.toContain("more error");
   });
 
-  it("[CLI-AC-010] an error outside the tests with no failed test before it is the cause, printed in full", async () => {
+  it("[CLI-AC-012] an error outside the tests with no failed test before it is the cause, printed in full", async () => {
     const io = captureIo();
     const run: TestRun = { tests: passing.tests, fileErrors: [{ file: "tests/after-pass.test.ts", message: "afterAll failed" }], log: ".framework/test-logs/sqlite.log" };
     expect(await verifyCommand(deps({ runTests: async () => run }))([], io)).toBe(1);

@@ -43,7 +43,7 @@ Each file has exactly two members:
 
 ## What not to read
 
-App code reads configuration only through `c.var.config`. Never read `process.env`, `import.meta.env`, Hono's `c.env` or `c.executionCtx`, or platform bindings, and never replace the framework's error or not-found handler (`app.onError`, `app.notFound`). The app must not know which cloud it runs on: `c.var.deployment` gives only `{ app, stage }`.
+App code reads configuration only through `c.var.config`. Never read `process.env`, `import.meta.env`, Hono's `c.env` or `c.executionCtx`, or platform bindings, and never replace the framework's error or not-found handler (`app.onError`, `app.notFound`). The app must not know which cloud it runs on: `c.var.deployment` gives only `{ app, stage, publicOrigin }`. For the app's own address (absolute links, an `Origin` check), use `c.var.deployment.publicOrigin`, the origin the framework's own checks use; never hard-code a `workers.dev` address or keep it in a setting.
 
 ## In tests
 
