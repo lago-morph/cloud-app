@@ -79,7 +79,20 @@ describe("describeFetchError keeps an allowlist only (ca-cvw.43 evaluation B-1 t
     for (const secret of ["SECRETCODE", "SESSIONSECRET", "BEARERSECRET", "CUSTOMSECRET", "SETCOOKIESECRET", "CAUSECOOKIE", "127.0.0.1"]) expect(text).not.toContain(secret);
     expect(text).not.toContain("\u001b");
     expect(text).not.toContain("Call log");
-    expect(text).toBe("Error: route.fetch: socket hang up at /api/posts/abc (code ECONNRESET)\n    at /repo/tests/compliance/e2e/support/demo.ts:320\ncause: SystemError (code ECONNREFUSED)");
+    expect(text).toBe(
+      "Error: route.fetch: socket hang up at /api/posts/abc (code ECONNRESET)\n    at /repo/tests/compliance/e2e/support/demo.ts:320:38\ncause: SystemError (code ECONNREFUSED)\ncategory: connection reset",
+    );
+  });
+
+  it("still tells a reset, a timeout, a refused connection, a closed page and a browser network error apart", () => {
+    const category = (error: Error): string | undefined => /\ncategory: (.*)$/.exec(describeFetchError(error))?.[1];
+    expect(category(new Error("route.fetch: socket hang up"))).toBe("connection reset");
+    expect(category(Object.assign(new Error("read failed"), { code: "ECONNRESET" }))).toBe("connection reset");
+    expect(category(Object.assign(new Error("route.fetch: Timeout 30000ms exceeded."), { name: "TimeoutError" }))).toBe("timeout");
+    expect(category(new Error("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5173"), { code: "ECONNREFUSED" }) }))).toBe("connection refused");
+    expect(category(new Error("route.fetch: Target page, context or browser has been closed"))).toBe("target closed");
+    expect(category(new Error("route.fetch: net::ERR_CONNECTION_RESET at http://h/api/x?code=SECRET"))).toBe("net::ERR_CONNECTION_RESET");
+    expect(category(new Error("something else"))).toBeUndefined();
   });
 });
 
