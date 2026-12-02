@@ -152,4 +152,31 @@ describe("the local bundle in workerd: scheduled export and dev trigger (DEC-088
       await worker.dispose();
     }
   }, 120_000);
+
+  // Evaluator's re-check test (WP-09 after WP-08's clock): a job triggered in `dev` reads the local
+  // server's movable clock, the one the e2e test controls set (DEC-0878), not real time. Edge case: a
+  // time far from now (2030), so real time cannot pass by accident.
+  it(tag("CORE-AC-013", "under dev, a triggered job's scheduled time comes from the local clock the test controls set"), async () => {
+    const dir = fixture(JOBS);
+    const result = await build(dir, "local", "local");
+    // `dev` sets the public origin the test controls' origin check compares with (DEC-0883).
+    const worker = await unstable_startWorker({
+      config: result.wranglerConfig ?? "",
+      bindings: { FRAMEWORK_PUBLIC_ORIGIN: { type: "plain_text", value: "http://localhost" } },
+      dev: { server: { port: 0 }, inspector: false, persist: false },
+    } as never);
+    try {
+      const at = Date.UTC(2030, 0, 1, 6, 0, 0);
+      const set = await worker.fetch("http://localhost/api/__framework/test/clock", { method: "POST", headers: { origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify({ set: at }) });
+      expect(set.status, await set.clone().text()).toBe(200);
+      const ran = await worker.fetch("http://localhost/api/__framework/schedules/refresh", { method: "POST", headers: { origin: "http://localhost", "X-Framework-Run-Schedule": "1" } });
+      expect(ran.status).toBe(200);
+      const refresh = (await (await worker.fetch("http://localhost/api/ran/refresh")).json()) as { ran: string };
+      const scheduled = Date.parse(refresh.ran.split(" ")[0] ?? "");
+      expect(scheduled - at).toBeGreaterThanOrEqual(0);
+      expect(scheduled - at, "the job's time is the moved clock, not real time").toBeLessThan(60_000);
+    } finally {
+      await worker.dispose();
+    }
+  }, 120_000);
 });
