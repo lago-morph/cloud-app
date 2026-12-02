@@ -74,8 +74,8 @@
     },
     {
       "paths": ["apps/reference/ROUTES.md"],
-      "reads": "the reference app's route list, which describe's integration test (CLI-AC-015) compares the described routes with (DEC-0966)",
-      "direct": ["packages/framework/test/integration/cli"]
+      "reads": "the reference app's route list, which describe's criterion (CLI-AC-015, tests/compliance/criteria/cli/describe.test.ts) compares the described routes with (DEC-0966)",
+      "integration": ["CLI"]
     }
   ],
   "unitTests": ["**/*.unit.test.ts"],

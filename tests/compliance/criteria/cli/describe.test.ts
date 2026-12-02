@@ -1,9 +1,10 @@
 /**
- * `describe` on a built reference app (PL-31; cli.md `describe`; DEC-0966…DEC-0968), integration:
- * the package binary on a scratch copy of apps/reference, with the real app loader (esbuild), the
+ * CLI-AC-015: `describe` on a built reference app (PL-31; cli.md `describe`; DEC-0966…DEC-0969).
+ * Locally: the package binary on a scratch copy of apps/reference, with the real app loader (esbuild), the
  * real values files, real `.dev.vars` and real deploy records (written as `deploy` writes them).
  * The routes and headers are checked against the reference app's own route list (ROUTES.md), not
- * against the implementation.
+ * against the implementation. On a cloud: `describe` in apps/reference, which the harness deployed
+ * the run's test stage from, against that stage.
  *
  * Edge cases (resources/edge-cases.md): local with no dev server; a `test-` stage with a recorded
  * deploy; a production stage with no record; a production stage declaring custom domains and no
@@ -14,13 +15,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cli, scratchCopy, type CommandResult, type ScratchApp } from "../../../../../tests/compliance/criteria/core/support/processes.js";
-import { REFERENCE_DIR, uniqueValue } from "../../../../../tests/compliance/criteria/core/support/repo.js";
-import { tag } from "../../../../../tests/support/tags.js";
-import { recordDeployOutput } from "../../../src/cli/commands/smoke.js";
-import { DESCRIBE_SCHEMA } from "../../../src/cli/describe-schema.js";
-import { validateAgainstSchema } from "../../../src/evidence/schema.js";
-import type { StageDescription } from "../../../src/cli/commands/describe.js";
+import { cli, scratchCopy, type CommandResult, type ScratchApp } from "../core/support/processes.js";
+import { isLocal, REFERENCE_DIR, runDeployment, uniqueValue } from "../core/support/repo.js";
+import { tag, target } from "../../harness/index.js";
+import { recordDeployOutput } from "../../../../packages/framework/src/cli/commands/smoke.js";
+import { DESCRIBE_SCHEMA } from "../../../../packages/framework/src/cli/describe-schema.js";
+import { validateAgainstSchema } from "../../../../packages/framework/src/evidence/schema.js";
+import type { StageDescription } from "../../../../packages/framework/src/cli/commands/describe.js";
 
 const MS = 180_000;
 /** No Cloudflare settings from the operator's environment or home; a made-up account ID for the storage origin. */
@@ -59,20 +60,20 @@ function documentedRoutes(): { method: string; path: string }[] {
   return out;
 }
 
-let copy: ScratchApp;
-const secretValue = uniqueValue("describeSecret");
+describe.runIf(isLocal())("CLI: describe, locally on a copy of the reference app (PL-31)", () => {
+  let copy: ScratchApp;
+  const secretValue = uniqueValue("describeSecret");
 
-beforeAll(async () => {
-  copy = await scratchCopy(REFERENCE_DIR, "describe");
-  const set = await cli(["secrets", "set", "apiKey", "--target", "local", "--stage", "local"], { cwd: copy.dir, stdin: `${secretValue}\n`, timeoutMs: MS, env: ENV });
-  expect(set.status, set.output).toBe(0);
-}, MS);
+  beforeAll(async () => {
+    copy = await scratchCopy(REFERENCE_DIR, "describe");
+    const set = await cli(["secrets", "set", "apiKey", "--target", "local", "--stage", "local"], { cwd: copy.dir, stdin: `${secretValue}\n`, timeoutMs: MS, env: ENV });
+    expect(set.status, set.output).toBe(0);
+  }, MS);
 
-afterAll(async () => {
-  await copy.remove();
-});
+  afterAll(async () => {
+    await copy.remove();
+  });
 
-describe("describe on the reference app (PL-31)", () => {
   it(tag("CLI-AC-015", "local, no dev server: every documented route, the documented headers, jobs on demand, secrets by state, never a value"), async () => {
     const r = await describeJson(copy.dir, ["--target", "local"]);
     expect(r.status, r.output).toBe(0);
@@ -156,4 +157,28 @@ describe("describe on the reference app (PL-31)", () => {
       await bad.remove();
     }
   });
+});
+
+describe.runIf(!isLocal())("CLI: describe, on the run's deployed reference test stage (PL-31)", () => {
+  it(
+    tag("CLI-AC-015", "on the cloud, describe in the app that deployed the run's test stage gives its public origin, the mock sign-in and the values file's crons, and the stage answers on that origin"),
+    async () => {
+      const run = runDeployment();
+      // The harness deployed the reference app from apps/reference, so its deploy record is there.
+      const r = await cli(["describe", "--target", run.target, "--stage", run.stage, "--json"], { cwd: REFERENCE_DIR, timeoutMs: MS });
+      expect(r.status, r.output).toBe(0);
+      const d = outcomeOf(r).description!;
+      const origin = target().baseUrl.replace(/\/$/, "");
+      expect(d).toMatchObject({ app: "reference", stageKind: "test", publicOrigin: origin, originSource: "deploy-record" });
+      expect(d.frameworkRoutes.map((x) => `${x.method} ${x.path}`)).toContain("POST /api/auth/mock-login");
+      expect(d.schedules).toEqual([
+        { name: "heartbeat", cron: "* * * * *", state: "on" },
+        { name: "refFail", cron: "0 0 1 1 *", state: "off" },
+      ]);
+      expect(d.secrets.every((s) => s.state === "not-checked")).toBe(true);
+      const health = await fetch(`${origin}/api/__framework/health`);
+      expect(health.status).toBe(204);
+    },
+    MS,
+  );
 });

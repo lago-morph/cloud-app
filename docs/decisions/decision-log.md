@@ -8569,7 +8569,7 @@ Origin: owner (plan PL-31 approved at G3; pair P-16 r2; in rc03 per the owner, 2
 - **Sources:** the app's code (loaded as the build loads it, with the build's checks, so an app the build refuses is not described: exit 1), the stage's values file (as the build resolves it), the running `dev` server's record locally and the stage's recorded deploy output on a cloud (DEC-0272), else the values file's canonical domain. It writes no build output and sends no request, so it works offline and on production with no risk; what only the platform knows (a cloud stage's secrets, whether a stage is stopped) is not shown, and a note says where to look.
 - **Route introspection** (`appRoutes`, `build/inspect.ts`): the registration callbacks are called on throwaway routers, as `checkAppRoutes` already does; Hono's route inspection leaves out middleware (a function declaring `next`), so a route's own validators and `use` are not listed, nor a final handler written with a `next` parameter (stated in the code). Each method and path once, in registration order; a `GET` route also answers `HEAD` (said in the text).
 - **Options:** as `smoke`: `--target local` alone or with `--stage local`; a cloud needs `--stage`. A stage name that breaks the rule is a usage error (exit 2), like the cloud commands.
-- **Tests:** unit (`describe.unit.test.ts`, `inspect.unit.test.ts`); integration on the reference app, checked against its ROUTES.md (`test/integration/cli/describe.test.ts`); CLI-AC-015 and E2E-093 (DEC-0970).
+- **Tests:** unit (`describe.unit.test.ts`, `inspect.unit.test.ts`); the criterion CLI-AC-015 on the reference app, checked against its ROUTES.md (`tests/compliance/criteria/cli/describe.test.ts`, locally and on the run's test stage); CLI-AC-015 and E2E-093 (DEC-0970).
 - **Tests changed** (rule 8): `behaviour-changed` (this decision): `packages/framework/src/cli/main.unit.test.ts` "registers every CLI-REQ-001 command" gains `describe`; `tests/compliance/criteria/cli/commands.test.ts` (CLI-AC-001) runs `describe --target local` among the local commands in both forms.
 - **To reverse:** remove the command, its script and `appRoutes`; restore LIM-13.
 Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).
@@ -8607,7 +8607,7 @@ Origin: owner-approved (G3 Q3-20 (a); plan SK-16 `describe` section, SK-05 probe
 - **Router** (PAR-070): the row becomes "Check a production stage from outside; describe a stage"; the LIM-13 line is removed (net about −22 bytes).
 - **Limits:** LIM-13 ("No description of a stage's contract") is removed from `limits.md` and the router.
 - **E2E-093** (new scenario, Where: Local, cloud): the operator flow with its errors and edge cases; CLI-AC-015 (new criterion). `tests/compliance/harness/catalogue.unit.test.ts` and `tests/compliance/tools/traceability.unit.test.ts` count them (rule 8 `behaviour-changed`, this decision: 33 to 34 scenarios, 161 to 162 criteria, 194 to 196 rows).
-- **Path map:** `describe.unit.test.ts` reads the contract schema; the CLI integration directory reads `apps/reference/ROUTES.md`.
+- **Path map:** `describe.unit.test.ts` reads the contract schema; CLI's criteria read `apps/reference/ROUTES.md`.
 - **Rule 10:** the router's hard rules and "Done means" are unchanged; `testing/probe.md` gains a section and loosens no testing rule; the reference keeps its "Read this when" and stopping condition.
 - **To reverse:** remove the section, restore the row text and LIM-13; retire E2E-093.
 Item: v0.2.0-rc03 WP-19, bead ca-cvw.38 (pair P-16, `ca-qsy.2.2.27`).

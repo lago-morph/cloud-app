@@ -92,7 +92,7 @@ async function errorCode(response: Response): Promise<string | undefined> {
 }
 
 if (target().target === "local") {
-  test(tag(["E2E-093", "CLI-AC-015"], "describe on the local dev server: origin, framework routes, a page route and real headers match the description; dev stopped; usage and values-file errors"), async () => {
+  test(tag("E2E-093", "describe on the local dev server: origin, framework routes, a page route and real headers match the description; dev stopped; usage and values-file errors"), async () => {
     test.setTimeout(20 * 60_000);
     const copy = copyApp(REFERENCE_DIR, "e2e093");
     let dev: DevServer | undefined;
@@ -116,7 +116,8 @@ if (target().target === "local") {
         const unlisted = await fetch(`${origin}${reserved.replace(/\*$/, "not-a-framework-route")}`);
         expect(await errorCode(unlisted), `${reserved}: an unlisted path`).toBe("HTTP.NOT_FOUND");
       }
-      expect(d.routes).toContainEqual({ method: "GET", path: "/status", kind: "page" });
+      const statusPage = { method: "GET", path: "/status", kind: "page" };
+      expect(d.routes).toContainEqual(statusPage);
       const status = await fetch(`${origin}/status`);
       expect(status.status).toBe(200);
 
@@ -148,7 +149,7 @@ if (target().target === "local") {
     }
   });
 } else {
-  test(tag(["E2E-093", "CLI-AC-015"], "describe on the run's test stage: its origin, health, mock sign-in and headers match the description"), async () => {
+  test(tag("E2E-093", "describe on the run's test stage: its origin, health, mock sign-in and headers match the description"), async () => {
     test.setTimeout(10 * 60_000);
     const t = target();
     const stage = t.stage ?? "";
