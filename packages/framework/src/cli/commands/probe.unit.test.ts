@@ -145,7 +145,7 @@ describe("probe: the test run and its evidence", () => {
     expect(Object.keys(input?.raw ?? {}).sort()).toEqual(["probe.log", "tests.json"]);
     expect(input?.raw?.["probe.log"]).toContain("probe: 2 passed, 0 failed");
     expect(input?.redactions).toEqual([{ value: "owner-sub", replacement: "<account-subdomain>" }]);
-    expect(io.out).toContain("probe: evidence: validation/cloudflare/abcdefghijklmno.json");
+    expect(io.out).toContain("probe: evidence: /repo/validation/cloudflare/abcdefghijklmno.json");
     expect(io.out).toContain("probe: log for today: R2 bucket");
   });
 
