@@ -88,3 +88,50 @@ A sturdier design that closes B-2 and B-4 together: keep only the error's first 
 ## Re-evaluation
 
 After the fix, the re-evaluation checks B-1 to B-4 and these five tests. It also repeats the fault injection in (a), confirming that no `cookie:` value, header value or query appears in the DEMO-AC-007 and DEMO-AC-008 messages, and that the error, code, stack and cause are still shown.
+
+## Re-evaluation of `fbe12927` (allowlist)
+
+- **Evaluator:** the same independent subagent. It did not write the fix.
+- **Verdict: FAIL** (three blocking findings, R-1 to R-3). The allowlist closes B-1 to B-4 and the call-log leak. But the first message line is still kept word for word apart from a few cut characters and words, so an unquoted secret in that line survives.
+
+### What holds
+
+- **The repeated DEMO-AC-008 / DEMO-AC-007 fault run** was the same injection as in (a), run in `node:22.22.0-bookworm` and reverted afterwards. The output contains no `cookie`, `session_local`, `127.0.0.1`, `PASSSECRET`, `QSECRET` or `FSECRET`: zero matches across the whole run output. The diagnosis survives:
+  - DEMO-AC-008 shows `DELETE /api/posts/<id> 0 (no response: TimeoutError: route.fetch: Timeout 1ms exceeded.` and its frame (`demo.ts:320`).
+  - DEMO-AC-007 shows `GET /api/shared 0 (no response: Error: EVAL43 outer at /x (code EVAL43)`, its frames and `cause: TimeoutError`.
+  - Name, first line, code, frames and the cause's name are enough to tell a timeout, a reset (`code ECONNRESET`) and a closed context apart, which is what link 4 needs.
+- B-1 to B-4: the 5 red tests now pass unchanged, and so does the implementer's new ANSI call-log test.
+- Also handled: `Bearer` and `BEARER` separated by a tab or NBSP; scheme-less `u:p@host` (becomes `<…>`); a URL followed by a zero-width space; thrown strings; query values in frame paths; `http(s)://` frames; `=`, quotes and brackets anywhere in the line.
+- Rule 8: the PR's own first unit test changed its expectations (the cause message and the call-log method and path are no longer kept). The reason is `behaviour-changed`, listed in the PR comment for `fbe12927`. That is a deliberate loss of detail, not a weakened check of the criterion. The cause's `name (code …)` still distinguishes the network errors.
+
+### Blocking
+
+**R-1. Long token-like words and non-ASCII look-alikes in the first line are kept.**
+Evidence: `describeFetchError` at `fbe12927` returns these strings unchanged:
+- `invalid session eyJhbGci….eyJzdWIi….c2ln…` (a JWT);
+- `unexpected body QkFTRTY0…` (base64);
+- `rejected session_local SESSIONSECRET…` (a bare cookie value);
+- `bad http%3A%2F%2Fh%2Fcb%3Fcode%3D…` (a percent-encoded URL);
+- `session＝…` (fullwidth `=`);
+- `Веarer …` (Cyrillic `В`, `е`).
+
+`CUT_AT_CHAR` and `CUT_AT_WORD` only recognise ASCII separators and a fixed set of words. Playwright and Node rarely put such a value in the first line, but nothing stops it, and the brief treats any possible leak as blocking.
+*Fix:* replace with `<…>` any word that is not ASCII, and any non-path word of 16 or more characters that mixes letters and digits, or contains `%XX`. Path words (starting with `/`) keep their segments, so UUID paths remain readable. Red tests: "drops long token-like words from the first line…" and "drops non-ASCII look-alikes…". The first test also checks that `route.fetch: socket hang up (ECONNRESET) at /api/posts/<uuid>` is still kept, and that check passes on the current code.
+
+**R-2. Only `\n` ends the first line, and control characters are kept.**
+`socket hang up\rSECRET` is kept. In a terminal or log viewer, the `\r` also lets later text overwrite the visible message. The separators ` `, ` `, `\u0085`, `\v` and `\f` become whitespace, and the text after them is kept. An OSC escape (`\u001b]8;;…\u0007`) is not stripped by the ANSI pattern, and a bare `\u001b` is left in the output.
+*Fix:* split on `/[\r\n\u000b\u000c\u0085  ]/`, and strip every C0/C1 control character after removing ANSI and OSC sequences. Red test: "keeps only the first line whatever the line separator, and no control characters (R-2)".
+
+**R-3. Frames of inline content keep that content.**
+`at data:text/javascript,SECRET:1:1` becomes `at data:text/javascriptSECRET:1`. A `blob:` frame is kept the same way.
+*Fix:* drop any frame whose location has a scheme other than `file:` or `node:` (`/^[a-z][a-z0-9+.-]*:/i` without `//`), as frames with `://` already are. Red test: "keeps no data: or other inline-content frame (R-3)".
+
+### Non-blocking
+
+- **N-7.** A bare hostname (`getaddrinfo ENOTFOUND demo.<account>.workers.dev`) is kept. It is not a credential. The harness redacts the account subdomain in its evidence on cloud runs (driver.ts `subdomainRedaction`), but these messages are not passed through that redaction. Consider reducing hostnames in the first line, as URLs already are.
+- **N-8.** A custom `error.name` is kept after its characters are filtered (`Bad Name SECRET` becomes `BadNameSECRET`). The name comes from code, not data, so this is low risk.
+- **N-2 to N-4** from the first evaluation still apply. N-1 is folded into R-1.
+
+### Tests added by the evaluator (re-evaluation)
+
+`fetch-error.unit.test.ts`, block "describeFetchError: the kept first line and frames carry no unquoted secret (ca-cvw.43 re-evaluation)": four tests. All four are **red at `fbe12927`**, each for the expected reason (the secret is in the output). The other 12 tests in the file pass. After the fix, the re-check covers these four tests, plus one more fault-injection run of DEMO-AC-007 and DEMO-AC-008.

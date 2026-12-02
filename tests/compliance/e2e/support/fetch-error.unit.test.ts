@@ -160,3 +160,48 @@ describe("describeFetchError: redaction cannot be bypassed (ca-cvw.43 evaluation
     expect(text).toContain("/Api/X");
   });
 });
+
+// Added by the ca-cvw.43 re-evaluation (ai/review/rc02-feedback/04-rc03/evaluations/ca-cvw.43.md, R-1 to R-3).
+describe("describeFetchError: the kept first line and frames carry no unquoted secret (ca-cvw.43 re-evaluation)", () => {
+  const leaks = (text: string, secrets: readonly string[]): string[] => secrets.filter((s) => text.includes(s));
+
+  it("drops long token-like words from the first line: a JWT, a base64 blob, a bare cookie value, a percent-encoded URL (R-1)", () => {
+    const cases = [
+      new Error("invalid session eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJKV1RTRUNSRVQifQ.c2lnbmF0dXJl"),
+      new Error("unexpected body QkFTRTY0U0VDUkVUQkFTRTY0U0VDUkVU"),
+      new Error("rejected session_local SESSIONSECRET0123456789abcdef"),
+      new Error("bad http%3A%2F%2Fh%2Fcb%3Fcode%3DPCTSECRET0123"),
+      "timed out holding eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJUSFJPV05TRUNSRVQifQ.c2ln",
+    ];
+    for (const error of cases) {
+      const text = describeFetchError(error);
+      expect(leaks(text, ["eyJzdWIiOiJKV1RTRUNSRVQifQ", "QkFTRTY0U0VDUkVU", "SESSIONSECRET", "PCTSECRET", "eyJzdWIiOiJUSFJPV05TRUNSRVQifQ"]), text).toEqual([]);
+    }
+    // The diagnosis survives: plain words, error codes and the path are kept.
+    expect(describeFetchError(new Error("route.fetch: socket hang up (ECONNRESET) at http://h/api/posts/c2b3c09e-276f-489e-a438-d83f49faba59"))).toMatch(
+      /^Error: route\.fetch: socket hang up \(ECONNRESET\) at \/api\/posts\/c2b3c09e-276f-489e-a438-d83f49faba59/,
+    );
+  });
+
+  it("drops non-ASCII look-alikes of a separator or credential word (R-1)", () => {
+    const text = describeFetchError(new Error("session＝FULLWIDTHSECRET and Веarer CYRILLICSECRET"));
+    expect(leaks(text, ["FULLWIDTHSECRET", "CYRILLICSECRET"])).toEqual([]);
+  });
+
+  it("keeps only the first line whatever the line separator, and no control characters (R-2)", () => {
+    for (const sep of ["\r", " ", " ", "\u0085", "\u000b", "\u000c"]) {
+      const text = describeFetchError(new Error(`socket hang up${sep}SEPSECRET`));
+      expect(text, JSON.stringify(sep)).not.toContain("SEPSECRET");
+      expect(text.split("\n")[0], JSON.stringify(sep)).toBe("Error: socket hang up");
+    }
+    expect(describeFetchError(new Error("\u001b]8;;http://h/x\u0007link\u001b]8;;\u0007 failed"))).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f]/);
+  });
+
+  it("keeps no data: or other inline-content frame (R-3)", () => {
+    const error = new Error("x");
+    error.stack = ["Error: x", "    at data:text/javascript,DATASECRET:1:1", "    at blob:BLOBSECRET:2:2", "    at /repo/tests/a.ts:3:4"].join("\n");
+    const text = describeFetchError(error);
+    expect(leaks(text, ["DATASECRET", "BLOBSECRET"])).toEqual([]);
+    expect(text).toContain("at /repo/tests/a.ts:3");
+  });
+});
