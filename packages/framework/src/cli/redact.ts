@@ -36,7 +36,9 @@ function urlSecrets(value: string): string[] {
   const userinfo = /^[a-z][a-z0-9+.-]*:\/\/([^@/?#\s]*)@/i.exec(value)?.[1];
   if (userinfo !== undefined && userinfo !== "") {
     const password = userinfo.includes(":") ? userinfo.slice(userinfo.indexOf(":") + 1) : userinfo;
-    out.push(userinfo, password);
+    // The Basic authorization form of the pair (a proxy's `Proxy-Authorization`), raw and decoded (S-1).
+    const basic = [userinfo, decoded(userinfo)].map((u) => Buffer.from(u).toString("base64"));
+    out.push(userinfo, password, ...basic);
   }
   const query = /\?([^#\s]*)/.exec(value)?.[1];
   for (const pair of query?.split("&") ?? []) {
@@ -61,10 +63,20 @@ export function secretValuesOf(env: Readonly<Record<string, string | undefined>>
   return [...new Set(out.filter((v) => v.length >= MIN_LENGTH))];
 }
 
-/** Remembers `value` as a secret for the rest of the process. */
+/**
+ * A value and, for a multi-line one (a PEM key), each of its lines of 8 or more characters, so a
+ * secret printed with other line endings or one line at a time is still masked (S-2).
+ */
+function parts(value: string): string[] {
+  const v = value.trim();
+  if (v.length < MIN_LENGTH) return [];
+  const lines = /[\r\n]/.test(v) ? v.split(/\r?\n|\r/).map((l) => l.trim()).filter((l) => l.length >= MIN_LENGTH) : [];
+  return [v, ...lines];
+}
+
+/** Remembers `value` (and each line of a multi-line one) as a secret for the rest of the process. */
 export function registerSecretValue(value: string | undefined): void {
-  const v = value?.trim();
-  if (v !== undefined && v.length >= MIN_LENGTH) known.add(v);
+  for (const p of parts(value ?? "")) known.add(p);
 }
 
 /** The forms a secret can take in printed text: as is, JSON-escaped, URL-encoded. */
@@ -74,12 +86,13 @@ function forms(value: string): string[] {
 
 /** `text` with every known and `extra` secret value (in each form), bearer token and URL userinfo replaced by `[redacted]`. */
 export function redactSecrets(text: string, extra: Iterable<string> = []): string {
-  const values = [...known, ...[...extra].map((v) => v.trim()).filter((v) => v.length >= MIN_LENGTH)];
+  const values = [...known, ...[...extra].flatMap(parts)];
   const all = [...new Set(values.flatMap(forms))].sort((a, b) => b.length - a.length);
   let out = text;
   for (const v of all) out = out.split(v).join(REDACTED);
   return out
-    .replace(/(\bBearer\s+)(?!\[redacted\])[A-Za-z0-9._~+/=-]{8,}/gi, `$1${REDACTED}`)
+    // Any Basic or Bearer authorization value, known or not (S-1).
+    .replace(/(\b(?:Bearer|Basic)\s+)(?!\[redacted\])[A-Za-z0-9._~+/=-]{8,}/gi, `$1${REDACTED}`)
     .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(?!\[redacted\]@)[^@/?#\s"]+@/gi, `$1${REDACTED}@`);
 }
 

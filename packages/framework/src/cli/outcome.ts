@@ -158,7 +158,8 @@ export function jsonMode(io: CliIo): { readonly io: CliIo; emit(command: string,
       if (emitted) return;
       emitted = true;
       // Redacted before serialising (an escaped secret would not match afterwards), and again after (DEC-0974).
-      io.stdout(`${redactSecrets(JSON.stringify(redactDeep(outcomeOf(command, exitCode, { ...details, ...extra }))))}\n`);
+      // The details are redacted whole before `message` is cut to its first line (S-2), then the object again after.
+      io.stdout(`${redactSecrets(JSON.stringify(redactDeep(outcomeOf(command, exitCode, redactDeep({ ...details, ...extra })))))}\n`);
     },
   };
 }

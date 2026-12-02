@@ -54,6 +54,12 @@ describe("redactSecrets (DEC-0974)", () => {
     expect(out).toBe(`"${REDACTED}" ${REDACTED}`);
   });
 
+  it("third check S-1, S-2 (DEC-0974): any Basic or Bearer authorization value is masked outright; each 8+ character line of a registered multi-line secret is masked on its own", () => {
+    expect(redactSecrets("Authorization: Basic dXNlcjpwYXNzd29yZA==")).toBe(`Authorization: Basic ${REDACTED}`);
+    registerSecretValue("-----BEGIN KEY-----\nline-one-0123456789\r\nline-two-abcdefghij\n-----END KEY-----");
+    expect(redactSecrets("got line-two-abcdefghij")).toBe(`got ${REDACTED}`);
+  });
+
   it("leaves ordinary text alone", () => {
     expect(redactSecrets("deployed notes stage test-abc to cloudflare; database notes-test-abc-db-1")).toBe("deployed notes stage test-abc to cloudflare; database notes-test-abc-db-1");
   });
