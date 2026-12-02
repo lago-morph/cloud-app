@@ -1,6 +1,7 @@
 /**
- * The local test controls' reset and seed over real local storage, on one SQL dialect per process
- * (CORE-REQ-009, CORE-AC-010; DEC-0880): local D1 and R2 through Miniflare, or PGlite for SQL.
+ * The app's clock in-process (CORE-REQ-008, CORE-AC-009; DEC-0878) and the local test controls'
+ * reset and seed over real local storage, on one SQL dialect per process (CORE-REQ-009,
+ * CORE-AC-010; DEC-0880): local D1 and R2 through Miniflare, or PGlite for SQL.
  * The controls are registered on an app's routes here (the local entry registers them under
  * `/api/__framework/test/`; the same handlers run), over `createTestApp`'s services. The local
  * server itself, under `dev` on workerd, is covered by test/integration/local/dev.test.ts and E2E-049.
@@ -13,7 +14,7 @@
  * every row in place; a second reset after a seed.
  * Imports the framework: load only after the dialect is selected.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Hono } from "hono";
 import { tag } from "../../../../../tests/support/tags.js";
 import { defineApp, defineTable, id, newId, ref, text, type Column } from "../../../src/index.js";
@@ -38,6 +39,8 @@ const app = defineApp({
   tables,
   routes: (api) => {
     registerTestControls(api as unknown as Hono<RuntimeEnv>, { clock, tables });
+    api.get("/now", (c) => c.json({ now: c.var.clock.now() }));
+    api.get("/me", (c) => c.json(c.var.user));
     api.post("/fill", async (c) => {
       const owner = newId();
       const pet = newId();
@@ -76,6 +79,47 @@ export function defineTestControlsSuite(dialect: Dialect): void {
   };
   const post = (a: TestApp, path: string, body: unknown) => a.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const state = async (a: TestApp) => (await a.request("/api/state")).json() as Promise<Record<string, unknown>>;
+
+  describe(`the app's clock in-process ${on}`, { timeout: HOOK }, () => {
+    const now = async (a: TestApp): Promise<number> => ((await (await a.request("/api/now")).json()) as { now: number }).now;
+
+    it(tag("CORE-AC-009", `c.var.clock is real time by default and follows TestApp.clock (advance, set back and forward) ${on}`), async () => {
+      const a = await open();
+      expect(Math.abs((await now(a)) - Date.now())).toBeLessThan(5_000);
+      a.clock.advance(7 * 86_400_000);
+      expect((await now(a)) - Date.now()).toBeGreaterThan(7 * 86_400_000 - 5_000);
+      a.clock.set(Date.UTC(1999, 11, 31, 23, 59, 59));
+      expect(Math.abs((await now(a)) - Date.UTC(1999, 11, 31, 23, 59, 59))).toBeLessThan(5_000);
+      a.clock.set(new Date(Date.UTC(2040, 0, 1)));
+      expect(Math.abs((await now(a)) - Date.UTC(2040, 0, 1))).toBeLessThan(5_000);
+    });
+
+    it(tag("CORE-AC-009", `AUTH reads the same clock: a mock-login session ends just past its lifetime (PAR-250) on TestApp.clock ${on}`), async () => {
+      const a = await open();
+      const login = await post(a, "/api/auth/mock-login", { level: "user", id: "u_clocksuite" });
+      expect(login.status).toBe(204);
+      const cookie = (login.headers.getSetCookie().find((c) => c.startsWith("session_local=")) ?? "").split(";")[0] ?? "";
+      const me = async (): Promise<unknown> => (await a.request("/api/me", { headers: { cookie } })).json();
+      expect(await me()).toMatchObject({ level: "user", id: "u_clocksuite" });
+      a.clock.advance(12 * 60 * 60 * 1000 - 60_000);
+      expect(await me()).toMatchObject({ level: "user", id: "u_clocksuite" });
+      a.clock.advance(120_000);
+      expect(await me()).toEqual({ level: "anonymous" });
+    });
+
+    it(tag("CORE-AC-009", `the runner's fake Date still moves c.var.clock and TestApp.clock ${on}`), async () => {
+      const a = await open();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(Date.UTC(2031, 2, 3));
+        expect(await now(a)).toBe(Date.UTC(2031, 2, 3));
+        a.clock.advance(500);
+        expect(await now(a)).toBe(Date.UTC(2031, 2, 3) + 500);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 
   describe(`local test controls: reset and seed over real local storage ${on}`, { timeout: HOOK }, () => {
     it(tag("CORE-AC-010", `reset clears every app table (references included), KV and every file, keeps the migration record, and returns the clock to real time ${on}`), async () => {
