@@ -49,6 +49,13 @@ describe("redactSecrets", () => {
     expect(out).toBe(`a=${REDACTED} b=${REDACTED} Bearer ${REDACTED} see http://${REDACTED}@db:5432/x and ok`);
   });
 
+  it("masks a multi-line value whole, in its JSON form, and each of its lines printed alone (DEC-0966)", () => {
+    const pem = "-----BEGIN KEY-----\nAAAABBBBCCCCDDDD1111\nEEEEFFFFGGGG2222\n-----END KEY-----";
+    expect(redactSecrets(`x ${pem} y`, [pem])).toBe(`x ${REDACTED} y`);
+    expect(redactSecrets(JSON.stringify(pem), [pem])).toBe(`"${REDACTED}"`);
+    expect(redactSecrets("only EEEEFFFFGGGG2222 here", [pem])).toBe(`only ${REDACTED} here`);
+  });
+
   it("keeps values shorter than 8 characters", () => {
     expect(redactSecrets("value abc", ["abc"])).toBe("value abc");
   });

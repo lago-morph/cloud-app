@@ -259,7 +259,8 @@ async function appCheckFinding(appDir: string, pkg: PackageJson, deps: DoctorDep
   }
   if (run.code === 0 && !run.timedOut) return { check: "app checks", status: "ok", detail: `\`${APP_CHECK_SCRIPT}\` passed` };
   const known = knownSecretValues(appDir, deps);
-  const lines = run.output
+  // Masked on the whole text first (a multi-line secret), then line by line after the cut (DEC-0966).
+  const lines = redactSecrets(run.output, known)
     .split(/\r?\n/)
     .filter((l) => l.trim() !== "")
     .slice(-APP_CHECK_LINES)

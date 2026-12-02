@@ -8586,3 +8586,11 @@ Origin: ai-proposed (WP-18 re-evaluation R-1, R-2; the design WP-17's `redact.ts
 - **Module:** `relay-redact.ts` stays self-contained; a later item merges it with WP-17's `cli/redact.ts`.
 - **Tests:** the evaluator's `doctor-relay-evaluator.unit.test.ts` (red: R-1, R-2) is green unchanged; `relay-redact.unit.test.ts` adds the URL-valued and escaped-form cases.
 Item: v0.2.0-rc03 WP-18, bead ca-cvw.37.
+
+### DEC-0966 — `doctor`'s relay masks multi-line secrets whole and line by line
+Origin: ai-proposed (WP-18 third check R-3) · Status: accepted · Amends: DEC-0965 · Affects: `packages/framework/src/cli/commands/{relay-redact.ts,doctor.ts}`
+
+- **Whole text first:** the app check's output is masked as one text before it is split into lines, cut to the last 10 and each cut to 200 characters; each kept line is masked again after that.
+- **Line by line:** a known value with line breaks (a PEM key in the environment or in `.dev.vars`) is also masked line by line: each of its lines of 8 or more characters counts as a value of its own, so a partial print of the key is caught. Every one of these values gets the escaped and encoded forms of DEC-0965.
+- **Tests:** the evaluator's multi-line test (red: R-3) is green unchanged; `relay-redact.unit.test.ts` adds the whole, JSON-form and single-line cases.
+Item: v0.2.0-rc03 WP-18, bead ca-cvw.37.

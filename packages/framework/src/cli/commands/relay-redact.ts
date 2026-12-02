@@ -84,7 +84,8 @@ function formsOf(value: string): string[] {
 
 /** `text` with every `values` entry (in each of its forms), bearer token and URL userinfo replaced by `[redacted]`. */
 export function redactSecrets(text: string, values: Iterable<string>): string {
-  const base = [...new Set([...values].map((v) => v.trim()).filter((v) => v.length >= MIN_LENGTH))];
+  // A multi-line value (a PEM key) is masked whole and line by line, so a partial print is caught too (DEC-0966).
+  const base = [...new Set([...values].flatMap((v) => [v, ...v.split(/\r?\n/)]).map((v) => v.trim()).filter((v) => v.length >= MIN_LENGTH))];
   const all = [...new Set(base.flatMap(formsOf))].sort((a, b) => b.length - a.length);
   let out = text;
   for (const v of all) out = out.split(v).join(REDACTED);
