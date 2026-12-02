@@ -35,7 +35,8 @@ export const ERROR_CATALOGUE = {
   "HTTP.METHOD_NOT_ALLOWED":  { status: 405, retryable: false, meaning: "Route exists but not for this method." },
   "HTTP.PAYLOAD_TOO_LARGE":   { status: 413, retryable: false, meaning: "Request body exceeds the framework limit." },
   "HTTP.CONFLICT":            { status: 409, retryable: false, meaning: "The app refused the request because of the current state or a limit." },
-  "HTTP.NETWORK_ERROR":       { status: null, retryable: true,  meaning: "The browser helper could not reach the API or did not receive a framework response." },
+  "HTTP.NETWORK_ERROR":       { status: null, retryable: true,  meaning: "The browser helper could not reach the API, or got a success status without a JSON body." },
+  "HTTP.APP_ERROR":           { status: null, retryable: false, meaning: "The API answered with an error status but not a framework ErrorResponse; see the status and body." },
 
   // SQL
   "SQL.CONFLICT":             { status: 409, retryable: false, meaning: "A uniqueness or reference constraint was violated." },
@@ -84,6 +85,40 @@ export class FrameworkError extends Error {
     this.name = "FrameworkError";
     this.code = code;
   }
+}
+
+/**
+ * An error response the app shapes itself (CORE-REQ-007, HTTP-REQ-002, DEC-0846): any status from
+ * 400 to 599 and a JSON object body. The framework's error handler answers with that status and
+ * body, adds `requestId` when the body has none, sets `Cache-Control: no-store`, redacts known
+ * secret values, and logs 5xx like any server error. `message` goes only to the log.
+ */
+export class AppError extends Error {
+  readonly status: number;
+  readonly body: Readonly<Record<string, unknown>>;
+
+  constructor(status: number, body: object, options: { readonly message?: string; readonly cause?: unknown } = {}) {
+    if (!Number.isInteger(status) || status < 400 || status > 599) {
+      throw new RangeError(`AppError status must be an integer from 400 to 599, got ${String(status)}`);
+    }
+    super(options.message ?? `AppError ${String(status)}`, options.cause === undefined ? undefined : { cause: options.cause });
+    this.name = "AppError";
+    this.status = status;
+    this.body = jsonObjectCopy(body);
+  }
+}
+
+/** A JSON round trip of `body`, which must serialize to a JSON object; else a TypeError. */
+function jsonObjectCopy(body: unknown): Record<string, unknown> {
+  let copy: unknown;
+  try {
+    const text = typeof body === "object" && body !== null && !Array.isArray(body) ? JSON.stringify(body) : undefined;
+    copy = text === undefined ? undefined : JSON.parse(text);
+  } catch (cause) {
+    throw new TypeError("AppError body must be a JSON object", { cause });
+  }
+  if (typeof copy !== "object" || copy === null || Array.isArray(copy)) throw new TypeError("AppError body must be a JSON object");
+  return copy as Record<string, unknown>;
 }
 
 /** HTTP error response body (see contracts/http/framework.openapi.yaml, ErrorResponse). */

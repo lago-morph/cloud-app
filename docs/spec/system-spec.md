@@ -90,6 +90,8 @@ Origin: owner-approved · Decision: DEC-0008
 
 Every failure that a framework interface surfaces to app code or over HTTP MUST carry a stable code from a single framework error catalogue. Codes are the contract; human-readable messages are not. Errors MUST NOT expose secret values or provider internals.
 
+Amendment for v0.2.0 (Origin: owner-approved · Decision: DEC-0846, G3 Q3-03 (b)): app code MAY shape its own error responses: an app error carries any 4xx or 5xx status and a JSON body of the app's choosing instead of a catalogue code. The framework still catches it, adds the request ID when the body has none, redacts known secret values and logs server errors. Unexpected failures still carry only the catalogue code and meaning. The browser helper reads the status and body of any response.
+
 ### 3.3 Capabilities
 
 #### SYS-REQ-011 — Portable SQL

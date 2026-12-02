@@ -12,7 +12,7 @@ import type { SecretsService } from "../secrets/public.js";
 import type { LogService } from "../log/public.js";
 import type { CurrentUser } from "../auth/public.js";
 
-export { ERROR_CATALOGUE, FrameworkError } from "./errors.js";
+export { AppError, ERROR_CATALOGUE, FrameworkError } from "./errors.js";
 export type { ErrorCatalogueEntry, ErrorCode, ErrorResponseBody } from "./errors.js";
 
 /**

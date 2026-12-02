@@ -18,8 +18,16 @@ export declare class ApiError extends Error {
    * transfers), or null when no response was received.
    */
   readonly status: number | null;
-  /** Null when the response did not come from the app. */
+  /**
+   * Null when the response did not come from the app. For `HTTP.APP_ERROR`, the body's
+   * `requestId` when it is a string.
+   */
   readonly requestId: string | null;
+  /**
+   * The response body: parsed JSON when the response is JSON, else its text; null when no
+   * response was received (DEC-0848).
+   */
+  readonly body: unknown;
 }
 
 export interface ApiRequestOptions {

@@ -11,6 +11,11 @@ export class ApiError extends Error {
   readonly status: number | null;
   /** Null when the response did not come from the app. */
   readonly requestId: string | null;
+  /**
+   * The response body (DEC-0848): parsed JSON when it is JSON, else its text; null when no
+   * response was received.
+   */
+  readonly body: unknown;
 
   /**
    * `init` fields default to the "no response" values. The type is inlined (not a named
@@ -22,6 +27,7 @@ export class ApiError extends Error {
       readonly code?: ErrorCode;
       readonly status?: number | null;
       readonly requestId?: string | null;
+      readonly body?: unknown;
     } = {},
   ) {
     super(message, init.cause === undefined ? undefined : { cause: init.cause });
@@ -29,6 +35,7 @@ export class ApiError extends Error {
     this.code = init.code ?? "HTTP.NETWORK_ERROR";
     this.status = init.status ?? null;
     this.requestId = init.requestId ?? null;
+    this.body = init.body ?? null;
   }
 }
 
@@ -58,15 +65,18 @@ export async function api<T = unknown>(path: string, options: ApiRequestOptions 
   } catch (cause) {
     throw new ApiError("could not reach the API", { cause });
   }
-  const notFromApp = () =>
-    new ApiError(`response did not come from the app (status ${res.status})`, { status: res.status });
   if (res.ok && text === "") return undefined as T;
   const json = isJson(res) ? parseJson(text) : NOT_JSON;
-  if (json === NOT_JSON) throw notFromApp();
-  if (res.ok) return json as T;
+  const body = json === NOT_JSON ? text : json;
+  if (res.ok) {
+    if (json === NOT_JSON) throw new ApiError(`response did not come from the app (status ${res.status})`, { status: res.status, body });
+    return json as T;
+  }
   const error = errorResponse(json);
-  if (error === undefined) throw notFromApp();
-  throw new ApiError(error.message, { code: error.code, status: res.status, requestId: error.requestId });
+  if (error !== undefined) throw new ApiError(error.message, { code: error.code, status: res.status, requestId: error.requestId, body });
+  // An error status without an ErrorResponse: the app's own body (AppError) or the platform's page.
+  const requestId = isRecord(body) && typeof body["requestId"] === "string" ? body["requestId"] : null;
+  throw new ApiError(`error response with status ${res.status}`, { code: "HTTP.APP_ERROR", status: res.status, requestId, body });
 }
 
 const NOT_JSON = Symbol("not JSON");

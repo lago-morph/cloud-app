@@ -4,7 +4,8 @@ info:
   version: 0.1.0
   description: |
     Routes the framework adds to every app, and the error format every API route uses.
-    App routes are defined by each app under /api and use the same ErrorResponse.
+    App routes are defined by each app under /api and use the same ErrorResponse, except the
+    responses an app shapes itself with AppError (its own 4xx/5xx status and JSON body, DEC-0846).
     Owners: AUTH (all /api/auth routes), HTTP (error format, unknown routes, health route).
     Behavior: docs/components/auth.md, docs/components/http.md.
 
