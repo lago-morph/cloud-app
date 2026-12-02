@@ -10,7 +10,8 @@
 import type { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { FrameworkError } from "./errors.js";
-import { checkAppRoutes, isApiPath, reservedPrefixOf, type RouteDeclarations } from "./routes.js";
+import { tag } from "../../../../tests/support/tags.js";
+import { checkAppRoutes, isApiPath, reservedPrefixOf, reservedPrefixes, type RouteDeclarations } from "./routes.js";
 
 function refusal(definition: RouteDeclarations): string | undefined {
   try {
@@ -85,5 +86,34 @@ describe("checkAppRoutes", () => {
     }
     expect(refusal({ routes: () => {}, fallback: { exclude: "/x" as unknown as string[] } })).toMatch(/fallback\.exclude must be a list/);
     expect(refusal({ routes: () => {}, fallback: true as unknown as false })).toMatch(/fallback must be false or an object/);
+  });
+});
+
+describe("reserved paths per sign-in mode (AUTH-REQ-011, DEC-0934)", () => {
+  const withAuth = (auth: unknown, register: Register): RouteDeclarations => ({ ...api(register), auth }) as RouteDeclarations;
+
+  it("cloudflare (the default) and app reserve /api/auth and /api/__framework", () => {
+    for (const auth of [undefined, "cloudflare", "app"]) {
+      expect(refusal(withAuth(auth, (a) => a.post("/auth/signin", (c) => c.text("")))), String(auth)).toMatch(/inside \/api\/auth\//);
+      expect(refusal(withAuth(auth, (a) => a.get("/__framework/x", (c) => c.text("")))), String(auth)).toMatch(/inside \/api\/__framework\//);
+    }
+  });
+
+  it("none reserves only /api/__framework: the app may use /api/auth/* itself", () => {
+    expect(refusal(withAuth("none", (a) => a.post("/auth/signin", (c) => c.text(""))))).toBeUndefined();
+    expect(refusal(withAuth("none", (a) => a.get("/auth", (c) => c.text(""))))).toBeUndefined();
+    expect(refusal(withAuth("none", (a) => a.get("/__framework/x", (c) => c.text(""))))).toMatch(/inside \/api\/__framework\//);
+  });
+
+  it(tag("AUTH-AC-016", "an auth value other than cloudflare, app or none is refused, naming the three"), () => {
+    for (const auth of ["password", "Cloudflare", "", null, true, { mode: "app" }]) {
+      expect(refusal(withAuth(auth, () => {})), JSON.stringify(auth)).toMatch(/auth must be "cloudflare", "app" or "none"/);
+    }
+  });
+
+  it("reservedPrefixes lists the prefixes of each mode", () => {
+    expect(reservedPrefixes("cloudflare")).toEqual(["/api/auth", "/api/__framework"]);
+    expect(reservedPrefixes("app")).toEqual(["/api/auth", "/api/__framework"]);
+    expect(reservedPrefixes("none")).toEqual(["/api/__framework"]);
   });
 });

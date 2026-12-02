@@ -10,7 +10,7 @@ import type { FilesService } from "../files/public.js";
 import type { ConfigDeclaration, ConfigService } from "../config/public.js";
 import type { SecretDeclaration, SecretsService } from "../secrets/public.js";
 import type { LogService } from "../log/public.js";
-import type { CurrentUser } from "../auth/public.js";
+import type { CurrentUser, SessionService } from "../auth/public.js";
 
 export { AppError, ERROR_CATALOGUE, FrameworkError } from "./errors.js";
 export type { ErrorCatalogueEntry, ErrorCode, ErrorResponseBody } from "./errors.js";
@@ -72,10 +72,20 @@ export interface Services<C extends ConfigDeclaration = ConfigDeclaration, S ext
   readonly clock: ClockService;
 }
 
+/**
+ * How people sign in to the app (AUTH-REQ-011, DEC-0934):
+ * - `"cloudflare"` (the default): members of the owner's Cloudflare account, through the account's auth app;
+ * - `"app"`: the app checks its own credentials and calls `c.var.session.signIn`; the framework keeps the session;
+ * - `"none"`: no sign-in at all: no `/api/auth/*` routes, no mock, `c.var.user` always anonymous.
+ */
+export type AuthMode = "cloudflare" | "app" | "none";
+
 /** Named context shape: everything an HTTP handler sees as `c.var`. */
 export interface RequestVars<C extends ConfigDeclaration = ConfigDeclaration, S extends string = string>
   extends Services<C, S> {
   readonly user: CurrentUser;
+  /** Starts and ends the framework's session after the app checked credentials; only with `auth: "app"` (AUTH-REQ-012). */
+  readonly session: SessionService;
   readonly deployment: DeploymentIdentity;
   /** Also returned in error responses and written with log entries. */
   readonly requestId: string;
@@ -109,6 +119,12 @@ export interface AppDefinition<C extends ConfigDeclaration, S extends string> {
    * path is 404. `false`: none get it (DEC-0831).
    */
   readonly fallback?: FallbackOptions | false;
+  /**
+   * How people sign in (AUTH-REQ-011). Default `"cloudflare"`. `"app"`: the app verifies credentials
+   * and calls `c.var.session.signIn`. `"none"`: nothing auth-related is registered, and
+   * `/api/auth/*` is free for the app's own routes.
+   */
+  readonly auth?: AuthMode;
   /**
    * Adjusts the framework's default security headers, or adds others, by path (HTTP-REQ-009,
    * DEC-0927). Validated at build: unknown or forbidden headers (such as `Set-Cookie`) are refused.

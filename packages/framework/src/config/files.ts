@@ -33,7 +33,12 @@ export function readStageConfig(deployment: Deployment, read: FileReader): { rea
     const kind = deployment.isTestStage || deployment.target === "local" ? "" : `; stage "${deployment.stage}" is a production stage and needs its own committed values file`;
     throw new FrameworkError("CORE.MISCONFIGURED", `committed values file ${file} is missing${kind}`);
   }
-  return { file, config: parseStageConfig(text, file) };
+  const config = parseStageConfig(text, file);
+  // A local server has no Worker to attach a domain to (DEC-0942).
+  if (deployment.target === "local" && config.framework.domains !== undefined) {
+    throw new FrameworkError("CORE.MISCONFIGURED", `${file} does not match the stage configuration schema:\n- "framework.domains": custom domains belong to a cloud stage's values file (config/<target>/<stage>.json), not to ${file}`);
+  }
+  return { file, config };
 }
 
 /**

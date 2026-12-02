@@ -28,7 +28,8 @@ import { nodeFileReader, resolveStageConfig } from "../config/files.js";
 import { generateConfigModule } from "../config/embed.js";
 import type { ResolvedConfig } from "../config/resolve.js";
 import { checkSecretDeclarations, declaredSecretNames, generatedSecrets, type GeneratedSecretSpec } from "../secrets/names.js";
-import { checkAppRoutes } from "../core/routes.js";
+import { authModeOf, checkAppRoutes } from "../core/routes.js";
+import type { AuthMode } from "../core/public.js";
 import { BINDINGS } from "../targets/cloudflare/bindings.js";
 import { APP_ENTRY, BUILD_DIR, loadAppModule } from "./load.js";
 import { bundleWorker } from "./bundle.js";
@@ -82,6 +83,8 @@ export interface BuildResult {
   readonly crons: readonly string[];
   /** Every module bundled. */
   readonly modules: readonly string[];
+  /** The app's sign-in mode (AUTH-REQ-011): deploy registers a sign-in return URL only for `"cloudflare"` (DEC-0937). */
+  readonly authMode: AuthMode;
   /** The app's declared generated secrets, which `deploy` and `dev` generate when absent (SEC-REQ-006). */
   readonly generatedSecrets: readonly GeneratedSecretSpec[];
   /** The app's validated `headers` option, for the assets' `_headers` file (`writeHeadersFile`). */
@@ -121,6 +124,8 @@ export function entrySource(options: {
   readonly exportName: "default" | "app";
   readonly configImport: string;
   readonly runtimeImport: string;
+  /** The app's sign-in mode; under `"none"` a test stage's entry imports no mock (DEC-0934). Default `"cloudflare"`. */
+  readonly authMode?: AuthMode;
 }): string {
   const appBinding = options.exportName === "default" ? "app" : "{ app }";
   const lines = [
@@ -130,7 +135,7 @@ export function entrySource(options: {
   ];
   if (options.deployment.target === "local") {
     lines.push(`import { createLocalWorker } from ${JSON.stringify(options.runtimeImport)};`, "export default createLocalWorker(app, config);");
-  } else if (options.deployment.isTestStage) {
+  } else if (options.deployment.isTestStage && options.authMode !== "none") {
     lines.push(
       `import { createAuthMock, createCloudflareWorker } from ${JSON.stringify(options.runtimeImport)};`,
       "export default createCloudflareWorker(app, config, { mock: createAuthMock });",
@@ -180,6 +185,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
   checkSecretDeclarations(definition.secrets);
   checkSchedules(definition.schedules);
   checkAppRoutes(definition);
+  const authMode = authModeOf(definition);
   checkHeadersOption(definition.headers);
   const deployment = createDeployment({ app: definition.name, stage: options.stage, target: options.target });
   const resolved = resolveStageConfig(deployment, { config: definition.config, secrets: declaredSecretNames(definition.secrets), schedules: Object.keys(definition.schedules ?? {}) }, nodeFileReader(appDir));
@@ -198,6 +204,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
       exportName,
       configImport: "./config.mjs",
       runtimeImport: options.runtimeImport ?? `${PACKAGE_NAME}/targets/${options.target}`,
+      authMode,
     }),
   );
   const bundle = join(outDir, "worker.js");
@@ -231,6 +238,7 @@ export async function buildApp(options: BuildOptions): Promise<BuildResult> {
     bundle,
     crons,
     modules,
+    authMode,
     generatedSecrets: generatedSecrets(definition.secrets),
     ...(wranglerConfig === undefined ? {} : { wranglerConfig }),
     ...(definition.headers === undefined ? {} : { headers: definition.headers }),

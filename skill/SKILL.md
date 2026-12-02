@@ -33,8 +33,6 @@ Read this page, then only the references your task needs (task map below).
 
 Check your requirements against these before you build; each entry in [limits.md](reference/limits.md) says what to do instead.
 
-- LIM-03 Only Cloudflare-account members sign in; sign-in can't be turned off.
-- LIM-07 No custom domains.
 - LIM-11 No fakes for outside services.
 - LIM-13 No stage contract description.
 - LIM-14 App names have no dashes (permanent).
@@ -58,14 +56,14 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Store data | Records you query: [sql-and-migrations.md](reference/sql-and-migrations.md). Small values by key: [kv.md](reference/kv.md) |
 | Change a table (migration) | [sql-and-migrations.md](reference/sql-and-migrations.md) |
 | Handle files (upload, download) | [files.md](reference/files.md) |
-| Add an admin page; restrict who may log in | [current-user.md](reference/current-user.md), [http-and-validation.md](reference/http-and-validation.md) |
+| Choose how people sign in (Cloudflare, the app's own, none); a sign-in form; an admin page | [current-user.md](reference/current-user.md), [http-and-validation.md](reference/http-and-validation.md) |
 | Add a per-stage setting | [configuration.md](reference/configuration.md) |
 | Use an API key; a generated key; which secrets are set; sign or verify data | [secrets.md](reference/secrets.md) |
 | Record what happened | [log.md](reference/log.md) |
 | Run work on a schedule (cron) | [schedules.md](reference/schedules.md) |
 | Test (TDD, in-process, subset runs, e2e, smoke, fuzz); a test or check fails; a test must change | [testing.md](reference/testing.md) and the file it names |
 | Check a production stage from outside | [testing/probe.md](reference/testing/probe.md) |
-| Deploy, run the smoke test on a cloud, remove a stage | [deploying.md](reference/deploying.md) |
+| Deploy, run the smoke test on a cloud, remove a stage; give a stage its own domain | [deploying.md](reference/deploying.md) |
 | Diagnose a failing request or deploy; a `verify` diagnostic | [troubleshooting.md](reference/troubleshooting.md), and the reference the diagnostic names |
 | Set up Cloudflare; steps the owner performs (the one token, secrets, sign-in, admins, deploy and remove, logs) | [owner-tasks.md](reference/owner-tasks.md) |
 
@@ -73,7 +71,7 @@ Every `verify` diagnostic ends with `(read skill/reference/<file>.md)`; that fil
 
 ## Examples and templates
 
-Examples are whole files from the template and reference app, tested in CI: [endpoint-and-page](examples/endpoint-and-page.md), [notes-sql](examples/notes-sql.md), [status-kv](examples/status-kv.md), [files-tickets](examples/files-tickets.md), [admin-and-current-user](examples/admin-and-current-user.md), [secrets](examples/secrets.md), [configuration](examples/configuration.md), [schedules](examples/schedules.md), [tests](examples/tests.md), [probe](examples/probe.md), [page-and-headers](examples/page-and-headers.md). Start from the template, not from any other app.
+Examples are whole files from the template and reference app, tested in CI: [endpoint-and-page](examples/endpoint-and-page.md), [notes-sql](examples/notes-sql.md), [status-kv](examples/status-kv.md), [files-tickets](examples/files-tickets.md), [admin-and-current-user](examples/admin-and-current-user.md), [app-verified-sign-in](examples/app-verified-sign-in.md), [secrets](examples/secrets.md), [configuration](examples/configuration.md), [schedules](examples/schedules.md), [tests](examples/tests.md), [probe](examples/probe.md), [page-and-headers](examples/page-and-headers.md). Start from the template, not from any other app.
 
 A new app starts from the template: `npm create @lago-morph/prototype-app@latest <dir>` (`@next` for a release candidate), or `skill/scripts/scaffold <dir>` in the framework repository ([local-development.md](reference/local-development.md)); [templates/](templates/README.md) holds the files you fill in.
 

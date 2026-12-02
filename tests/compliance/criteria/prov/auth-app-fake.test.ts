@@ -33,7 +33,7 @@ import { openFakeD1Api, type FakeD1Api } from "../../../../packages/framework/sr
 import { ACCOUNT, FakeCloud, FakeDatabases, type FakeWorker } from "../../../../packages/framework/src/provision/cloudflare/fake-cloud.test-support.js";
 import { ACCOUNT_SETUP_VERSION } from "../../../../packages/framework/src/provision/cloudflare/permissions.js";
 import { SETUP_STEPS } from "../../../../packages/framework/src/provision/cloudflare/setup-record.js";
-import { createCloudflareTarget } from "../../../../packages/framework/src/provision/cloudflare/target.js";
+import { createCloudflareTarget, type CloudflareTargetOptions } from "../../../../packages/framework/src/provision/cloudflare/target.js";
 
 const PROD = { app: "reference", stage: "prod" };
 const APP_ID = "reference-prod";
@@ -63,7 +63,7 @@ const SETUP_RECORD = {
 } as const;
 
 /** A fake account whose setup record `setupBy` wrote, with the auth app's Worker as `authApp` gives it. */
-function account(authApp: "absent" | "no-registry" | "deployed", setupBy: keyof typeof SETUP_RECORD = "0.1.x") {
+function account(authApp: "absent" | "no-registry" | "deployed", setupBy: keyof typeof SETUP_RECORD = "0.1.x", authMode: "cloudflare" | "app" | "none" = "cloudflare") {
   const cloud = FakeCloud.withSharedResources();
   cloud.objectBodies.set("sst-state/framework/account.json", SETUP_RECORD[setupBy]);
   cloud.buckets.get("sst-state")!.add("framework/account.json");
@@ -79,7 +79,7 @@ function account(authApp: "absent" | "no-registry" | "deployed", setupBy: keyof 
     registryRequests.push(`${method} ${path}`);
     return d1.api(method, path, body);
   };
-  const target = createCloudflareTarget({
+  const options: CloudflareTargetOptions = {
     api,
     bytes: cloud.bytes,
     accountId: ACCOUNT,
@@ -92,8 +92,9 @@ function account(authApp: "absent" | "no-registry" | "deployed", setupBy: keyof 
     files: { bucketCors: () => ({ rules: [] }), storagePreflight: async (): Promise<HealthOutcome> => ({ ok: true }) },
     randomKey: () => "generated-session-key",
     sleep: async () => {},
-  });
-  return { cloud, target, registryRequests };
+    authMode,
+  };
+  return { cloud, target: createCloudflareTarget(options), registryRequests, options };
 }
 
 describe("PROV-REQ-002 production sign-in prerequisite on the fake Cloudflare API (DEC-0725)", () => {
@@ -146,6 +147,30 @@ describe("PROV-REQ-002 production sign-in prerequisite on the fake Cloudflare AP
       expect(cloud.workers.get(APP_ID)!.bindings.filter((b) => b.type === "send_email" || b.name === "EMAIL")).toEqual([]);
       expect(cloud.programs.at(-1)).not.toContain("FRAMEWORK_MAIL_FROM");
       expect(io.out).not.toMatch(/sender address/);
+    });
+  }
+
+  // AUTH-REQ-011 (DEC-0937): an app that does not sign in with Cloudflare uses no auth app.
+  for (const authMode of ["app", "none"] as const) {
+    it(tag("AUTH-AC-017", `fake API: auth "${authMode}": a production deploy on an account without an auth app succeeds, binds no AUTH and touches no registry`), async () => {
+      const { cloud, target, registryRequests } = account("absent", "0.2.0", authMode);
+      const io = captureIo();
+      expect((await runDeploy(target, REQUEST, io)).status, io.err).toBe(0);
+      expect(cloud.workers.get(APP_ID)!.bindings.some((b) => b.name === "AUTH")).toBe(false);
+      for (const program of cloud.programs) expect(program).not.toContain("FRAMEWORK_AUTH_APP_ORIGIN");
+      expect(registryRequests).toEqual([]);
+    });
+
+    it(tag("AUTH-AC-017", `fake API: switching a registered production stage to auth "${authMode}" clears its return URL from the registry and drops AUTH`), async () => {
+      const registered = account("deployed", "0.2.0");
+      expect((await runDeploy(registered.target, REQUEST, captureIo())).status).toBe(0);
+      const registry = d1.database(registryId) as unknown as D1Like;
+      expect(await isRegistered(registry, APP_ID, RETURN_URL)).toBe(true);
+      const switched = createCloudflareTarget({ ...registered.options, authMode });
+      const io = captureIo();
+      expect((await runDeploy(switched, REQUEST, io)).status, io.err).toBe(0);
+      expect(await isRegistered(registry, APP_ID, RETURN_URL)).toBe(false);
+      expect(registered.cloud.workers.get(APP_ID)!.bindings.some((b) => b.name === "AUTH")).toBe(false);
     });
   }
 

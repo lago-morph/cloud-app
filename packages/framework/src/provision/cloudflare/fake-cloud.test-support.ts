@@ -77,6 +77,8 @@ export interface FakeZone {
   routingPollsLeft: number;
   /** Email Routing on the zone (`GET /zones/<z>/email/routing` `enabled`); a subdomain POST turns it on, as live. */
   routingEnabled: boolean;
+  /** Zone settings by ID (`GET /zones/<z>/settings/<id>`, `value`); an ID absent here answers 404, as a setting the zone does not have. */
+  settings: Map<string, string>;
   /** The zone's DNS records (`GET /zones/<z>/dns_records`). */
   dnsRecords: FakeDnsRecord[];
   supportSubaddress: boolean;
@@ -115,6 +117,15 @@ export class FakeCloud {
   readonly cors = new Map<string, unknown>();
   readonly tokens = new Map<string, { name: string; resources: unknown }>();
   readonly workers = new Map<string, FakeWorker>();
+  /**
+   * Worker custom domains by hostname (`…/workers/domains`, Cloudflare's API reference, 2026-12-02):
+   * listed with `service`/`hostname` filters, attached by `PUT` (a zone of the account and an existing
+   * Worker are required; the fake SST attaches through it), detached by `DELETE …/<id>`. Deleting a
+   * Worker detaches its domains.
+   */
+  readonly workerDomains = new Map<string, { id: string; hostname: string; service: string; zoneId: string }>();
+  /** Web Analytics sites (`GET …/rum/site_info/list`). */
+  rumSites: { site_tag: string; auto_install: boolean; ruleset: { zone_tag: string; enabled: boolean } }[] = [];
   /** Zones by name: by default `example.test`, `one.example` and `two.example`, active. */
   readonly zones = new Map<string, FakeZone>();
   /** Lifecycle rules per bucket; a new bucket gets R2's default multipart-abort rule. */
@@ -175,6 +186,7 @@ export class FakeCloud {
       routingPollsLeft: 0,
       routingEnabled: false,
       dnsRecords: [],
+      settings: new Map([["rocket_loader", "off"], ["email_obfuscation", "off"], ["server_side_exclude", "off"]]),
       supportSubaddress: false,
       rules: [{ id: `rule${this.nextZoneThing++}`, name: "", enabled: false, matchers: [{ type: "all" }], actions: [{ type: "drop" }] }],
     };
@@ -264,6 +276,8 @@ export class FakeCloud {
     let m = /^\/accounts\/[^/]+\/tokens\/([^/]+)$/.exec(p);
     if (m && method === "DELETE") return this.tokens.delete(m[1]!) ? ok({ id: m[1] }) : err(404, 1003, "not found");
     if (p.startsWith(`${A}/oauth_clients`) || p.startsWith(`${A}/secrets_store`)) return this.handleBootstrapResources(method, p, body);
+    if (p.startsWith(`${A}/workers/domains`)) return this.handleWorkerDomains(method, url, body);
+    if (p === `${A}/rum/site_info/list` && method === "GET") return ok(this.rumSites, { result_info: { page: 1, total_pages: 1 } });
 
     // The everyday token's quick-check reads (permissions.ts `probeEveryday`).
     if (p === `${A}/workers/scripts` && method === "GET") return ok([...this.workers.keys()].map((id) => ({ id })));
@@ -298,6 +312,7 @@ export class FakeCloud {
       if (rest === "/settings") return ok({ bindings: w.bindings, ...(w.tags === undefined ? {} : { tags: w.tags }) });
       if (rest === "" && method === "DELETE") {
         this.workers.delete(m[1]!);
+        for (const d of [...this.workerDomains.values()]) if (d.service === m[1]) this.workerDomains.delete(d.hostname);
         return ok(null);
       }
       if (rest === "/secrets" && method === "PUT") {
@@ -456,6 +471,46 @@ export class FakeCloud {
     return err(404, 1003, "not found");
   }
 
+  private nextDomain = 1;
+
+  /** Attaches `hostname` to the Worker `service` in zone `zoneId`, as `PUT …/workers/domains` does. */
+  attachDomain(hostname: string, service: string, zoneId: string): ApiReply {
+    const zone = this.zoneById(zoneId);
+    if (!zone || !(hostname === zone.name || hostname.endsWith(`.${zone.name}`))) return err(400, 100116, `hostname ${hostname} is not in zone ${zoneId}`);
+    if (!this.workers.has(service)) return err(404, 10007, "This Worker does not exist on your account.");
+    const existing = this.workerDomains.get(hostname);
+    if (existing && existing.service !== service) return err(409, 100117, `Hostname ${hostname} already has an origin (Worker ${existing.service})`);
+    const d = existing ?? { id: `dom${this.nextDomain++}`, hostname, service, zoneId };
+    this.workerDomains.set(hostname, d);
+    return ok({ ...this.domainView(d) });
+  }
+
+  private domainView(d: { id: string; hostname: string; service: string; zoneId: string }) {
+    return { id: d.id, hostname: d.hostname, service: d.service, zone_id: d.zoneId, zone_name: this.zoneById(d.zoneId)?.name, environment: "production", enabled: true };
+  }
+
+  private handleWorkerDomains(method: string, url: URL, body: unknown): ApiReply {
+    const p = url.pathname;
+    if (p === `${A}/workers/domains` && method === "GET") {
+      const service = url.searchParams.get("service");
+      const hostname = url.searchParams.get("hostname");
+      const list = [...this.workerDomains.values()].filter((d) => (service === null || d.service === service) && (hostname === null || d.hostname === hostname));
+      return ok(list.map((d) => this.domainView(d)));
+    }
+    if (p === `${A}/workers/domains` && method === "PUT") {
+      const b = body as { hostname?: string; service?: string; zone_id?: string };
+      return this.attachDomain(String(b.hostname), String(b.service), String(b.zone_id));
+    }
+    const one = new RegExp(`^${A}/workers/domains/([^/]+)$`).exec(p);
+    if (one && method === "DELETE") {
+      const d = [...this.workerDomains.values()].find((x) => x.id === one[1]);
+      if (!d) return err(404, 100114, "Domain not found");
+      this.workerDomains.delete(d.hostname);
+      return { status: 200, body: { success: true, errors: [], messages: [] } };
+    }
+    return err(404, 7003, `fake Cloudflare: no route ${method} ${p}`);
+  }
+
   private handleZone(method: string, url: URL, body: unknown): ApiReply {
     const p = url.pathname;
     const b = body as Record<string, unknown>;
@@ -464,6 +519,12 @@ export class FakeCloud {
       const name = url.searchParams.get("name");
       const zones = name === null ? [...this.zones.values()] : [this.zones.get(name)].filter((z): z is FakeZone => z !== undefined);
       return ok(zones.map((zone) => ({ id: zone.id, name: zone.name, status: zone.status, account: { id: ACCOUNT } })), { result_info: { page: 1, total_pages: 1 } });
+    }
+    const setting = /^\/zones\/([^/]+)\/settings\/([a-z_]+)$/.exec(p);
+    if (setting && method === "GET") {
+      const z = this.zoneById(setting[1]!);
+      const value = z?.settings.get(setting[2]!);
+      return z && value !== undefined ? ok({ id: setting[2], value, editable: true }) : err(404, 1003, "Invalid or missing zone setting");
     }
     const one = /^\/zones\/([^/]+)$/.exec(p);
     if (one && method === "GET") {
@@ -571,7 +632,7 @@ export class FakeCloud {
     const input = JSON.parse(/const input = (\{[\s\S]*?\n\}) as const;/.exec(program)![1]!) as {
       app: string;
       filesBucket: string;
-      worker?: { name: string; bindings: { type: string; name: string }[] };
+      worker?: { name: string; bindings: { type: string; name: string }[]; domains?: { hostname: string; zoneId: string }[] };
     };
     const stateBucket = this.buckets.get("sst-state");
     if (!stateBucket) return { code: 1, output: "✕  state bucket sst-state not found" };
@@ -598,8 +659,23 @@ export class FakeCloud {
         // A deploy turns the workers.dev route on (A-04 w05, DEC-0091), keeping secrets (A-03).
         this.workers.set(input.worker.name, { secrets: existing?.secrets ?? new Map(), enabled: true, previews: false, bindings: input.worker.bindings });
         next.add("Worker");
+        // Custom domains (DEC-0943): each declared one attached, each one in state no longer declared detached.
+        const declared = input.worker.domains ?? [];
+        for (const c of components) {
+          if (c.startsWith("Domain-") && !declared.some((d) => `Domain-${d.hostname}` === c)) this.detachDomainOf(c.slice("Domain-".length), input.worker.name);
+        }
+        for (const d of declared) {
+          const r = this.attachDomain(d.hostname, input.worker.name, d.zoneId);
+          if (r.status !== 200) {
+            this.sstState.set(id, next);
+            stateBucket.add(`app/${id}`);
+            return { code: 1, output: `✕  Failed: cloudflare:index:WorkersCustomDomain Domain-${d.hostname}: ${JSON.stringify((r.body as { errors?: unknown }).errors)}` };
+          }
+          next.add(`Domain-${d.hostname}`);
+        }
       } else if (components.has("Worker")) {
         this.workers.delete(workerName);
+        for (const c of components) if (c.startsWith("Domain-")) this.detachDomainOf(c.slice("Domain-".length), workerName);
       }
       this.sstState.set(id, next);
       stateBucket.add(`app/${id}`);
@@ -607,6 +683,11 @@ export class FakeCloud {
     }
 
     if (!hasState) return { code: 1, output: "SST 4.17.2 ready!\n✕  Stage not found" };
+    for (const c of [...components]) {
+      if (!c.startsWith("Domain-")) continue;
+      this.detachDomainOf(c.slice("Domain-".length), workerName);
+      components.delete(c);
+    }
     if (components.has("Worker")) {
       this.workers.delete(workerName);
       components.delete("Worker");
@@ -653,6 +734,11 @@ export class FakeCloud {
     const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
     return { status: 200, bytes: new TextEncoder().encode(text), contentType: typeof value === "string" ? "text/plain" : "application/json", body: null };
   };
+
+  /** Detaches `hostname` when it is attached to `service` (SST removing its custom domain resource). */
+  private detachDomainOf(hostname: string, service: string): void {
+    if (this.workerDomains.get(hostname)?.service === service) this.workerDomains.delete(hostname);
+  }
 
   /** Stores an object's bytes, as an upload would. */
   putBytes(bucket: string, key: string, bytes: Uint8Array, contentType = "application/octet-stream"): void {

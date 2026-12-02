@@ -87,6 +87,10 @@ export interface DeployResult {
   readonly copyMethod?: string;
   /** The stage is stopped after the deploy (recorded by `stop`, no `--start`; DEC-0544). */
   readonly stopped?: boolean;
+  /** The stage's custom domains (PL-15, DEC-0943), when it has some. */
+  readonly domains?: readonly string[];
+  /** Page-altering zone features found on those domains (PL-16, DEC-0945). */
+  readonly warnings?: readonly string[];
 }
 
 class StepFailure extends Error {
@@ -135,7 +139,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       await step("start", `new version deployed against database ${database.name}; the app may be answering although the stage is recorded as stopped`, "run stop again", () => ops.stopApp(stage));
       line(io, `deployed ${stage.app} stage ${stage.stage} to ${ops.target}; database ${database.name}; the stage is stopped, so the health check was skipped`);
       line(io, `public origin: ${deployed.publicOrigin} (stopped; start it with start --target ${ops.target} --stage ${stage.stage})`);
-      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied };
+      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied, ...reportDomains(io, deployed) };
     }
     if (stopped) {
       await step("start", `new version deployed against database ${database.name}; the app is not started and is still recorded as stopped`, "run deploy --start again", () =>
@@ -149,7 +153,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
     line(io, `public origin: ${deployed.publicOrigin}`);
     // provisioning.md §2 "Publishing the result": the public origin only; since v0.2.0 there is no
     // sign-in page and no sender address to print (DEC-0698, DEC-0732).
-    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied };
+    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied, ...reportDomains(io, deployed) };
   } catch (error) {
     const failure: DeployFailure =
       error instanceof StepFailure
@@ -158,6 +162,15 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
     printFailure(io, failure);
     return { status: EXIT.failed, failure };
   }
+}
+
+/** The custom domains line and each zone warning (DEC-0944, DEC-0945), and the result's fields for them. */
+function reportDomains(io: ProvisionIo, deployed: DeployedCode): Pick<DeployResult, "domains" | "warnings"> {
+  if (deployed.domains === undefined) return {};
+  line(io, `custom domains: ${deployed.domains.join(", ")}`);
+  const warnings = deployed.warnings ?? [];
+  for (const w of warnings) errorLine(io, `warning: ${w}`);
+  return { domains: deployed.domains, warnings };
 }
 
 async function step<T>(name: DeployStep, stageState: string, nextAction: string, run: () => Promise<T>): Promise<T> {

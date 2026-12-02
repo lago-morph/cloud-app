@@ -386,3 +386,21 @@ describe("Cloudflare runtime: scheduled jobs read the stage's clock and match cr
     for (const s of seen) expect(Math.abs(s.now - Date.now())).toBeLessThan(5_000);
   });
 });
+
+describe("Cloudflare runtime: the session key by sign-in mode (AUTH-REQ-011, DEC-0937)", { timeout: 60_000 }, () => {
+  const noSignIn = defineApp({ name: "cfunit", config: {}, secrets: ["apiKey"], tables: {}, auth: "none", routes: () => {} });
+  const withoutKey = (): Record<string, unknown> => {
+    const { SECRET_FRAMEWORK_SESSION_KEY: _dropped, ...rest } = bindings;
+    return rest;
+  };
+
+  it(tag("AUTH-AC-017", 'auth "none": the health check passes without a session key, which nothing reads'), async () => {
+    const res = await createCloudflareWorker(noSignIn, resolved("test-none")).fetch(new Request(`${ORIGIN}/api/__framework/health`), withoutKey(), context().ctx);
+    expect(res.status).toBe(204);
+  });
+
+  it("the default mode still requires the session key", async () => {
+    const res = await createCloudflareWorker(app, resolved("test-key")).fetch(new Request(`${ORIGIN}/api/__framework/health`), withoutKey(), context().ctx);
+    expect(res.status).toBeGreaterThanOrEqual(500);
+  });
+});

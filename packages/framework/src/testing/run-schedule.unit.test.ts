@@ -207,7 +207,9 @@ describe("TestApp.runSchedule: a job's services are a request's (CORE-REQ-010)",
     const { keys: requestKeys } = (await (await t.request("/api/vars")).json()) as { keys: string[] };
     expect(requestKeys, "the request context this test compares with").toEqual(expect.arrayContaining(["user", "requestId", "sql", "kv", "files", "config", "secrets", "log", "deployment"]));
     expect((await t.runSchedule("inspect")).outcome).toBe("succeeded");
-    const expected = [...requestKeys.filter((k) => k !== "user" && k !== "requestId"), "name", "runId", "scheduledTime"].sort();
+    // `session` (WP-15, DEC-0934) is per-request browser state like `user`, so a job has none.
+    const expected = [...requestKeys.filter((k) => k !== "user" && k !== "requestId" && k !== "session"), "name", "runId", "scheduledTime"].sort();
     expect(jobKeys).toStrictEqual(expected);
+    expect(jobKeys, "a job has no browser session (DEC-0934)").not.toContain("session");
   });
 });

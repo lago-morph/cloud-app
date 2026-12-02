@@ -112,8 +112,12 @@ export interface DeployInput {
 
 /** What `deployCode` returns. */
 export interface DeployedCode {
-  /** The stage's public origin, printed after a successful deploy. */
+  /** The stage's public origin, printed after a successful deploy: the canonical custom domain's when the stage has some (DEC-0944). */
   readonly publicOrigin: string;
+  /** The stage's custom domains as attached by this deploy (PL-15, DEC-0943); absent without any. */
+  readonly domains?: readonly string[];
+  /** Page-altering features of the domains' zones, each with its fix (PL-16, DEC-0945); printed as warnings. */
+  readonly warnings?: readonly string[];
 }
 
 /** Result of step 7. On failure, the error code and requestId the stage answered with, where it gave them. */
