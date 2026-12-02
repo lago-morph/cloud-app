@@ -13,7 +13,6 @@ const RUNS = 1_000;
 const SEED = 2026120215;
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
-// eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 const anyValue = fc.oneof(fc.string({ unit: "binary", maxLength: 140 }), fc.constantFrom("user", "admin", "anonymous", null, undefined, 0, true, [], {}), fc.integer());

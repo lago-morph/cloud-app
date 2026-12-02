@@ -17,7 +17,6 @@ export const SIGN_IN_DISPLAY_NAME_MAX = 100;
  * quote, separator or control character, and never `.` or `..`.
  */
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
-// eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const FIELDS = new Set(["id", "level", "displayName"]);
 
