@@ -2,7 +2,7 @@
 
 The commands the owner and agents use, including the scripted pre-completion verification command (SYS-REQ-025). Also defines the repository and app layout the commands work on.
 
-Contracts: the command table below.
+Contracts: the command table below; [stage-description.schema.json](../contracts/schemas/stage-description.schema.json) (`describe --json`).
 
 ## 1. Requirements
 
