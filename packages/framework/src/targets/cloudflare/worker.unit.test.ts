@@ -268,3 +268,34 @@ describe("Cloudflare runtime: the scheduled export (CORE-REQ-008, DEC-0888)", { 
     expect(unmatched[0]?.requestId).toBeUndefined();
   });
 });
+
+/*
+ * Evaluator's test (WP-09, testing-standards rule 1, test-case author), from CORE-REQ-008 (core.md
+ * "No deployed stage has a trigger") and DEC-0889 ("No deployed trigger"): the local dev trigger route
+ * must not exist on a Cloudflare stage, so no request can start a job there. Edge cases: the request
+ * carries the trigger header and origin exactly as run-schedule sends them, and names a declared job,
+ * so only the route's absence can explain the refusal.
+ */
+describe("Cloudflare runtime: no schedule trigger on a deployed stage (CORE-REQ-008, DEC-0889)", { timeout: 60_000 }, () => {
+  it(tag("CORE-AC-011", "POST /api/__framework/schedules/<declared job> with the trigger header is 404 on a Cloudflare stage and runs nothing"), async () => {
+    const ran: string[] = [];
+    const jobsApp = defineApp({
+      name: "cfunit",
+      config: {},
+      secrets: [],
+      tables: {},
+      routes: () => {},
+      schedules: { refresh: { cron: "0 6 * * *", run: (job) => void ran.push(job.name) } },
+    });
+    const w = createCloudflareWorker(jobsApp, resolved("test-notrig"));
+    const { ctx, pending } = context();
+    const res = await w.fetch(
+      new Request(`${ORIGIN}/api/__framework/schedules/refresh`, { method: "POST", headers: { origin: ORIGIN, "X-Framework-Run-Schedule": "1" } }),
+      bindings,
+      ctx,
+    );
+    await Promise.all(pending);
+    expect(res.status).toBe(404);
+    expect(ran, "no request may start a job on a deployed stage").toStrictEqual([]);
+  });
+});

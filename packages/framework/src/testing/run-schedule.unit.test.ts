@@ -178,3 +178,33 @@ describe("TestApp.runSchedule (CORE-REQ-008)", () => {
     await expect(t.runSchedule("refreshAll")).rejects.toThrow("disposed");
   });
 });
+
+/*
+ * Evaluator's test (WP-09, testing-standards rule 1, test-case author), from CORE-REQ-008 ("A job MUST
+ * get the same services as a request handler ... and no current user") and PL-14 ("the same services as
+ * a request"). The check is relative to what a request handler actually gets (`c.var`), not to a fixed
+ * list, so a service added to requests but not to jobs fails it. Edge cases: a signed-in user on the
+ * test app (the job still has none); the request-only members are exactly `user` and `requestId`.
+ */
+describe("TestApp.runSchedule: a job's services are a request's (CORE-REQ-008)", () => {
+  it(tag("CORE-AC-010", "the job context has every member of a request's c.var except user and requestId, plus name, runId and scheduledTime"), async () => {
+    let jobKeys: string[] = [];
+    const parity = defineApp({
+      name: "scheduleparity",
+      config: {},
+      secrets: [],
+      tables: {},
+      routes: (api) => {
+        api.get("/vars", (c) => c.json({ keys: Object.keys(c.var).sort() }));
+      },
+      schedules: { inspect: { cron: "0 6 * * *", run: (job) => void (jobKeys = Object.keys(job).sort()) } },
+    });
+    const t = await createTestApp(parity, { user: mockUsers.admin() });
+    apps.push(t);
+    const { keys: requestKeys } = (await (await t.request("/api/vars")).json()) as { keys: string[] };
+    expect(requestKeys, "the request context this test compares with").toEqual(expect.arrayContaining(["user", "requestId", "sql", "kv", "files", "config", "secrets", "log", "deployment"]));
+    expect((await t.runSchedule("inspect")).outcome).toBe("succeeded");
+    const expected = [...requestKeys.filter((k) => k !== "user" && k !== "requestId"), "name", "runId", "scheduledTime"].sort();
+    expect(jobKeys).toStrictEqual(expected);
+  });
+});
