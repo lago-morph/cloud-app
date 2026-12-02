@@ -73,6 +73,42 @@ describe("deploy step 2: database discovery (PROV-REQ-002)", () => {
   });
 });
 
+describe("custom domains and page-altering zone features in deploy's output (PL-15, PL-16; DEC-0944, DEC-0945)", () => {
+  const withDomains = (t: FakeTarget) => {
+    t.deployedExtra = { publicOrigin: "https://notes.example.com", domains: ["notes.example.com", "www.notes.example.com"], warnings: ["zone example.com has Rocket Loader on, which rewrites scripts; turn it off"] };
+    return t;
+  };
+
+  it("prints the canonical public origin, every custom domain and each zone warning, and returns them", async () => {
+    const t = withDomains(new FakeTarget());
+    const io = captureIo();
+    const result = await runDeploy(t, request(), io);
+    expect(result).toMatchObject({ status: 0, publicOrigin: "https://notes.example.com", domains: ["notes.example.com", "www.notes.example.com"], warnings: [expect.stringContaining("Rocket Loader")] });
+    expect(io.out).toContain("public origin: https://notes.example.com");
+    expect(io.out).toContain("custom domains: notes.example.com, www.notes.example.com");
+    expect(io.err).toContain("warning: zone example.com has Rocket Loader on, which rewrites scripts; turn it off");
+  });
+
+  it("a stopped stage's deploy prints them too", async () => {
+    const t = withDomains(deployedTarget(1));
+    t.stageState(stage).stopped = true;
+    const io = captureIo();
+    const result = await runDeploy(t, request(), io);
+    expect(result).toMatchObject({ status: 0, stopped: true, domains: ["notes.example.com", "www.notes.example.com"] });
+    expect(io.out).toContain("custom domains: notes.example.com, www.notes.example.com");
+    expect(io.err).toContain("warning: zone example.com has Rocket Loader on");
+  });
+
+  it("without custom domains: no domains line, no warning, nothing extra in the result", async () => {
+    const io = captureIo();
+    const result = await runDeploy(new FakeTarget(), request(), io);
+    expect(result.domains).toBeUndefined();
+    expect(result.warnings).toBeUndefined();
+    expect(io.out).not.toContain("custom domains");
+    expect(io.err).not.toContain("warning:");
+  });
+});
+
 describe("deploy sequence (PROV-REQ-002, MIG-REQ-006)", () => {
   it("first deploy: infrastructure, first database with migrations applied, code, explicit start, health; prints the origin", async () => {
     const t = new FakeTarget();

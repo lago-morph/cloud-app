@@ -74,6 +74,8 @@ export class FakeTarget implements TargetOperations {
   missingSetup: string[] = [];
   /** Returned by the next `recordSetup` (then emptied: a second run finds the record in place). */
   recordToWrite: string[] = [];
+  /** Merged into what `deployCode` returns (custom domains and zone warnings, DEC-0944, DEC-0945). */
+  deployedExtra: Partial<DeployedCode> = {};
   /** Returned by `checkHealth`. */
   health: HealthOutcome = { ok: true };
   /** After `startApp`, the route answers 404 for this long (fake time), like a just-started Cloudflare route (DEC-0090). */
@@ -201,7 +203,7 @@ export class FakeTarget implements TargetOperations {
     if (!s.resources.some((r) => r.kind === "runtime")) s.resources.push({ kind: "runtime", id: `${key(input.stage)}/runtime` });
     s.secrets ??= new Set();
     s.code = { database: input.database.name };
-    return { publicOrigin: fakeOrigin(input.stage) };
+    return { publicOrigin: fakeOrigin(input.stage), ...this.deployedExtra };
   }
 
   async setSecret(stage: Stage, name: string, value: string): Promise<void> {
