@@ -16,6 +16,8 @@ import type { SmokeConnection } from "../../testing/connect.js";
 import { PROBE_CONNECTION_ENV } from "../../testing/probe.js";
 import { UsageError } from "../args.js";
 import { captureIo } from "../io.test-support.js";
+import { jsonMode } from "../outcome.js";
+import { parseOutcome } from "../outcome.test-support.js";
 import { PROBE_GLOB, PROBE_SPEC, probeCommand } from "./probe.js";
 import type { SmokeDeps, SmokeTestRun } from "./smoke.js";
 
@@ -217,5 +219,24 @@ describe("evaluator: probe evidence edge cases", () => {
     expect(await h.probe(["--target", "cloudflare", "--stage", "production"], captureIo())).toBe(0);
     expect(h.asked).toEqual([{ target: "cloudflare", stage: "production" }]);
     expect(h.ran).toEqual([{ target: "cloudflare", stage: "production", baseUrl: "https://template-production.owner-sub.workers.dev" }]);
+  });
+
+  it("--json (CLI-REQ-009, DEC-0950): one probe outcome with the evidence's absolute path and the counts; a failed test is reason tests-failed", async () => {
+    const io = captureIo("/repo/apps/template");
+    const json = jsonMode(io);
+    json.emit("probe", await harness().probe(["--target", "cloudflare", "--stage", "production"], json.io));
+    expect(parseOutcome(io.out)).toMatchObject({
+      command: "probe",
+      status: "ok",
+      stage: "production",
+      evidence: "/repo/validation/cloudflare/abcdefghijklmno.json",
+      tests: { passed: 2, failed: 0, skipped: 0 },
+    });
+
+    const failing = captureIo();
+    const failingJson = jsonMode(failing);
+    const run: SmokeTestRun = { tests: [{ file: "tests/probe/a.test.ts", name: "a", state: "failed", errors: ["boom"] }], fileErrors: [] };
+    failingJson.emit("probe", await harness({ run }).probe(["--target", "local"], failingJson.io));
+    expect(parseOutcome(failing.out)).toMatchObject({ command: "probe", status: "failed", reason: "tests-failed" });
   });
 });
