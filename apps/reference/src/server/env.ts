@@ -1,4 +1,4 @@
-import { configBoolean, configInteger, configString, configStringList, type AppDefinition, type AppEnv } from "@lago-morph/prototype-framework";
+import { configBoolean, configInteger, configString, configStringList, type AppDefinition, type AppEnv, type SecretNames } from "@lago-morph/prototype-framework";
 
 /** Non-secret configuration keys; values per stage are in `config/`. */
 export const config = {
@@ -8,10 +8,14 @@ export const config = {
   tags: configStringList({ default: [] }),
 };
 
-/** Secret names; values are set with `secrets set <name>`, never committed. `apiKey` is the compliance test secret. */
-export const secrets = ["apiKey"] as const;
+/**
+ * Secrets; values are set with `secrets set <name>`, never committed. `apiKey` is the compliance
+ * test secret. `signingKey` is generated: `deploy` and `dev` write 32 random bytes when the stage
+ * has no value, and never replace one.
+ */
+export const secrets = ["apiKey", { name: "signingKey", generate: { bytes: 32 } }] as const;
 
-export type Secret = (typeof secrets)[number];
+export type Secret = SecretNames<typeof secrets>;
 
 /** The Hono environment every route module's handlers see. */
 export type Env = AppEnv<typeof config, Secret>;

@@ -92,6 +92,47 @@ describe("assembleStage", { timeout: 60_000 }, () => {
     expect(wrong.status).toBe(405);
   });
 
+  it(tag("HTTP-AC-001", "outside /api: page routes win, unclaimed navigations get the target's client page, unknown files and wrong methods do not (DEC-0831)"), async () => {
+    const app = defineApp({
+      name: "stageapp",
+      config: {},
+      secrets: [],
+      tables: {},
+      routes: () => undefined,
+      pages: (p) => {
+        p.get("/status", (c) => c.text(`status ${c.var.deployment.publicOrigin}`, 503));
+        p.post("/form", (c) => c.redirect("/done", 303));
+      },
+      fallback: { exclude: ["/private/*"], include: ["/report.pdf"] },
+    });
+    const { options: o } = await options({ clientPage: () => new Response("CLIENT PAGE", { headers: { "content-type": "text/html" } }) });
+    const hono = assembleStage(app, o);
+    const html = { headers: { accept: "text/html" } };
+    const status = await hono.request("http://localhost:8787/status", html);
+    expect([status.status, await status.text()]).toEqual([503, "status http://localhost:8787"]);
+    expect((await hono.request("http://localhost:8787/form", { method: "POST", headers: { origin: "http://localhost:8787" } })).status).toBe(303);
+    // GET on a POST-only page route is 405, not the client page.
+    const wrong = await hono.request("http://localhost:8787/form", html);
+    expect(wrong.status).toBe(405);
+    expect(wrong.headers.get("allow")).toBe("POST");
+    for (const path of ["/", "/deep/link", "/report.pdf"]) {
+      const page = await hono.request(`http://localhost:8787${path}`, path === "/report.pdf" ? {} : html);
+      expect([page.status, await page.text()], path).toEqual([200, "CLIENT PAGE"]);
+    }
+    for (const path of ["/missing.js", "/private/x"]) {
+      const miss = await hono.request(`http://localhost:8787${path}`, html);
+      expect(miss.status, path).toBe(404);
+      expect(((await miss.json()) as { error: { code: string } }).error.code, path).toBe("HTTP.NOT_FOUND");
+    }
+  });
+
+  it("a target without a client page answers every unclaimed path outside /api with 404", async () => {
+    const app = defineApp({ name: "stageapp", config: {}, secrets: [], tables: {}, routes: () => undefined });
+    const { options: o } = await options({ clientPage: () => undefined });
+    const res = await assembleStage(app, o).request("http://localhost:8787/deep/link", { headers: { accept: "text/html" } });
+    expect(res.status).toBe(404);
+  });
+
   it("the health route answers 204 when the database reads and every required secret has a value", async () => {
     const app = defineApp({ name: "stageapp", config: {}, secrets: ["apiKey"], tables: {}, routes: () => undefined });
     const { options: o } = await options();

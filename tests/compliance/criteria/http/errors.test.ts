@@ -138,3 +138,52 @@ describe("HTTP: error format", () => {
     });
   }
 });
+
+// HTTP-AC-009 (DEC-0846, DEC-0847): app errors shaped by the app (ROUTES.md "Core and HTTP fixtures").
+describe("HTTP: app errors", () => {
+  it(tag("HTTP-AC-009", "an AppError(502, body) route answers 502 with exactly that body plus the request's own requestId, JSON and no-store"), async () => {
+    const c = client();
+    const first = await c.get("/api/ref/app-error");
+    const second = await c.get("/api/ref/app-error");
+    for (const r of [first, second]) {
+      expect(r.status).toBe(502);
+      expect(r.headers.get("content-type") ?? "").toMatch(/^application\/json\b/);
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      expect(r.json()).toEqual({ message: "reference upstream unavailable", retryAfter: 30, requestId: expect.stringMatching(UUID) });
+    }
+    expect(first.json<{ requestId: string }>().requestId, "each response carries its own request's ID").not.toBe(second.json<{ requestId: string }>().requestId);
+  });
+
+  it(tag("HTTP-AC-009", "a body with its own requestId keeps it"), async () => {
+    const r = await client().get("/api/ref/app-error-own-id");
+    expect(r.status).toBe(422);
+    expect(r.json()).toEqual({ requestId: "reference-chosen-id", fields: ["title"] });
+  });
+
+  it(tag("HTTP-AC-009", "a known secret value in an AppError body is not echoed"), async () => {
+    const secret = testSecretValue();
+    const r = await client().get("/api/ref/app-error-secret");
+    expect(r.status).toBe(400);
+    expect(r.text.includes(secret), "400 response echoes the secret value").toBe(false);
+    expect(r.json()).toEqual({ message: "reference app error carrying the secret [redacted]", requestId: expect.stringMatching(UUID) });
+  });
+
+  if (isLocal()) {
+    it(tag("HTTP-AC-009", "in-process (local part): the 502 app error leaves exactly one error entry naming AppError 502; a 4xx none"), async () => {
+      const app = await referenceTestApp({ secrets: { apiKey: "c-t1-in-process-value" } });
+      try {
+        const response = await app.request("/api/ref/app-error");
+        expect(response.status).toBe(502);
+        const { requestId } = (await response.json()) as { requestId: string };
+        const errors = app.logs().filter((e) => e.severity === "error" && e.requestId === requestId);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]?.component).toBe("HTTP");
+        expect(errors[0]?.message).toMatch(/^GET \/api\/ref\/app-error failed with AppError 502\nAppError: reference upstream failed\n/);
+        expect((await app.request("/api/ref/app-error-own-id")).status).toBe(422);
+        expect(app.logs().filter((e) => e.severity === "error"), "a 4xx app error leaves no error entry").toHaveLength(1);
+      } finally {
+        await app.dispose();
+      }
+    });
+  }
+});

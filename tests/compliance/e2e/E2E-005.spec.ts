@@ -101,20 +101,26 @@ function recordApiResponses(page: Page): { readonly seen: { url: string; status:
   return { seen, settle: async () => void (await Promise.all(pending)) };
 }
 
+/** A response body for a failure message (a 502 from the sign-in stack's front carries the exception it caught). */
+function bodyText(body: unknown): string {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+}
+
 function checkLevel(level: Level, outcomes: readonly { readonly call: Call; readonly outcome: Outcome }[], userId: string | undefined): void {
   for (const { call, outcome } of outcomes) {
     const rule = EXPECTED.find((e) => e.call === call);
     if (rule === undefined) continue;
     const what = `${level}: ${call.method} ${call.path}`;
     if (rule.allowed.includes(level)) {
-      expect(outcome.status, `${what} is permitted`).toBe(200);
+      expect(outcome.status, `${what} is permitted; body: ${bodyText(outcome.body)}`).toBe(200);
       if (call.path.startsWith("/api/levels/")) {
         // `/levels/anyone` answers `{ level }`; the guarded ones `{ level, id }` (ROUTES.md).
         expect(outcome.body, `${what} body`).toEqual(level === "anonymous" || rule.level === "anyone" ? { level } : { level, id: userId });
       }
     } else {
       const expected = level === "anonymous" ? { status: 401, code: "AUTH.UNAUTHENTICATED" } : { status: 403, code: "AUTH.FORBIDDEN" };
-      expect(outcome.status, `${what} is refused`).toBe(expected.status);
+      expect(outcome.status, `${what} is refused; body: ${bodyText(outcome.body)}`).toBe(expected.status);
       expect((outcome.body as { error?: { code?: string } }).error?.code, `${what} code`).toBe(expected.code);
     }
   }

@@ -4,9 +4,9 @@
  * is a contract stated in docs/components/core.md (CORE-REQ-005).
  */
 export { defineApp } from "./core";
-export type { AppDefinition, AppEnv, DefinedApp, DeploymentIdentity, RequestVars, Services } from "./core";
+export type { AppDefinition, AppEnv, ClockService, DefinedApp, DeploymentIdentity, FallbackOptions, RequestVars, Services } from "./core";
 
-export { FrameworkError, ERROR_CATALOGUE } from "./errors";
+export { FrameworkError, AppError, ERROR_CATALOGUE } from "./errors";
 export type { ErrorCode, ErrorResponseBody } from "./errors";
 
 export { html, jsonBody, queryParams, z } from "./http";
@@ -27,7 +27,7 @@ export type {
 } from "./files";
 export { configString, configInteger, configBoolean, configStringList } from "./config";
 export type { ConfigDeclaration, ConfigKey, ConfigService } from "./config";
-export type { SecretsService } from "./secrets";
+export type { GeneratedSecret, SecretDeclaration, SecretNames, SecretsService } from "./secrets";
 export type { LogService, Severity } from "./log";
 export { requireUser, requireAdmin, requireCurrentUser } from "./auth";
 export type { AccessLevel, CurrentUser, LoggedInUser } from "./auth";

@@ -15,6 +15,8 @@ import { ensureEnvCloudflareIgnored, KEEP_TRACKED_MARKER } from "../cloudflare/g
 import { ENV_CLOUDFLARE_FILE } from "../cloudflare/token-sources.js";
 import { DEV_SECRET_BYTES, readDevVars, setDevVar } from "../../secrets/dev-vars.js";
 import { DEV_GENERATED_SECRETS } from "../../secrets/local-names.js";
+import { declaredSecretNames, generatedSecrets } from "../../secrets/names.js";
+import type { SecretDeclaration } from "../../secrets/public.js";
 
 export type LocalSetupStep = "dependencies" | "local-secrets" | "gitignore";
 
@@ -33,8 +35,8 @@ export interface LocalSetupDeps {
   ensureIgnored(dir: string): Promise<EnsureIgnoredResult> | EnsureIgnoredResult;
   /** Secure random bytes (default: `crypto.getRandomValues`). */
   random(size: number): Uint8Array;
-  /** The secret names the app in `dir` declares (default: loaded from `src/app.ts`). */
-  declaredSecrets(dir: string): Promise<readonly string[]>;
+  /** The secrets the app in `dir` declares, plain names and generated entries (default: loaded from `src/app.ts`). */
+  declaredSecrets(dir: string): Promise<readonly SecretDeclaration[]>;
 }
 
 export { ENV_CLOUDFLARE_FILE, KEEP_TRACKED_MARKER };
@@ -62,7 +64,7 @@ async function npmInstall(dir: string): Promise<void> {
   });
 }
 
-async function declaredSecrets(dir: string): Promise<readonly string[]> {
+async function declaredSecrets(dir: string): Promise<readonly SecretDeclaration[]> {
   const { loadApp } = await import("../../build/load.js");
   return (await loadApp(dir)).definition.secrets;
 }
@@ -85,9 +87,12 @@ async function dependencies(dir: string, deps: LocalSetupDeps): Promise<LocalSet
 }
 
 async function localSecrets(dir: string, deps: LocalSetupDeps): Promise<LocalSetupOutcome> {
-  let names: readonly string[];
+  // Each secret's length: a generated secret's declared bytes (SEC-REQ-006), otherwise PAR-253's.
+  let wanted: { readonly name: string; readonly bytes: number }[];
   try {
-    names = [...DEV_GENERATED_SECRETS, ...(await deps.declaredSecrets(dir))];
+    const declared = await deps.declaredSecrets(dir);
+    const lengths = new Map(generatedSecrets(declared).map((g) => [g.name, g.bytes]));
+    wanted = [...DEV_GENERATED_SECRETS, ...declaredSecretNames(declared)].map((name) => ({ name, bytes: lengths.get(name) ?? DEV_SECRET_BYTES }));
   } catch (error) {
     return { step: "local-secrets", result: "warned", message: `could not read the app's secret names, so no local secret was set: ${message(error)}` };
   }
@@ -96,10 +101,10 @@ async function localSecrets(dir: string, deps: LocalSetupDeps): Promise<LocalSet
   const present = readDevVars(before);
   let text = before;
   const added: string[] = [];
-  for (const name of names) {
+  for (const { name, bytes } of wanted) {
     const location = secretLocation("local", name);
     if ((present[location] ?? "") !== "" || added.includes(name)) continue;
-    text = setDevVar(text, location, encode(deps.random(DEV_SECRET_BYTES)));
+    text = setDevVar(text, location, encode(deps.random(bytes)));
     added.push(name);
   }
   if (added.length === 0) return { step: "local-secrets", result: "already" };

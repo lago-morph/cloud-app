@@ -182,8 +182,8 @@ export function secretLocation(targetName: string, app: string, stage: string, n
  */
 export const REFERENCE_CONFIG_DEFAULTS: Readonly<Record<string, unknown>> = { greeting: "Hello", pageSize: 20, featureOn: false, tags: [] };
 
-/** The reference app's declared secret names (ROUTES.md). */
-export const REFERENCE_SECRETS: readonly string[] = ["apiKey"];
+/** The reference app's declared secret names (ROUTES.md), the generated `signingKey` included (sorted by name). */
+export const REFERENCE_SECRETS: readonly string[] = ["apiKey", "signingKey"];
 
 /** The committed values file a deployment of `app` on `targetName`/`stage` uses (CFG-REQ-002, CFG §2 "Files"). */
 export function committedValuesFile(appDir: string, targetName: string, stage: string): string {

@@ -63,7 +63,8 @@ Each code's meaning, HTTP status and whether it is retryable are in the framewor
 | `SQL.RESULT_TOO_LARGE` | A query returns too much | Paginate the query. |
 | `AUTH.UNAUTHENTICATED` / `AUTH.FORBIDDEN` | Not logged in / not admin or not allowed | See §3 and the admin steps in [owner-tasks.md](owner-tasks.md) §7. |
 | `AUTH.REQUEST_FORGERY` | A POST/PUT/PATCH/DELETE with a session came from another origin | Use the stage's own URL, not a copy behind another host. |
-| `HTTP.NETWORK_ERROR` | The browser got no framework response | Check that the stage is started and the URL is right. |
+| `HTTP.NETWORK_ERROR` | The browser got no response from the app | Check that the stage is started and the URL is right. |
+| `HTTP.APP_ERROR` | An error status without the framework envelope: the app's `AppError`, or a page from the platform in front of it | Read `status` and `body` of the `ApiError`. |
 | `FILES.TRANSFER_FAILED` | A direct upload or download failed or its ticket expired | Request a new ticket and retry. An expired upload ticket is refused before sending (`rejected before sending: ticket expired`, status null) on every target. |
 
 ## 3. Login failures
