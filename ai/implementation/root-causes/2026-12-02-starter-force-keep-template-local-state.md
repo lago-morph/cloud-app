@@ -1,6 +1,6 @@
 # Root cause: SKILL-AC-009 counts `apps/template/.dev.vars` as a template file
 
-Status: awaiting review (corrected after the first review's rejection, below)
+Status: accepted (second review, 2026-12-02)
 
 ## Symptom
 
@@ -46,7 +46,9 @@ The test compares against the template's files without the local-state names the
 
 ## Review
 
-Status: awaiting review
+Verdict: accepted
+
+Second review (2026-12-02), by the same independent WP-16 evaluator (not the diagnoser, the code's author or the fixer). Every link now has evidence that supports it. Link 1 rests on the code history (`6c7aed67`, `de0622e3^`, `560e9aff`, `0581d5e6`). Link 2 rests on the two CI logs, which the reviewer read himself. Link 3 rests on the test and the starter's `SKIP`, plus the reproduction the reviewer re-ran. The record now rules out the alternatives: WP-05, why it passed before (test order), a WP-16 change, a dropped committed file, and flakiness. The fix addresses the cause: the comparison leaves out exactly the starter's `SKIP`, so the result no longer depends on test order. The reason given for copying `SKIP` (the harness typecheck refuses the untyped `.mjs`) is acceptable; the copy needs to be kept in step with `create.mjs`. The rule 8 reason `test-was-wrong` stands, and the PR lists it.
 
 Second review requested: the corrections asked for by the first review are made above: evidence 2 and link 1 corrected, the order dependence and the "why it passed before" alternative added; the fix keeps its copy of the starter's `SKIP`, since the harness typecheck refuses the untyped `.mjs` import.
 
