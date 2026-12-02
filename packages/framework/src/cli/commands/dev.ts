@@ -2,7 +2,8 @@
  * `dev` (CLI-REQ-001, local.md §2, LOCAL-REQ-001…004): runs the app locally.
  * 1. build for target `local`, stage `local` (`.framework/local/`); a values-file change takes
  *    effect at the next `dev` start, never while running (CFG-AC-003);
- * 2. generate missing development-only framework secrets into `.dev.vars`;
+ * 2. generate missing development-only framework secrets and the app's declared generated secrets
+ *    into `.dev.vars` (SEC-REQ-006), on every start, never overwriting a value;
  * 3. apply pending migrations to the persisted local D1 database; a failing migration ends
  *    `dev` with status 1 before anything is served (MIG-REQ-003 local reading);
  * 4. start Vite on a free loopback port with a `Host` check (a bind lost to another socket is
@@ -15,7 +16,9 @@
  * 6. on Ctrl-C (SIGINT/SIGTERM) remove the record, stop both and exit 0; if Wrangler stops on
  *    its own, remove the record and exit 1.
  */
+import type { HeadersOption } from "../../core/public.js";
 import { MigrationFailedError } from "../../mig/apply.js";
+import type { GeneratedSecretSpec } from "../../secrets/names.js";
 import { describeFailure } from "../failure.js";
 import { parseOptions } from "../args.js";
 import { EXIT, type CliIo, type Command } from "../io.js";
@@ -56,23 +59,25 @@ export class ClientPortInUseError extends Error {
 export const CLIENT_START_ATTEMPTS = 3;
 
 export interface DevDeps {
-  build(appDir: string): Promise<{ readonly app: string }>;
-  ensureDevSecrets(appDir: string): Promise<readonly string[]>;
+  /** Builds for the local target; `headers` is the app's validated `headers` option (HTTP-REQ-009). */
+  build(appDir: string): Promise<{ readonly app: string; readonly generatedSecrets?: readonly GeneratedSecretSpec[]; readonly headers?: HeadersOption }>;
+  /** Generates each missing framework development secret and each missing `generated` app secret; resolves to the names generated. */
+  ensureDevSecrets(appDir: string, generated: readonly GeneratedSecretSpec[]): Promise<readonly string[]>;
   /** Applies pending migrations to the persisted local D1; resolves to the IDs applied. */
   migrate(appDir: string): Promise<readonly string[]>;
   /** Starts Wrangler on port 0 and resolves once it accepts requests on the port it reports. */
   startWorker(options: { readonly appDir: string; readonly args: readonly string[]; readonly io: CliIo }): Promise<WorkerProcess>;
   /** Starts Vite on a free loopback port; rejects with `ClientPortInUseError` when that port was taken. */
-  startClient(options: { readonly appDir: string; readonly root: string; readonly cacheDir: string }): Promise<ClientServer>;
+  startClient(options: { readonly appDir: string; readonly root: string; readonly cacheDir: string; readonly headers?: HeadersOption }): Promise<ClientServer>;
   /** Resolves when the owner asks `dev` to stop (Ctrl-C). */
   stopRequested(): Promise<void>;
 }
 
 /** Starts the client server, retrying only on its own structured port-in-use failure, at most `CLIENT_START_ATTEMPTS` times. */
-async function startClientServer(deps: DevDeps, appDir: string, io: CliIo): Promise<ClientServer> {
+async function startClientServer(deps: DevDeps, appDir: string, io: CliIo, headers: HeadersOption | undefined): Promise<ClientServer> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await deps.startClient({ appDir, root: clientRoot(appDir), cacheDir: devPaths(appDir).viteCache });
+      return await deps.startClient({ appDir, root: clientRoot(appDir), cacheDir: devPaths(appDir).viteCache, ...(headers === undefined ? {} : { headers }) });
     } catch (error) {
       if (!(error instanceof ClientPortInUseError)) throw error;
       if (attempt >= CLIENT_START_ATTEMPTS) throw error.original;
@@ -88,10 +93,10 @@ export function devCommand(deps: DevDeps): Command {
   return async (args, io) => {
     parseOptions(args, []);
     const appDir = io.cwd;
-    const { app } = await deps.build(appDir);
+    const { app, headers, generatedSecrets = [] } = await deps.build(appDir);
     io.stdout(`dev: built ${app} for the local target\n`);
-    const generated = await deps.ensureDevSecrets(appDir);
-    if (generated.length > 0) io.stdout(`dev: generated development secrets in .dev.vars: ${generated.join(", ")}\n`);
+    const generated = await deps.ensureDevSecrets(appDir, generatedSecrets);
+    if (generated.length > 0) io.stdout(`dev: generated secrets in .dev.vars: ${generated.join(", ")}\n`);
     try {
       const applied = await deps.migrate(appDir);
       io.stdout(applied.length === 0 ? "dev: migrations up to date\n" : `dev: applied migrations: ${applied.join(", ")}\n`);
@@ -104,7 +109,7 @@ export function devCommand(deps: DevDeps): Command {
     // No port is picked and released before its bind (2026-10-20-mig-ac-002-workerd-crash.md): Vite
     // binds first, so its port is known for FRAMEWORK_PUBLIC_ORIGIN; Wrangler then binds port 0 for
     // the Worker and the inspector and reports the Worker's port.
-    const client = await startClientServer(deps, appDir, io);
+    const client = await startClientServer(deps, appDir, io, headers);
     const origin = `http://localhost:${String(client.port)}`;
     let worker: WorkerProcess;
     try {

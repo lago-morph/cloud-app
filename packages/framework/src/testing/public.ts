@@ -5,7 +5,9 @@
  */
 export type { LogEntry } from "../log/entry.js";
 export { createTestApp } from "./test-app.js";
-export type { TestApp, TestAppOptions, TestAuthApp, TestCapability, TestClock, TestRole } from "./test-app.js";
+export type { TestApp, TestAppOptions, TestAuthApp, TestCapability, TestClock, TestRole, TestScheduleRun } from "./test-app.js";
 export { connectTestStage } from "./connect.js";
 export { connectProbeStage, probeTestApp } from "./probe.js";
 export type { ProbeClient, ProbeMethod, ProbeRequestInit } from "./probe.js";
+export { localTestControls } from "./controls.js";
+export type { LocalTestClock, LocalTestControls, TestSeed } from "./controls.js";

@@ -63,6 +63,27 @@ describe("PROV deploy on the Cloudflare target with local D1", { timeout: 120_00
     expect(out.out).toMatch(/public origin: https:\/\/reference-test-int\.[a-z0-9-]+\.workers\.dev/);
   });
 
+  it("a declared generated secret is written once as a Worker secret of its declared bytes before the health check, never rewritten, never printed; no frameworkAuthSecret (SEC-REQ-006, DEC-0698)", async () => {
+    // The app declares the generated `signingKey`: the health check needs its value.
+    world.runtimeSecrets.add("signingKey");
+    const withGenerated = request(h.v1, { generatedSecrets: [{ name: "signingKey", bytes: 32 }] });
+    const out = io();
+    expect((await runDeploy(world.target, withGenerated, out)).status, out.err).toBe(0);
+    const secrets = world.cloud.workers.get(workerOf(STAGE))!.secrets;
+    const value = secrets.get("SECRET_SIGNING_KEY") ?? "";
+    expect(Buffer.from(value, "base64url"), "32 random bytes, base64url").toHaveLength(32);
+    expect(Buffer.from(value, "base64url").toString("base64url")).toBe(value);
+    expect(secrets.has("SECRET_FRAMEWORK_AUTH_SECRET"), "frameworkAuthSecret is retired (DEC-0698)").toBe(false);
+    expect(out.out).toContain("generated secret signingKey (32 random bytes)");
+    expect((out.out + out.err).includes(value), "the value is not printed").toBe(false);
+    // The health check (step 7) passed, and it fails while a declared secret has no value: written before it.
+
+    const again = io();
+    expect((await runDeploy(world.target, withGenerated, again)).status, again.err).toBe(0);
+    expect(world.cloud.workers.get(workerOf(STAGE))!.secrets.get("SECRET_SIGNING_KEY"), "never regenerated").toBe(value);
+    expect(again.out).not.toContain("generated secret");
+  });
+
   it("a failing migration deletes the new database, restarts the previous version against the unchanged one, and names step, file, state and next action (MIG-REQ-003)", async () => {
     expect((await runDeploy(world.target, request(h.v1), io())).status).toBe(0);
     const [db1] = await stageDatabases(world, STAGE);

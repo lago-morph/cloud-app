@@ -2,7 +2,8 @@ import type { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { tag } from "../../../../tests/support/tags.js";
 import { assembleApp, type RuntimeParts } from "../core/assemble.js";
-import { ERROR_CATALOGUE, FrameworkError, type ErrorCode } from "../core/errors.js";
+import { coreErrorHandler } from "../core/error-handler.js";
+import { AppError, ERROR_CATALOGUE, FrameworkError, type ErrorCode } from "../core/errors.js";
 import { createDeployment } from "../core/identity.js";
 import { defineApp, type AppEnv, type Services } from "../core/public.js";
 import { logFailure } from "../log/failures.js";
@@ -112,6 +113,184 @@ describe("HTTP error handler", () => {
     expect(expectErrorResponse(await (await hono.request("/api/plain")).json(), "CORE.INTERNAL").message).toBe(
       ERROR_CATALOGUE["CORE.INTERNAL"].meaning,
     );
+  });
+});
+
+describe("app errors (HTTP-REQ-002, DEC-0846)", () => {
+  it(tag("HTTP-AC-009", "unit part: a thrown AppError answers with its status and JSON body, requestId added, no-store"), async () => {
+    const seen: string[] = [];
+    const { hono } = app((api) => {
+      api.get("/upstream", (c) => {
+        seen.push(c.var.requestId);
+        throw new AppError(502, { message: "billing is down", retryAfter: 30, nested: { list: [1, "two", null] } });
+      });
+      api.get("/teapot", () => {
+        throw new AppError(418, { type: "about:blank", title: "I'm a teapot" });
+      });
+    });
+    const res = await hono.request("/api/upstream");
+    expect(res.status).toBe(502);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ message: "billing is down", retryAfter: 30, nested: { list: [1, "two", null] }, requestId: seen[0] });
+    expect(seen[0]).toMatch(ID);
+
+    const teapot = await hono.request("/api/teapot");
+    expect(teapot.status).toBe(418);
+    expect(await teapot.json()).toEqual({ type: "about:blank", title: "I'm a teapot", requestId: expect.stringMatching(ID) });
+  });
+
+  it(tag("HTTP-AC-009", "unit part: a body with its own requestId keeps it"), async () => {
+    const { hono } = app((api) =>
+      api.get("/own", () => {
+        throw new AppError(400, { requestId: "app-chosen", errors: [] });
+      }),
+    );
+    const res = await hono.request("/api/own");
+    expect(await res.json()).toEqual({ requestId: "app-chosen", errors: [] });
+  });
+
+  it(tag("HTTP-AC-009", "unit part: known secret values in the body are redacted in the response and the log"), async () => {
+    const secret = "s3cr3t-in-body";
+    const { hono, written } = app(
+      (api) =>
+        api.get("/leak", () => {
+          throw new AppError(503, { message: `key ${secret} refused`, [secret]: [`again ${secret}`] }, { message: `upstream refused ${secret}` });
+        }),
+      { secretValues: () => [secret] },
+    );
+    const res = await hono.request("/api/leak");
+    expect(res.status).toBe(503);
+    const text = await res.text();
+    expect(text).not.toContain(secret);
+    expect(JSON.parse(text)).toMatchObject({ message: "key [redacted] refused", "[redacted]": ["again [redacted]"] });
+    expect(written).toHaveLength(1);
+    expect(written[0]!.message).not.toContain(secret);
+    expect(written[0]!.message).toContain("[redacted]");
+  });
+
+  it(tag("HTTP-AC-009", "unit part: a 5xx AppError leaves exactly one HTTP error entry naming AppError and its status; a 4xx none"), async () => {
+    const { hono, written } = app((api) => {
+      api.get("/items/:id", () => {
+        throw new AppError(502, { message: "try later" }, { message: "billing API answered 500" });
+      });
+      api.get("/gone", () => {
+        throw new AppError(410, { message: "gone" });
+      });
+    });
+    await hono.request("/api/items/42");
+    expect(written).toHaveLength(1);
+    expect(written[0]!.component).toBe("HTTP");
+    expect(written[0]!.severity).toBe("error");
+    expect(written[0]!.message).toMatch(/^GET \/api\/items\/:id failed with AppError 502\nAppError: billing API answered 500\n\s+at /);
+    written.length = 0;
+    expect((await hono.request("/api/gone")).status).toBe(410);
+    expect(written).toEqual([]);
+  });
+
+  it("an AppError with a cause is still the AppError's response; other thrown values stay catalogue-only", async () => {
+    const { hono } = app((api) => {
+      api.get("/wrapped", () => {
+        throw new AppError(504, { message: "slow" }, { cause: new Error("internal detail /srv/x") });
+      });
+      api.get("/plain", () => {
+        throw new Error("internal detail /srv/x");
+      });
+    });
+    const wrapped = await (await hono.request("/api/wrapped")).text();
+    expect(wrapped).not.toContain("/srv/x");
+    expect(JSON.parse(wrapped)).toEqual({ message: "slow", requestId: expect.stringMatching(ID) });
+    const plain = await (await hono.request("/api/plain")).json();
+    expect(expectErrorResponse(plain, "CORE.INTERNAL").message).toBe(ERROR_CATALOGUE["CORE.INTERNAL"].meaning);
+  });
+
+  // Evaluator (WP-04) edge cases, written from HTTP-REQ-002/-007 as amended (DEC-0846, DEC-0847):
+  // - status bounds for logging: 499 is a 4xx (no entry), 500 is a 5xx (one entry);
+  // - repetition: the same AppError instance thrown by two requests (a module-level constant) is
+  //   still one entry per 5xx response (HTTP-REQ-007 "every response with status 500 or above");
+  // - every error response is no-store and JSON, 4xx included;
+  // - a body whose own requestId member is null or a number keeps it ("added when absent" only);
+  // - redaction reaches nested objects and arrays.
+  it(tag("HTTP-AC-009", "unit part (evaluator): logging bounds: AppError 499 leaves no entry, 500 exactly one"), async () => {
+    const { hono, written } = app((api) => {
+      api.get("/499", () => {
+        throw new AppError(499, { message: "client closed" });
+      });
+      api.get("/500", () => {
+        throw new AppError(500, { message: "broken" });
+      });
+    });
+    expect((await hono.request("/api/499")).status).toBe(499);
+    expect(written).toEqual([]);
+    expect((await hono.request("/api/500")).status).toBe(500);
+    expect(written).toHaveLength(1);
+    expect(written[0]!.message).toMatch(/failed with AppError 500\n/);
+  });
+
+  it(tag("HTTP-AC-009", "unit part (evaluator): one AppError instance thrown by two requests leaves one entry per 5xx response"), async () => {
+    const upstreamDown = new AppError(503, { message: "try later" }, { message: "upstream down" });
+    const { hono, written } = app((api) => {
+      api.get("/shared", () => {
+        throw upstreamDown;
+      });
+    });
+    expect((await hono.request("/api/shared")).status).toBe(503);
+    expect((await hono.request("/api/shared")).status).toBe(503);
+    expect(written.filter((w) => w.severity === "error")).toHaveLength(2);
+  });
+
+  it(tag("HTTP-AC-009", "unit part (evaluator): a 4xx app error is JSON and no-store too"), async () => {
+    const { hono } = app((api) => {
+      api.get("/gone", () => {
+        throw new AppError(410, { message: "gone" });
+      });
+    });
+    const res = await hono.request("/api/gone");
+    expect(res.status).toBe(410);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it(tag("HTTP-AC-009", "unit part (evaluator): a body's own requestId member is kept even when it is null or not a string"), async () => {
+    const { hono } = app((api) => {
+      api.get("/null-id", () => {
+        throw new AppError(400, { requestId: null });
+      });
+      api.get("/number-id", () => {
+        throw new AppError(400, { requestId: 7 });
+      });
+    });
+    expect(await (await hono.request("/api/null-id")).json()).toEqual({ requestId: null });
+    expect(await (await hono.request("/api/number-id")).json()).toEqual({ requestId: 7 });
+  });
+
+  it(tag("HTTP-AC-009", "unit part (evaluator): secret values are redacted in nested objects and arrays of the body"), async () => {
+    const secret = "nested-s3cr3t";
+    const { hono } = app(
+      (api) =>
+        api.get("/deep", () => {
+          throw new AppError(422, { a: { b: [{ c: `x ${secret} y` }, [secret]] }, n: 1, t: true, z: null });
+        }),
+      { secretValues: () => [secret] },
+    );
+    const text = await (await hono.request("/api/deep")).text();
+    expect(text).not.toContain(secret);
+    expect(JSON.parse(text)).toEqual({ a: { b: [{ c: "x [redacted] y" }, ["[redacted]"]] }, n: 1, t: true, z: null, requestId: expect.stringMatching(ID) });
+  });
+
+  it("CORE's default handler (no HTTP parts) answers an AppError the same way", async () => {
+    const { hono } = app(
+      (api) =>
+        api.get("/upstream", () => {
+          throw new AppError(502, { message: "down" });
+        }),
+      {},
+      { errorHandler: coreErrorHandler },
+    );
+    const res = await hono.request("/api/upstream");
+    expect(res.status).toBe(502);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ message: "down", requestId: expect.stringMatching(ID) });
   });
 });
 

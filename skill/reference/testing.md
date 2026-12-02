@@ -1,6 +1,6 @@
 # Testing
 
-Read this when you write or fix app tests, write the smoke test or the e2e tests, test time-dependent behaviour, or need to know what `verify`, the e2e projects, `smoke` and `probe` run.
+Read this when you write or fix app tests, write the smoke test or the e2e tests, test time-dependent behaviour, or need to know what `verify`, `npm test`, the e2e projects, `smoke` and `probe` run.
 
 ## How you work on tests
 
@@ -20,12 +20,13 @@ These hold for every change, without asking the user technical questions. Explai
 | --- | --- | --- | --- |
 | Unit and integration | App logic and routes, in process, with real local storage on both SQL dialects | `tests/**/*.test.ts` | `npm run verify` |
 | E2E, API | Each flow through the running app's HTTP API | `tests/e2e/api/*.spec.ts` | `npm run verify` (project `e2e-api`, no browser) |
-| E2E, UI | What only a browser shows: page rendering, the login button, file transfer in the page, cookies; a few per flow | `tests/e2e/ui/*.spec.ts` | `npm run test:e2e:ui` (project `e2e-ui`, needs Chromium) |
+| E2E, UI | What a browser shows: page rendering, the login button, file transfer in the page, cookies; a few per flow, or a UI-heavy suite where the behaviour is in the UI ([testing/e2e.md](testing/e2e.md)) | `tests/e2e/ui/*.spec.ts` | `npm run test:e2e:ui` (project `e2e-ui`, per device class; needs a browser: the pinned Chromium or `APP_E2E_BROWSER`) |
 | Fuzz | A route input at a trust boundary, from its zod schema, only where [testing/fuzzing.md](testing/fuzzing.md) says | `tests/**/*.test.ts` | `npm run verify` |
 | Smoke | A short check on a deployed `test-` stage | `tests/smoke/**/*.test.ts` | `npm run smoke` |
 | Probe | Observe any stage, production included: `GET`/`HEAD` only, signed out ([testing/probe.md](testing/probe.md)) | `tests/probe/**/*.test.ts` | `npm run probe` |
 
 - `npm run verify` runs every `tests/**/*.test.ts` file (PAR-116) with Vitest twice, once on SQLite and once on Postgres, each in its own process, with 60 s test and hook timeouts, then the `e2e-api` project against a local `dev` server it starts. It fails if any test fails or if no test passed. Tests need no network.
+- `npm test -- <file>…` runs only those test files (or `tests/` folders), and `-t <name>` only the tests whose names match, with `verify`'s settings (the same files, 60 s timeouts), on SQLite only; add `--dialect postgres` or `--dialect both` for Postgres. Use it while you work, then run `npm run verify`: a subset run never replaces it.
 - `npm run smoke -- --target <t> --stage <s>` runs only `tests/smoke/**/*.test.ts`, against the running `dev` server (`--target local`) or against a deployed **test** stage. It refuses to run when tracked files differ from the last commit, writes an evidence record to `validation/<target>/<runId>.json` at the top of the git repository that holds the app (commit it with the run's commit), and prints the stage's log location for the day.
 - An app is not done on a cloud until its smoke test has passed on a deployed stage there.
 
@@ -42,7 +43,11 @@ What to test for each route: the success case with its body; anonymous (401 `AUT
 
 ## Time-dependent behaviour
 
-Expiry and other time checks are tested in-process with Vitest's fake timers: `vi.useFakeTimers({ toFake: ["Date"] })`, then `vi.setSystemTime(…)` or `vi.advanceTimersByTime(…)`, and `vi.useRealTimers()` afterwards. Fake only `Date`. Never test expiry in the smoke or e2e tests, and never wait in real time.
+Read the time your tests must move from the app's clock, `c.var.clock.now()` (ms since the epoch), not from `Date.now()` or the SQL `now()` helper. The framework's own time (sessions, sign-in) reads the same clock. On a deployed stage it is real time.
+
+- **In-process:** `TestApp.clock.advance(ms)` steps it forward and `TestApp.clock.set(time)` moves it to any time (ms or a `Date`, also back). Vitest's fake timers still work and move it too: `vi.useFakeTimers({ toFake: ["Date"] })`, then `vi.setSystemTime(…)` or `vi.advanceTimersByTime(…)`, and `vi.useRealTimers()` afterwards. Fake only `Date`.
+- **In e2e tests:** move the local server's clock with `localTestControls` ([testing/e2e.md](testing/e2e.md)).
+- Never test expiry in the smoke test, and never wait in real time.
 
 ## The smoke test
 
@@ -50,10 +55,11 @@ One file under `tests/smoke/` runs both ways: under `verify` it is an ordinary i
 
 Keep it short: the health route (`GET /api/__framework/health` answers 204), one open route, and one write-then-read per capability your app depends on. Use a fresh mock user per run (`` mockUsers.user(`smoke-${crypto.randomUUID()}`) ``) because stage data is kept between runs; do not assert totals that earlier runs would change. `logs()` is not available against a stage. Copy the template's file and change the routes ([examples/tests.md](../examples/tests.md)).
 
-`t.request` sends only to the app; a URL on any other origin is refused. A ticket's `url` is a path on the app locally (send it with `t.request`) and an absolute signed storage URL on a cloud (send it with plain `fetch`, no cookie): choose with `/^\/(?![\/\\])/.test(ticket.url)`. Behind a proxy, `smoke` needs `NODE_USE_ENV_PROXY=1` for that `fetch`. To run it on a cloud, deploy a test stage, run `npm run smoke -- --target cloudflare --stage test-1`, then remove the stage ([deploying.md](deploying.md)).
+`t.request` sends only to the app; a URL on any other origin is refused. A ticket's `url` is a path on the app locally (send it with `t.request`) and an absolute signed storage URL on a cloud (send it with plain `fetch`, no cookie): choose with `/^\/(?![\/\\])/.test(ticket.url)`. Behind a proxy (`HTTPS_PROXY`), `smoke` and its tests use it by themselves. To run it on a cloud, deploy a test stage, run `npm run smoke -- --target cloudflare --stage test-1`, then remove the stage ([deploying.md](deploying.md)).
 
 ## Failures
 
+- A failing test's own error (or its timeout) comes first under its name. Errors from teardown after it (afterEach, cleanup, afterAll) are one line, `+ N more errors … (teardown)`, with their full text in `.framework/test-logs/<dialect>.log`: fix the first error; read the log only if it does not explain the failure.
 - A test that passes on SQLite but fails on Postgres (or the reverse) uses something the portable subset does not promise: check ordering (end with the `id` column), NULL handling and text comparison ([sql-and-migrations.md](sql-and-migrations.md)).
 - A framework `error` entry printed to stderr during a test shows the real cause of a 500 response.
 - A failing deployed smoke test prints the method, path, status, error code and request ID; find the request's entry with [troubleshooting.md](troubleshooting.md). Then follow [testing/failures.md](testing/failures.md).

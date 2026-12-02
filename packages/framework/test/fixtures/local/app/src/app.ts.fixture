@@ -36,6 +36,8 @@ export const app = defineApp({
       });
     });
     api.get("/whoami", (c) => c.json(c.var.user));
+    // The app's clock (CORE-REQ-008), which the local test controls move (CORE-AC-010).
+    api.get("/clock", (c) => c.json({ now: c.var.clock.now() }));
   },
 });
 

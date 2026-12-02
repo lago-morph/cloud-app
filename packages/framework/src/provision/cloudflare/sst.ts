@@ -16,6 +16,8 @@
  *   `FRAMEWORK_AUTH_APP_ORIGIN` (DEC-0667; Pulumi's `service` binding with `entrypoint` is
  *   *unverified* live, DEC-0726). Since v0.2.0 no stage binds `EMAIL` or gets `FRAMEWORK_MAIL_FROM`
  *   (cloudflare.md §2's v0.2.0 amendment, DEC-0698, DEC-0732).
+ * - when the stage has crons (its scheduled jobs, CORE-REQ-010), one `cloudflare.WorkersCronTrigger`
+ *   on the Worker's script with those schedules (`CRON_COMPONENT`, DEC-0888).
  *
  * The program appends its own bindings to the `cloudflare.WorkersScript` that SST 4.17.2's
  * `sst.cloudflare.Worker` creates (Pulumi Cloudflare 6.15.0, PAR-108), in the `transform.worker`
@@ -28,6 +30,15 @@
  * `storeId` and `secretName`, Pulumi Cloudflare 6.15.0, plan §2.1b): a shared framework
  * secret (D7) is bound *as* `SECRET_<NAME>`, in place of a Worker secret the deploy deleted
  * first (DEC-0727). All inputs are embedded as JSON, never as code.
+ *
+ * Custom domains (PL-15, DEC-0943): with the stage's `framework.domains`, the program declares one
+ * raw Pulumi `cloudflare.WorkersCustomDomain` per hostname (SST 4.17.2's Worker takes one `domain`
+ * and looks its zone up itself), named `Domain-<hostname>` so a hostname's resource never changes
+ * when another is added or removed, with the zone ID the deploy resolved, the stage Worker's script
+ * name, the account from SST's `CLOUDFLARE_DEFAULT_ACCOUNT_ID`, and `dependsOn` the Worker. As SST
+ * state, they are kept by every full deploy that still declares them, detached by the first that
+ * does not, and detached by `sst remove`. Step 3's targeted run does not touch them. *Unverified*
+ * live until the Cloud criterion CF-AC-004 runs (needs a test zone, DEC-0947).
  *
  * Step 3 (long-lived infrastructure) runs `sst deploy --target Files` when the stage has a
  * database, and an untargeted `sst deploy` of the bucket-only program otherwise (SST 4.17.2
@@ -62,6 +73,8 @@ export interface WorkerCode {
   readonly variables?: Readonly<Record<string, string>>;
   /** The Worker binding name of the shared log bucket (D-01's log writer). */
   readonly logBucketBinding: string;
+  /** The stage's distinct cron expressions of the app's scheduled jobs (CORE-REQ-010); none or empty: no Cron Triggers. */
+  readonly crons?: readonly string[];
 }
 
 export interface SstInput {
@@ -76,7 +89,24 @@ export interface SstInput {
     readonly secretsStore?: readonly SecretsStoreBinding[];
     /** A production stage's auth app (DEC-0667): its Worker, bound as `AUTH`, and its public origin. */
     readonly authApp?: { readonly service: string; readonly origin: string };
+    /** The stage's custom domains with their zones (PL-15, DEC-0943); `publicOrigin` is then the canonical one's. */
+    readonly domains?: readonly WorkerDomain[];
   };
+}
+
+/** One Worker custom domain: a hostname and the ID of the account zone it is in (DEC-0943). */
+export interface WorkerDomain {
+  readonly hostname: string;
+  readonly zoneId: string;
+}
+
+function checkDomains(domains: readonly WorkerDomain[]): void {
+  const seen = new Set<string>();
+  for (const d of domains) {
+    if (d.zoneId === "") throw new Error(`the custom domain ${d.hostname} has no zone`);
+    if (seen.has(d.hostname)) throw new Error(`the custom domain ${d.hostname} is declared twice`);
+    seen.add(d.hostname);
+  }
 }
 
 /**
@@ -98,6 +128,15 @@ export interface SecretsStoreBinding {
   readonly storeId: string;
   readonly secretName: string;
 }
+
+/**
+ * The Pulumi resource of the stage's Cron Triggers (CORE-REQ-010, DEC-0888): Pulumi Cloudflare
+ * 6.15.0's `cloudflare.WorkersCronTrigger` on the stage's Worker script, as SST 4.17.2's own
+ * `sst.cloudflare.Cron` declares it (account from `CLOUDFLARE_DEFAULT_ACCOUNT_ID`, `schedules` of
+ * `{ cron }`). Declared only when the stage has crons, so a deploy without them deletes it, and
+ * `remove` deletes it with the Worker. *Unverified* live until the WP-09 cloud criterion runs.
+ */
+export const CRON_COMPONENT = "Schedules";
 
 /** The SST component that holds the long-lived infrastructure (step 3's `--target`). */
 export const INFRASTRUCTURE_COMPONENT = "Files";
@@ -121,9 +160,10 @@ function workerSettings(stage: Stage, w: NonNullable<SstInput["worker"]>) {
 }
 
 /**
- * SST's Worker `assets` argument from the Worker settings (DEC-0356): the built client,
- * entry-page fallback, the Worker first for `/api` and `/api/*`. SST 4.17.2 passes
- * `notFoundHandling` and `runWorkerFirst` on as the script's `assets.config`.
+ * SST's Worker `assets` argument from the Worker settings (DEC-0356, DEC-0831): the built client,
+ * no asset-layer fallback (unmatched paths reach the Worker), the Worker first for `/api` and
+ * `/api/*`. SST 4.17.2 passes `notFoundHandling` and `runWorkerFirst` on as the script's
+ * `assets.config` and adds the assets binding itself, named `ASSETS` (the settings' `binding`).
  */
 function workerAssets(settings: ReturnType<typeof cloudflareWorkerSettings>) {
   const { assets } = settings;
@@ -162,7 +202,9 @@ export function sstProgram(input: SstInput): string {
     taken.add(s.binding);
     return { type: "secrets_store_secret", name: s.binding, storeId: s.storeId, secretName: s.secretName };
   });
-  const declared = worker ? { ...worker, bindings: [...worker.bindings, ...secretsStore] } : undefined;
+  const domains = w?.domains ?? [];
+  checkDomains(domains);
+  const declared = worker ? { ...worker, bindings: [...worker.bindings, ...secretsStore], domains: domains.map((d) => ({ hostname: d.hostname, zoneId: d.zoneId })), crons: [...new Set(w?.code.crons ?? [])] } : undefined;
   const data = { app: input.stage.app, provider: CLOUDFLARE_PROVIDER, filesBucket: filesBucketName(input.stage), worker: declared };
   return `/// <reference path="./.sst/platform/config.d.ts" />
 // Generated by @lago-morph/prototype-framework (PROV) for stage ${input.stage.stage}. Do not edit: rewritten on every deploy and remove.
@@ -178,7 +220,7 @@ export default $config({
     });
     const w: any = input.worker;
     if (w) {
-      new sst.cloudflare.Worker("Worker", {
+      const worker = new sst.cloudflare.Worker("Worker", {
         handler: w.handler,
         url: true,
         ...(w.assets ? { assets: w.assets } : {}),
@@ -193,6 +235,16 @@ export default $config({
           },
         },
       });
+      if (w.crons.length > 0) {
+        new cloudflare.WorkersCronTrigger(${JSON.stringify(CRON_COMPONENT)}, {
+          accountId: process.env.CLOUDFLARE_DEFAULT_ACCOUNT_ID!,
+          scriptName: worker.nodes.worker.scriptName,
+          schedules: w.crons.map((cron: string) => ({ cron })),
+        });
+      }
+      for (const d of w.domains) {
+        new cloudflare.WorkersCustomDomain(\`Domain-\${d.hostname}\`, { accountId: sst.cloudflare.DEFAULT_ACCOUNT_ID, hostname: d.hostname, service: w.name, zoneId: d.zoneId }, { dependsOn: [worker] });
+      }
     }
     return {};
   },

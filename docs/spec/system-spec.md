@@ -90,6 +90,8 @@ Origin: owner-approved · Decision: DEC-0008
 
 Every failure that a framework interface surfaces to app code or over HTTP MUST carry a stable code from a single framework error catalogue. Codes are the contract; human-readable messages are not. Errors MUST NOT expose secret values or provider internals.
 
+Amendment for v0.2.0 (Origin: owner-approved · Decision: DEC-0846, G3 Q3-03 (b)): app code MAY shape its own error responses: an app error carries any 4xx or 5xx status and a JSON body of the app's choosing instead of a catalogue code. The framework still catches it, adds the request ID when the body has none, redacts known secret values and logs server errors. Unexpected failures still carry only the catalogue code and meaning. The browser helper reads the status and body of any response.
+
 ### 3.3 Capabilities
 
 #### SYS-REQ-011 — Portable SQL
@@ -128,7 +130,7 @@ Origin: owner · Decision: DEC-0014
 Every request MUST be classified as anonymous, logged-in user, or admin. App code sees only that level, a stable opaque user ID, and an optional display name. App code MUST NOT see email addresses, provider identities, protocol details, or tokens; all authentication handling, including validation, happens behind the abstraction. A user ID is stable for a person and login provider; signing in through a different provider yields a different user ID.
 
 #### SYS-REQ-018 — Admins (by role, amended; formerly by configuration)
-Origin: owner · Decision: DEC-0015 (superseded), DEC-0521 (superseded), DEC-0522 (superseded), DEC-0690, DEC-0703
+Origin: owner · Decision: DEC-0015 (superseded), DEC-0521 (superseded), DEC-0522 (superseded), DEC-0690, DEC-0703, DEC-0940
 
 Admins MUST be designated in configuration by user ID. The framework MUST provide documented steps by which a user can see their own user ID so it can be copied into configuration.
 
@@ -147,14 +149,21 @@ Amendment for v0.2.0 (Origin: owner-approved · Decision: DEC-0690; when a role 
 - If a refresh cannot confirm the role after its retries, the person MUST be signed out. The number of retries and the delay between them are parameters.
 - Configuration MUST NOT hold admin or user lists.
 
+Amendment for 0.2.0-rc03 (Origin: owner-approved, G3 Q3-02 options b and c · Decision: DEC-0940): the v0.2.0 amendment above applies to apps that sign people in with Cloudflare, the default. An app that verifies credentials itself (SYS-REQ-019 as amended by DEC-0940) designates its admins itself: it MUST tell the framework, at each sign-in, whether the person is `user` or `admin`, from a list the app keeps, and the framework MUST hold that level for the session. An app with no sign-in has only anonymous requests. Configuration still MUST NOT hold admin or user lists.
+
 #### SYS-REQ-019 — Login provider
-Origin: owner · Decision: DEC-0016, DEC-0509, DEC-0513, DEC-0691
+Origin: owner · Decision: DEC-0016, DEC-0509, DEC-0513, DEC-0691, DEC-0940
 
 Google MUST be supported as a real login provider. App code MUST NOT be able to tell which provider or protocol is in use, and additional providers (for example GitHub) MUST be addable behind the abstraction without app changes.
 
 Amendment for release 1 (Origin: owner · Decision: DEC-0509, DEC-0511, DEC-0513): in release 1 the real login provider MUST be email and password, run by the framework itself in the app's deployment, with each email address verified before its first login. Google is not supported in release 1 (its code is kept on the branch `google`). The rest of this requirement is unchanged: app code MUST NOT be able to tell which provider is in use, and further providers MUST be addable behind the abstraction without app changes.
 
 Amendment for v0.2.0 (Origin: owner-approved · Decision: DEC-0691): the original text and the release-1 amendment above are replaced by the following. The real login MUST be sign-in with Cloudflare, through the account's shared auth app, and it MUST be limited to members of the owner's Cloudflare account. Email and password login is removed. Google is not supported (DEC-0513 still holds; its code is kept on the branch `google`). Unchanged: app code MUST NOT be able to tell which provider is in use, and further providers MUST be addable behind the abstraction without app changes.
+
+Amendment for 0.2.0-rc03 (Origin: owner-approved, G3 Q3-02 options b and c · Decision: DEC-0940): sign-in with Cloudflare stays the default. An app MAY instead choose either of:
+- app-verified sign-in: the app verifies the person's credentials itself, and the framework then issues and keeps the session, the level, the request-forgery check and the no-caching of sign-in responses on the app's public origin. The framework stores and checks no credential; the app owns the credentials, their checking and its admin list;
+- no sign-in: nothing for sign-in is registered or reserved, and every request is anonymous.
+The choice is part of the app definition and applies to every stage; the authentication mock (SYS-REQ-020) stays available locally and on test stages except under "no sign-in".
 
 #### SYS-REQ-020 — Mockable authentication
 Origin: owner · Decision: DEC-0017, DEC-0052
@@ -165,6 +174,11 @@ The authentication abstraction MUST be replaceable by a mock that reports a chos
 Origin: owner · Decision: DEC-0018
 
 The framework MUST provide a write-only log taking a component, a severity, and a message. The framework adds timestamps. Locally, entries go to files; on each cloud, entries go to a single log bucket per cloud account shared by all apps, which the owner reads directly with the cloud's CLI or web console. A failed log write MUST NOT fail the operation that attempted it. Logging MUST stay minimal.
+
+#### SYS-REQ-031 — Scheduled work
+Origin: owner-approved (G3, plan PL-14, pair P-06) · Decision: DEC-0886
+
+An app MUST be able to declare work that runs on a schedule in each deployed stage, without platform configuration of its own. Scheduled work MUST run with the same capabilities and guarantees as request handling (data, configuration, secrets, logging), and its failures MUST be logged. Scheduled work MUST be runnable locally and with the framework's test tools without waiting for its schedule.
 
 ### 3.4 Development, deployment, and verification
 

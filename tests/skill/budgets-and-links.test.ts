@@ -96,7 +96,7 @@ describe("SKILL: size budgets and links", () => {
   // "at least one example" check above.
   const ITS_EXAMPLES: Readonly<Record<string, readonly string[]>> = {
     "configuration.md": ["configuration.md"],
-    "current-user.md": ["admin-and-current-user.md"],
+    "current-user.md": ["admin-and-current-user.md", "app-verified-sign-in.md"],
     "deploying.md": ["configuration.md", "tests.md"],
     "files.md": ["files-tickets.md"],
     "http-and-validation.md": ["endpoint-and-page.md"],
@@ -105,7 +105,8 @@ describe("SKILL: size budgets and links", () => {
     "local-development.md": ["configuration.md", "endpoint-and-page.md"],
     "log.md": ["notes-sql.md"],
     "owner-tasks.md": ["configuration.md"],
-    "pages-and-headers.md": ["endpoint-and-page.md"],
+    "pages-and-headers.md": ["endpoint-and-page.md", "page-and-headers.md"],
+    "schedules.md": ["schedules.md"],
     "secrets.md": ["secrets.md"],
     "sql-and-migrations.md": ["notes-sql.md"],
     "testing.md": ["tests.md", "probe.md"],

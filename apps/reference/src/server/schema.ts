@@ -40,3 +40,21 @@ export const blobs = defineTable("blobs", {
   id: id(),
   body: text(),
 });
+
+/** App-verified sign-in (ROUTES.md "App-verified sign-in"): the app's own accounts and admin flag. */
+export const signinAccounts = defineTable("signin_accounts", {
+  id: id(),
+  username: text().unique(),
+  salt: text(),
+  hash: text(),
+  displayName: text().nullable(),
+  admin: boolean().default(false),
+});
+
+/** The app's own lockout: failed sign-ins per name, known or not, and until when the name is locked (null: not locked). */
+export const signinAttempts = defineTable("signin_attempts", {
+  id: id(),
+  username: text().unique(),
+  failures: integer().default(0),
+  lockedUntil: timestamp().nullable(),
+});

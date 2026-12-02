@@ -43,7 +43,7 @@
  *    again afterwards, and the output names the failed step, the migration file, the stage's
  *    state ('previous version restarted'), and the next action": with the data fixture loaded,
  *    a deploy of the `unique-fail` overlay (ROUTES.md) exits non-zero; its output names the
- *    migrate step, `0001_unique_label`, "previous version restarted" and a next action; the
+ *    migrate step, `0002_unique_label`, "previous version restarted" and a next action; the
  *    stage answers `schema-version` v1 again with the fixture unchanged and one database. The
  *    deploy copied the database first, and says which copy ran (DEC-0545): `copied database
  *    <old> into <new>: D1 native export/import`, or `…: row-by-row copy (<reason>)`.
@@ -295,7 +295,7 @@ if (!isLocal() && !MILESTONE) {
       restoreCommitted(s.copy.dir);
       expect(failed.status, `the deploy of the failing migration must fail:\n${tail(failed.output)}`).not.toBe(0);
       expect(failed.output, "names the failed step").toMatch(/\bmigrat/i);
-      expect(failed.output, "names the migration file").toContain("0001_unique_label");
+      expect(failed.output, "names the migration file").toContain("0002_unique_label");
       expect(failed.output, "names the stage's state").toMatch(/previous version restarted;/);
       expect(failed.output, "names the next action").toMatch(/deploy again|next action/i);
       // DEC-0545: a deploy that copies the database says which copy ran.

@@ -21,7 +21,7 @@ describe("command dispatch (CLI-REQ-001, CLI-REQ-003)", () => {
 
   it("registers every CLI-REQ-001 command", () => {
     expect([...COMMAND_NAMES].sort()).toEqual(
-      ["build", "check-login", "cloudflare-setup", "deploy", "dev", "generate-migration", "probe", "remove", "reset-local", "secrets", "setup-account", "smoke", "start", "stop", "upgrade", "verify", "version-check"].sort(),
+      ["build", "check-login", "cloudflare-setup", "deploy", "dev", "generate-migration", "probe", "remove", "reset-local", "run-schedule", "secrets", "setup-account", "smoke", "start", "stop", "test", "upgrade", "verify", "version-check"].sort(),
     );
   });
 

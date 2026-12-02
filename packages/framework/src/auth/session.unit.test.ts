@@ -46,6 +46,33 @@ describe("session tokens", () => {
     expect(await verifyToken(KEY, "session", mock)).not.toHaveProperty("sub");
   });
 
+  describe("an app-verified session (AUTH-REQ-012, DEC-0935)", () => {
+    const iat = T0 / 1000;
+
+    it(tag("AUTH-AC-018", "carries the level the app gave (alv), no provider, subject or mock level, and lasts PAR-250"), async () => {
+      const token = await issueSession(KEY, { id: "alice", displayName: "Alice", appLevel: "admin" }, T0);
+      expect(await verifyToken(KEY, "session", token)).toStrictEqual({ v: 3, id: "alice", name: "Alice", iat, exp: iat + SESSION_LIFETIME_SECONDS, alv: "admin" });
+      expect(await readSession(KEY, token, T0)).toStrictEqual({ id: "alice", displayName: "Alice", appLevel: "admin" });
+      expect(await readSession(KEY, token, T0 + SESSION_LIFETIME_SECONDS * 1000)).toBeUndefined();
+    });
+
+    it(tag("AUTH-AC-018", "an app level mixed with another kind, or not user or admin, is no session"), async () => {
+      const exp = iat + 100;
+      const base = { v: 3, id: "x", name: null, iat, exp };
+      for (const payload of [
+        { ...base, alv: "anonymous" },
+        { ...base, alv: "owner" },
+        { ...base, alv: 1 },
+        { ...base, alv: "user", lvl: "user" },
+        { ...base, alv: "user", prv: "p", sub: "s", rol: "user", rat: iat },
+        { ...base, alv: "admin", rol: "admin", rat: iat },
+        { ...base, alv: "admin", sub: "s" },
+      ]) {
+        expect(await readSession(KEY, await signToken(KEY, "session", payload), T0), JSON.stringify(payload)).toBeUndefined();
+      }
+    });
+  });
+
   describe("a session with a confirmed role (plan §4.1 step 5)", () => {
     const CF = { id: "u_CF", displayName: null, provider: "cf-account", subject: "cf-sub" } as const;
     const iat = T0 / 1000;

@@ -14,11 +14,14 @@
  * - the Cloudflare API, **enforcing the granted scopes** (the unit fake's `scopeFor` and
  *   `GROUP_SCOPE`: 403 code 9109, and 400 code 1001 for a token holding a group no granted scope
  *   covers), with `/user` and `/memberships` from `members` keyed by the issuer's `sub`, and the
- *   account's API tokens from the unit tests' fake token store.
+ *   account's API tokens from the unit tests' fake token store. With `account` (the unit tests'
+ *   FakeCloud, whose D1 runs on real SQLite), every other API call, the tokens' included, goes to
+ *   it instead, a multipart body as `FormData` (the Account setup page's auth app upload).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { covers, GROUP_SCOPE, scopeFor } from "../../../src/admin-app/fake-cloudflare.test-support.js";
+import type { CloudflareApi } from "../../../src/provision/cloudflare/api.js";
 import { fakeTokens, type FakeTokens } from "../../../src/admin-app/fake-tokens.test-support.js";
 
 export const ISSUER_ID = "cf";
@@ -43,10 +46,14 @@ export interface Edge {
   close(): Promise<void>;
 }
 
-async function body(req: IncomingMessage): Promise<string> {
+async function bytes(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+async function body(req: IncomingMessage): Promise<string> {
+  return (await bytes(req)).toString("utf8");
 }
 
 const send = (res: ServerResponse, status: number, value: unknown): void => {
@@ -56,7 +63,7 @@ const send = (res: ServerResponse, status: number, value: unknown): void => {
 
 const apiErr = (code: number, message: string) => ({ success: false, errors: [{ code, message }], messages: [], result: null });
 
-export async function startEdge(issuerBase: string): Promise<Edge> {
+export async function startEdge(issuerBase: string, options: { account?: CloudflareApi } = {}): Promise<Edge> {
   const issuer = `${issuerBase}/${ISSUER_ID}`;
   const members: Edge["members"] = new Map();
   const untick = new Set<string>();
@@ -105,8 +112,11 @@ export async function startEdge(issuerBase: string): Promise<Edge> {
           const result = member?.roles === undefined ? [] : [{ id: "m1", account: { id: ACCOUNT_ID, name: "Acct" }, status: "accepted", roles: member.roles }];
           return send(res, 200, { success: true, result, result_info: { page: 1, total_pages: 1 } });
         }
-        const method = (req.method ?? "GET") as "GET" | "POST" | "PUT" | "DELETE";
-        const text = method === "GET" || method === "DELETE" ? "" : await body(req);
+        const method = (req.method ?? "GET") as "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+        const type = req.headers["content-type"] ?? "";
+        const raw = method === "GET" || method === "DELETE" ? Buffer.alloc(0) : await bytes(req);
+        const multipart = type.startsWith("multipart/form-data") ? await new Response(new Uint8Array(raw), { headers: { "content-type": type } }).formData() : undefined;
+        const text = multipart === undefined ? raw.toString("utf8") : "";
         const json: unknown = text === "" ? undefined : JSON.parse(text);
         const needs = scopeFor(method, path)!;
         if (!covers(needs, grant.scope)) return send(res, 403, apiErr(9109, "Unauthorized to access requested resource"));
@@ -114,8 +124,12 @@ export async function startEdge(issuerBase: string): Promise<Edge> {
           const groups = ((json as { policies?: { permission_groups?: { id?: string }[] }[] } | undefined)?.policies ?? []).flatMap((x) => x.permission_groups ?? []);
           if (groups.some((g) => !grant.scope.includes(GROUP_SCOPE[g.id ?? ""] ?? "-"))) return send(res, 400, apiErr(1001, "The OAuth session does not include the scopes required for the requested permission groups"));
         }
-        if (/^\/accounts\/[^/]+\/tokens(\/|$)/.test(p)) {
+        if (options.account === undefined && /^\/accounts\/[^/]+\/tokens(\/|$)/.test(p)) {
           const r = await tokens.api(method, path, json);
+          return send(res, r.status, r.body);
+        }
+        if (options.account !== undefined) {
+          const r = await options.account(method, path, multipart ?? json);
           return send(res, r.status, r.body);
         }
         return send(res, 404, apiErr(7003, "No route for that URI"));

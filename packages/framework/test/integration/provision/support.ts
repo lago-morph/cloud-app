@@ -31,6 +31,7 @@ import { d1DatabaseOperations } from "../../../src/provision/cloudflare/d1/opera
 import { ACCOUNT, FakeCloud } from "../../../src/provision/cloudflare/fake-cloud.test-support.js";
 import { createCloudflareTarget } from "../../../src/provision/cloudflare/target.js";
 import type { HealthOutcome, Stage, TargetOperations } from "../../../src/provision/core/operations.js";
+import type { StageDomains } from "../../../src/config/schema.js";
 
 export { ACCOUNT };
 export const ENV = { CLOUDFLARE_API_TOKEN: "placeholder-not-a-credential", CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PATH: "/usr/bin" };
@@ -76,7 +77,7 @@ export interface World {
 export const workerOf = (s: Stage): string => `${s.app}-${s.stage}`;
 
 /** `native: false` copies databases row by row only (the CLI always offers the native export/import first, DEC-0545). */
-export async function openWorld(options: { native?: boolean } = {}): Promise<World> {
+export async function openWorld(options: { native?: boolean; domains?: (stage: Stage) => StageDomains | undefined } = {}): Promise<World> {
   const cloud = FakeCloud.withSharedResources();
   const d1 = await openFakeD1Api({ accountId: ACCOUNT });
   const events: string[] = [];
@@ -98,7 +99,8 @@ export async function openWorld(options: { native?: boolean } = {}): Promise<Wor
   // The stage itself: what its health route answers, from the deployed Worker's state.
   const stageFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    const worker = url.hostname.split(".")[0] ?? "";
+    // A custom domain reaches the Worker it is attached to (DEC-0943); a workers.dev host names its Worker.
+    const worker = cloud.workerDomains.get(url.hostname)?.service ?? (url.hostname.endsWith(".workers.dev") ? (url.hostname.split(".")[0] ?? "") : "");
     const method = (input instanceof Request ? input.method : init?.method ?? "GET").toUpperCase();
     if (method !== "GET" || url.pathname !== "/api/__framework/health") return new Response("not found", { status: 404 });
     events.push(`health ${worker}`);
@@ -131,6 +133,7 @@ export async function openWorld(options: { native?: boolean } = {}): Promise<Wor
     randomKey: () => "generated-session-key-0123456789abcdef0123456789ab",
     healthTimeoutMs: 0,
     sleep: async () => {},
+    ...(options.domains === undefined ? {} : { domains: options.domains }),
   });
   return { cloud, d1, target, events, runtimeSecrets };
 }

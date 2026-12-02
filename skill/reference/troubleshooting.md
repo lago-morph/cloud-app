@@ -63,7 +63,8 @@ Each code's meaning, HTTP status and whether it is retryable are in the framewor
 | `SQL.RESULT_TOO_LARGE` | A query returns too much | Paginate the query. |
 | `AUTH.UNAUTHENTICATED` / `AUTH.FORBIDDEN` | Not logged in / not admin or not allowed | See §3 and the admin steps in [owner-tasks.md](owner-tasks.md) §7. |
 | `AUTH.REQUEST_FORGERY` | A POST/PUT/PATCH/DELETE with a session came from another origin | Use the stage's own URL, not a copy behind another host. |
-| `HTTP.NETWORK_ERROR` | The browser got no framework response | Check that the stage is started and the URL is right. |
+| `HTTP.NETWORK_ERROR` | The browser got no response from the app | Check that the stage is started and the URL is right. |
+| `HTTP.APP_ERROR` | An error status without the framework envelope: the app's `AppError`, or a page from the platform in front of it | Read `status` and `body` of the `ApiError`. |
 | `FILES.TRANSFER_FAILED` | A direct upload or download failed or its ticket expired | Request a new ticket and retry. An expired upload ticket is refused before sending (`rejected before sending: ticket expired`, status null) on every target. |
 
 ## 3. Login failures
@@ -86,7 +87,7 @@ Signed in, but not admin (or still admin): the level comes from the person's rol
 
 - `run npm run cloudflare-setup first` (older releases: `run setup-account … first`), or the account's auth app is missing: run `npm run cloudflare-setup` ([owner-tasks.md](owner-tasks.md) §2). It names what is missing and sets the account up.
 - A missing `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID`, a missing permission, or "R2 signing credential … missing": run `npm run cloudflare-setup`, which says what to fix ([owner-tasks.md](owner-tasks.md) §2). Setup names each permission the token lacks; add it to the token in the dashboard, or make a new token from setup's link.
-- `NODE_USE_ENV_PROXY`: you are behind an HTTPS proxy. Put `NODE_USE_ENV_PROXY=1 ` in front of the command.
+- "requests from this process would bypass the proxy": a command uses a declared proxy (`HTTPS_PROXY`) by itself, so this means it was started some other way than its npm script (`npm run <command>`). Run it that way. `NO_PROXY` hosts and `localhost` always go direct.
 - `required secrets are not set: …`: this happens on the first deploy of a stage. Set each named secret with `--target cloudflare`, then run `deploy` again.
 - An error about the number of D1 databases: an account holds at most 10, and a schema-changing deploy briefly holds two per stage. Remove unused test stages ([deploying.md](deploying.md)).
 - A failure at the migration step: the previous version is restarted on the unchanged database. Fix the migration and deploy again.

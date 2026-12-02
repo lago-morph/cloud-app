@@ -1,16 +1,27 @@
+import { Agent, EnvHttpProxyAgent } from "undici";
 import { describe, expect, it } from "vitest";
 import { captureIo } from "../io.test-support.js";
 import { cloudProcessProblems, withCloudProcessCheck } from "./smoke-cloud.js";
 
-describe("cloud commands' process environment (DEC-0085, DEC-0107)", () => {
-  it("behind a proxy, a process without NODE_USE_ENV_PROXY=1 is named as the problem", () => {
-    expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" })).toEqual([expect.stringContaining("NODE_USE_ENV_PROXY=1")]);
-    expect(cloudProcessProblems({ https_proxy: "http://proxy:1", NODE_USE_ENV_PROXY: "0" })).toHaveLength(1);
+describe("cloud commands' process environment (DEC-0085, DEC-0107; fallback check of DEC-0902)", () => {
+  const direct = new Agent();
+  const proxied = new EnvHttpProxyAgent({ httpsProxy: "http://proxy:1" });
+
+  it("[CLI-AC-011] behind a proxy, a process whose requests would bypass it is stopped, with the way out named", () => {
+    expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" }, direct)).toEqual([expect.stringContaining("would bypass the proxy")]);
+    expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" }, direct)).toEqual([expect.stringContaining("NODE_USE_ENV_PROXY=1")]);
+    expect(cloudProcessProblems({ https_proxy: "http://proxy:1", NODE_USE_ENV_PROXY: "0" }, direct)).toHaveLength(1);
+  });
+
+  it("[CLI-AC-011] with the framework's proxy dispatcher installed there is no problem, without NODE_USE_ENV_PROXY", () => {
+    expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1" }, proxied)).toEqual([]);
+    expect(cloudProcessProblems({ https_proxy: "http://proxy:1" }, proxied)).toEqual([]);
   });
 
   it("with NODE_USE_ENV_PROXY=1, or with no proxy at all (an owner machine), there is no problem", () => {
-    expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1", NODE_USE_ENV_PROXY: "1" })).toEqual([]);
-    expect(cloudProcessProblems({})).toEqual([]);
+    expect(cloudProcessProblems({ HTTPS_PROXY: "http://proxy:1", NODE_USE_ENV_PROXY: "1" }, direct)).toEqual([]);
+    expect(cloudProcessProblems({}, direct)).toEqual([]);
+    expect(cloudProcessProblems({ HTTPS_PROXY: "" }, direct)).toEqual([]);
   });
 
   it("[CLI-AC-005] smoke against a cloud stage stops with status 1 before any request when the process cannot use the proxy", async () => {

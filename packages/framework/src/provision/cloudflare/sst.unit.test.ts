@@ -36,13 +36,20 @@ function evaluate(source: string) {
       transform?.(transformed);
       components.push({ type, name, args, transformed });
     };
-  const sst = { cloudflare: { Bucket: component("Bucket", "bucket"), Worker: component("Worker", "worker") } };
+  const sst = { cloudflare: { Bucket: component("Bucket", "bucket"), Worker: component("Worker", "worker"), DEFAULT_ACCOUNT_ID: "account-from-env" } };
+  // Raw Pulumi Cloudflare resources (cloudflare.md §2: only where SST has no component), with their resource options.
+  const resources: { type: string; name: string; args: Record<string, unknown>; opts: Record<string, unknown> | undefined }[] = [];
+  const cloudflare = {
+    WorkersCustomDomain: function (this: unknown, name: string, args: Record<string, unknown>, opts?: Record<string, unknown>) {
+      resources.push({ type: "WorkersCustomDomain", name, args, opts });
+    },
+  };
   const $util = { output: <T>(v: T) => ({ apply: <R>(f: (x: T) => R) => f(v) }) };
   let config: { app(input: unknown): unknown; run(): Promise<unknown> } | undefined;
   const $config = (c: typeof config) => (config = c);
   const module = { exports: {} as Record<string, unknown> };
-  new Function("module", "exports", "$config", "sst", "$util", js)(module, module.exports, $config, sst, $util);
-  return { config: config!, components };
+  new Function("module", "exports", "$config", "sst", "$util", "cloudflare", js)(module, module.exports, $config, sst, $util, cloudflare);
+  return { config: config!, components, resources };
 }
 
 describe("the SST app built from the app definition (PROV-REQ-001; cloudflare.md §2; DEC-0084, DEC-0087)", () => {
@@ -59,7 +66,7 @@ describe("the SST app built from the app definition (PROV-REQ-001; cloudflare.md
     const worker = components[1]!;
     expect(worker.args.handler).toBe(code.bundle);
     expect(worker.args.url).toBe(true);
-    expect(worker.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "single-page-application", runWorkerFirst: ["/api", "/api/*"] });
+    expect(worker.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "none", runWorkerFirst: ["/api", "/api/*"] });
     expect(worker.args.environment).toEqual({ FRAMEWORK_DEPLOYMENT: "notes/test-abc", FRAMEWORK_PUBLIC_ORIGIN: "https://notes-test-abc.example.workers.dev" });
     expect(worker.transformed.scriptName).toBe("notes-test-abc");
     expect(worker.transformed.compatibilityDate).toBe("2026-10-01");
@@ -80,10 +87,10 @@ describe("the SST app built from the app definition (PROV-REQ-001; cloudflare.md
     expect(() => sstProgram({ stage, worker: { ...worker, code: { ...code, logBucketBinding: "SECRET_LOGS" } } })).toThrow(/SECRET_LOGS/);
   });
 
-  it("serves the built client as static assets with D-01's settings: entry-page fallback, the Worker first for /api and /api/* (CF-REQ-001; D-06-1)", async () => {
+  it("serves the built client as static assets with D-01's settings: no asset-layer fallback (unmatched paths reach the Worker, DEC-0831), the Worker first for /api and /api/* (CF-REQ-001; D-06-1)", async () => {
     const { config, components } = evaluate(sstProgram(full));
     await config.run();
-    expect(components[1]!.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "single-page-application", runWorkerFirst: ["/api", "/api/*"] });
+    expect(components[1]!.args.assets).toEqual({ directory: "/app/dist/client", notFoundHandling: "none", runWorkerFirst: ["/api", "/api/*"] });
     const { assetsDirectory: _client, ...withoutClient } = code;
     const noClient = evaluate(sstProgram({ stage, worker: { ...worker, code: withoutClient } }));
     await noClient.config.run();
@@ -156,6 +163,38 @@ describe("the SST app built from the app definition (PROV-REQ-001; cloudflare.md
     await plain.config.run();
     expect((plain.components[1]!.transformed.bindings as { name: string }[]).some((b) => b.name === "AUTH")).toBe(false);
     expect("FRAMEWORK_AUTH_APP_ORIGIN" in (plain.components[1]!.args.environment as object)).toBe(false);
+  });
+
+  it("declares one Worker custom domain per hostname, on the stage Worker, in its zone, after the Worker (PL-15, DEC-0943)", async () => {
+    const domains = [
+      { hostname: "notes.example.com", zoneId: "zone-1" },
+      { hostname: "www.notes.example.org", zoneId: "zone-2" },
+    ];
+    const { config, components, resources } = evaluate(sstProgram({ stage, worker: { ...worker, publicOrigin: "https://notes.example.com", domains } }));
+    await config.run();
+    expect(resources.map((r) => `${r.type} ${r.name}`)).toEqual(["WorkersCustomDomain Domain-notes.example.com", "WorkersCustomDomain Domain-www.notes.example.org"]);
+    expect(resources[0]!.args).toEqual({ accountId: "account-from-env", hostname: "notes.example.com", service: "notes-test-abc", zoneId: "zone-1" });
+    expect(resources[1]!.args).toMatchObject({ hostname: "www.notes.example.org", service: "notes-test-abc", zoneId: "zone-2" });
+    // The domain names the Worker by its script name, so it must be created after the Worker's upload.
+    const workerComponent = components.find((c) => c.type === "Worker");
+    for (const r of resources) expect((r.opts?.dependsOn as unknown[] | undefined)?.length, r.name).toBe(1);
+    expect(workerComponent).toBeDefined();
+    // The Worker keeps its workers.dev address; the public origin variable is the canonical domain's.
+    expect(workerComponent!.args.url).toBe(true);
+    expect((workerComponent!.args.environment as Record<string, string>).FRAMEWORK_PUBLIC_ORIGIN).toBe("https://notes.example.com");
+  });
+
+  it("without domains, and without a Worker, declares no custom domain (an earlier deploy's domains are detached by SST)", async () => {
+    for (const input of [full, { stage }, { stage, worker: { ...worker, domains: [] } }]) {
+      const { config, resources } = evaluate(sstProgram(input));
+      await config.run();
+      expect(resources).toEqual([]);
+    }
+  });
+
+  it("refuses a domain without a zone, or one listed twice", () => {
+    expect(() => sstProgram({ stage, worker: { ...worker, domains: [{ hostname: "a.example.com", zoneId: "" }] } })).toThrow(/a\.example\.com.*zone/);
+    expect(() => sstProgram({ stage, worker: { ...worker, domains: [{ hostname: "a.example.com", zoneId: "z" }, { hostname: "a.example.com", zoneId: "z" }] } })).toThrow(/a\.example\.com.*twice/);
   });
 
   it("without a Worker (step 3 of a first deploy; remove) declares only the long-lived bucket", async () => {

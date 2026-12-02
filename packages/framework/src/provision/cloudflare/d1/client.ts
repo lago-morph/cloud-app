@@ -9,6 +9,7 @@
  * before deciding.
  */
 import type { CloudflareApi } from "../account.js";
+import { CloudflareRequestsStopped } from "../api.js";
 import type { ListedDatabase } from "../../core/operations.js";
 
 /** One statement of a `/query` batch. Values are strings, finite numbers (bound as REAL) or null. */
@@ -70,6 +71,8 @@ export function d1Client(api: CloudflareApi, accountId: string): D1Client {
     try {
       r = await api(method, path, body);
     } catch (error) {
+      // A request layer that will send nothing more (a call cap, a rate limit) said so: no request went out (DEC-0918).
+      if (error instanceof CloudflareRequestsStopped) throw error;
       throw new D1RequestError(`${what}: no answer from the D1 API (${error instanceof Error ? error.message : String(error)}); it may have been applied`, "ambiguous");
     }
     const b = r.body;

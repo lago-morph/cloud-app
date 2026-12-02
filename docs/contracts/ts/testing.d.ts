@@ -29,7 +29,10 @@ export interface LogEntry {
  * process, and `verify` runs the suite once per supported dialect (docs/components/core.md).
  */
 export interface TestAppOptions {
-  /** Identity for every request; default anonymous. */
+  /**
+   * Identity for every request; default anonymous. Needs the authentication mock: an app with
+   * `auth: "none"` has none, so `createTestApp` throws with this option (AUTH-REQ-011).
+   */
   readonly user?: CurrentUser;
   /**
    * Config values overriding the app's defaults. A key the app did not declare makes `createTestApp` throw.
@@ -50,7 +53,7 @@ export interface TestAppOptions {
    * Use the test-only stub login provider instead of the authentication mock. Logins then
    * go through the real login, callback, user-ID derivation, and level code paths
    * (docs/components/auth.md). Each subject logged in gets an in-memory account, verified and
-   * with no roles. Default false.
+   * with no roles. Only for an app with account sign-in (`auth` absent or `"cloudflare"`). Default false.
    */
   readonly stubLoginProvider?: boolean;
   /**
@@ -59,7 +62,7 @@ export interface TestAppOptions {
    * authentication mock. Logins then go through `/api/auth/login`, the fake auth app's `/start`,
    * the callback's code redemption, the user-ID derivation and the role refresh
    * (docs/components/auth.md; plan-v0.2.0 §4.1). Mutually exclusive with `stubLoginProvider` and
-   * with `user`. Default false.
+   * with `user`. Only for an app with account sign-in (`auth` absent or `"cloudflare"`). Default false.
    */
   readonly authAppLoginProvider?: boolean;
   /**
@@ -87,12 +90,17 @@ export interface TestAuthApp {
   readonly calls: { readonly redeem: number; readonly role: number };
 }
 
-/** A test app's clock (`TestApp.clock`). */
+/**
+ * A test app's clock (`TestApp.clock`): the app's `c.var.clock` (core.d.ts `ClockService`) and
+ * AUTH's time. It reads the runner's `Date`, so fake timers still move it.
+ */
 export interface TestClock {
   /** The current time, in ms since the epoch. */
   now(): number;
-  /** Moves the clock forward by `ms`. */
+  /** Moves the clock forward by `ms` (a finite number, 0 or more; a negative step throws). */
   advance(ms: number): void;
+  /** Moves the clock to `time` (ms since the epoch, or a `Date`, within `Date`'s range ±8.64e15 ms), forward or back; it runs on from there. */
+  set(time: number | Date): void;
 }
 
 export interface TestApp {
@@ -106,12 +114,19 @@ export interface TestApp {
    * ticket's `url`, with `fetch`.
    * In-process, a request comes from the client address 127.0.0.1 unless `init` sets the
    * `CF-Connecting-IP` header, so login rate limits apply per test client.
+   * With `auth: "app"`, the session cookie the app's `c.var.session.signIn` sets is kept and sent
+   * on later requests that set no `Cookie`, and `signOut` (or an expired session) clears it, as in
+   * a browser (DEC-0938); `as()` and the `user` option still choose a fixed identity, which wins.
+   * Page routes outside `/api` answer as on a stage. In-process there is no built client: a
+   * request the app's fallback gives the client page gets a stand-in HTML page (200,
+   * `text/html`), and an unclaimed path the fallback does not cover gets 404.
    */
   request(path: string, init?: RequestInit): Promise<Response>;
   /**
    * Returns a test app that sends subsequent requests as `user`. It shares storage with
    * the original. On a connected stage it logs in as `user` through mock-login. A test app
-   * created with `stubLoginProvider` has no authentication mock, so `as` throws there.
+   * created with `stubLoginProvider` or `authAppLoginProvider`, or for an app with `auth: "none"`,
+   * has no authentication mock, so `as` throws there.
    */
   as(user: CurrentUser): TestApp;
   /**
@@ -142,9 +157,10 @@ export interface TestApp {
    */
   readonly authApp: TestAuthApp;
   /**
-   * In-process: the clock AUTH reads for session times and the role refresh (PAR-425), and the
-   * fake auth app for code lifetimes. `advance(ms)` moves it forward; a role-refresh retry delay
-   * (PAR-427) moves it instead of waiting. Throws on a connected stage.
+   * In-process: the app's clock, `c.var.clock` (CORE-REQ-008), which AUTH also reads for session
+   * times and the role refresh (PAR-425), and the fake auth app for code lifetimes. `advance(ms)`
+   * moves it forward and `set(time)` to any time; a role-refresh retry delay (PAR-427) moves it
+   * instead of waiting. Throws on a connected stage (use `localTestControls` on the local server).
    */
   readonly clock: TestClock;
   /**
@@ -174,6 +190,14 @@ export interface TestApp {
    */
   setUnavailable(capabilities: readonly TestCapability[]): void;
   /**
+   * In-process only: runs the app's scheduled job `name` once, now, with the services a cron run
+   * gets (no user; `setUnavailable` applies) and its run ID on every log entry (CORE-REQ-010).
+   * Runs whatever the job's cron. A job that throws resolves with outcome `"failed"` and its
+   * `error` entry in `logs()`; an undeclared name rejects, listing the declared ones.
+   * `scheduledTime` defaults to `clock.now()`. Rejects after `dispose` and on a connected stage.
+   */
+  runSchedule(name: string, options?: { readonly scheduledTime?: Date }): Promise<TestScheduleRun>;
+  /**
    * Discards all state created by this test app. In-process, the original and every test
    * app made from it with `as` share one app: disposing any of them disposes all, and later
    * requests through any of them reject. On a connected stage it only logs that test app
@@ -187,6 +211,16 @@ export interface TestApp {
  * level that every verified account has, not a role.
  */
 export type TestRole = "admin";
+
+/** The outcome of `TestApp.runSchedule`. */
+export interface TestScheduleRun {
+  readonly name: string;
+  /** The run ID: the `requestId` of every log entry of this run. */
+  readonly runId: string;
+  readonly outcome: "succeeded" | "failed";
+  /** For a failed run: the error code logged (`CORE.INTERNAL` for anything not a `FrameworkError`). */
+  readonly code?: string;
+}
 
 /** In-process app with fresh local storage, migrations applied, and the authentication mock. */
 export declare function createTestApp<C extends ConfigDeclaration, S extends string>(
@@ -241,6 +275,44 @@ export declare function connectProbeStage(): Promise<ProbeClient>;
  * an anonymous test app (not one made with `as`); the same requests are refused.
  */
 export declare function probeTestApp(app: TestApp): ProbeClient;
+/** Rows to insert after a reset, by the app's table keys (`AppDefinition.tables`); values as `insert` takes them. */
+export type TestSeed = Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
+
+/** The local server's clock as an e2e test drives it; each call resolves to the server's new time (ms). */
+export interface LocalTestClock {
+  now(): Promise<number>;
+  /** Forward by `ms` (finite, 0 or more). */
+  advance(ms: number): Promise<number>;
+  /** To `time` (ms since the epoch, or a `Date`, within `Date`'s range), forward or back. */
+  set(time: number | Date): Promise<number>;
+  /** Back to real time. */
+  useRealTime(): Promise<number>;
+}
+
+export interface LocalTestControls {
+  /** The local server's `c.var.clock`, which AUTH also reads (sessions expire when it passes their lifetime). */
+  readonly clock: LocalTestClock;
+  /**
+   * Clears the app's local data as `reset-local` does, without stopping `dev`: every app table,
+   * KV and every stored file (the local log and the migration record stay). Then it inserts
+   * `seed` through the app's tables (their value checks apply; referenced tables first) and
+   * returns the clock to real time. A seed naming an unknown table, or rows that are not objects,
+   * is refused (`HTTP.INVALID_INPUT`) before anything is cleared.
+   */
+  resetState(options?: { readonly seed?: TestSeed }): Promise<void>;
+}
+
+/**
+ * The test controls of the local `dev` server at `baseUrl` (Playwright's `baseURL`), for e2e
+ * tests (docs/components/core.md CORE-REQ-009). They live only in the local entry
+ * (`/api/__framework/test/*`): a base URL that is not `http://` on localhost, 127.0.0.1 or
+ * [::1] throws before anything is sent, and a deployed stage, test stages included, answers 404,
+ * which rejects with a message saying so. Every control POST carries `baseUrl`'s origin, which must
+ * be the server's public origin (the e2e config's baseURL), else it is refused (`AUTH.REQUEST_FORGERY`,
+ * DEC-0883). The clock and the data are the whole server's: every
+ * test running against it at the same time sees them (the template's e2e config runs one worker).
+ */
+export declare function localTestControls(baseUrl: string): LocalTestControls;
 
 export declare const mockUsers: {
   readonly anonymous: CurrentUser;

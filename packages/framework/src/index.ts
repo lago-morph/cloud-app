@@ -3,9 +3,9 @@
  * docs/contracts/ts/index.d.ts. Re-exports only; each name lives in its component's public.ts.
  */
 export { defineApp } from "./core/public.js";
-export type { AppDefinition, AppEnv, DefinedApp, DeploymentIdentity, RequestVars, Services } from "./core/public.js";
+export type { AppDefinition, AppEnv, AuthMode, ClockService, DefinedApp, DeploymentIdentity, FallbackOptions, HeadersOption, RequestVars, ScheduleContext, ScheduleDefinition, Services } from "./core/public.js";
 
-export { FrameworkError, ERROR_CATALOGUE } from "./core/public.js";
+export { FrameworkError, AppError, ERROR_CATALOGUE } from "./core/public.js";
 export type { ErrorCode, ErrorResponseBody } from "./core/public.js";
 
 export { html, jsonBody, queryParams, z } from "./http/public.js";
@@ -26,7 +26,7 @@ export type {
 } from "./files/public.js";
 export { configString, configInteger, configBoolean, configStringList } from "./config/public.js";
 export type { ConfigDeclaration, ConfigKey, ConfigService } from "./config/public.js";
-export type { SecretsService } from "./secrets/public.js";
+export type { GeneratedSecret, SecretDeclaration, SecretNames, SecretsService } from "./secrets/public.js";
 export type { LogService, Severity } from "./log/public.js";
-export { requireUser, requireAdmin, requireCurrentUser } from "./auth/public.js";
-export type { AccessLevel, CurrentUser, LoggedInUser } from "./auth/public.js";
+export { requireUser, requireAdmin, requireCurrentUser, signInRoute, requireSameOrigin } from "./auth/public.js";
+export type { AccessLevel, CurrentUser, LoggedInUser, SessionService, SignInUser } from "./auth/public.js";

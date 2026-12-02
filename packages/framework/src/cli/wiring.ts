@@ -44,8 +44,8 @@ export const cloud =
   async (args, io) =>
     (await import("./cloudflare-settings.js")).withCloudflareSettings(name, load, process.env)(args, io);
 
-export const secretsBinding: Command = cloud("secrets set", async (env) => {
-  const [{ secretsCommand }, { loadApp }, { setLocalSecret }, { cloudSecretsBinding }] = await Promise.all([
+export const secretsBinding: Command = cloud("secrets", async (env) => {
+  const [{ secretsCommand }, { loadApp }, { setLocalSecret, listLocalSecrets }, { cloudSecretsBinding }] = await Promise.all([
     import("./commands/secrets.js"),
     import("../build/load.js"),
     import("../secrets/local.js"),
@@ -54,6 +54,7 @@ export const secretsBinding: Command = cloud("secrets set", async (env) => {
   return secretsCommand({
     loadDeclaredSecrets: async (appDir) => (await loadApp(appDir)).definition.secrets,
     setLocalSecret,
+    listLocalSecrets,
     cloud: cloudSecretsBinding(env),
   });
 });
@@ -77,7 +78,22 @@ export const verifyBinding: Command = lazy(async () => {
   });
 });
 
+/** `test` (CLI-REQ-008, DEC-0862): a subset run with `verify`'s test runner; loads neither ESLint nor tsc. */
+export const testBinding: Command = lazy(async () => {
+  const [{ testCommand }, { runAppTests }, { statSync }] = await Promise.all([import("./commands/test.js"), import("./verify/tests.js"), import("node:fs")]);
+  return testCommand({
+    runTests: runAppTests,
+    pathKind: (path) => {
+      const stat = statSync(path, { throwIfNoEntry: false });
+      return stat === undefined ? undefined : stat.isDirectory() ? "directory" : "file";
+    },
+  });
+});
+
 export const devBinding: Command = lazy(async () => (await import("./commands/dev.js")).devBinding());
+
+/** `run-schedule <name>` (DEC-0889): one run of a scheduled job in the running `dev` server. */
+export const runScheduleBinding: Command = lazy(async () => (await import("./commands/run-schedule.js")).runScheduleBinding());
 
 /** `version-check` and `upgrade` (plan-setup-wizard §4.8a; DEC-0594, DEC-0595). */
 export const versionCheckBinding: Command = lazy(async () => (await import("./commands/version-check.js")).versionCheckBinding());

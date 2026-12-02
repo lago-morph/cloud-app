@@ -47,6 +47,19 @@ describe("logFailure (LOG-REQ-005 hook)", () => {
     expect(memory.entries()).toHaveLength(2);
   });
 
+  it("logs one error object once per scope: again in another request, and not again under the same scope through a wrapper (DEC-0850)", () => {
+    const first = requestLog();
+    const second = requestLog();
+    const error = new FrameworkError("SQL.UNAVAILABLE", "down");
+    logFailure(first.log, error);
+    logFailure({ write: (c, s, m) => first.log.write(c, s, m) }, error, first.log);
+    expect(first.memory.entries()).toHaveLength(1);
+    expect(wasLogged(error, second.log)).toBe(false);
+    logFailure(second.log, error);
+    expect(second.memory.entries()).toHaveLength(1);
+    expect(wasLogged(error, second.log)).toBe(true);
+  });
+
   it("outside a request, or on another LogService, names only the code", () => {
     const written: string[] = [];
     const plain: LogService = { write: (component, severity, message) => void written.push(`${component}|${severity}|${message}`) };

@@ -73,6 +73,42 @@ describe("deploy step 2: database discovery (PROV-REQ-002)", () => {
   });
 });
 
+describe("custom domains and page-altering zone features in deploy's output (PL-15, PL-16; DEC-0944, DEC-0945)", () => {
+  const withDomains = (t: FakeTarget) => {
+    t.deployedExtra = { publicOrigin: "https://notes.example.com", domains: ["notes.example.com", "www.notes.example.com"], warnings: ["zone example.com has Rocket Loader on, which rewrites scripts; turn it off"] };
+    return t;
+  };
+
+  it("prints the canonical public origin, every custom domain and each zone warning, and returns them", async () => {
+    const t = withDomains(new FakeTarget());
+    const io = captureIo();
+    const result = await runDeploy(t, request(), io);
+    expect(result).toMatchObject({ status: 0, publicOrigin: "https://notes.example.com", domains: ["notes.example.com", "www.notes.example.com"], warnings: [expect.stringContaining("Rocket Loader")] });
+    expect(io.out).toContain("public origin: https://notes.example.com");
+    expect(io.out).toContain("custom domains: notes.example.com, www.notes.example.com");
+    expect(io.err).toContain("warning: zone example.com has Rocket Loader on, which rewrites scripts; turn it off");
+  });
+
+  it("a stopped stage's deploy prints them too", async () => {
+    const t = withDomains(deployedTarget(1));
+    t.stageState(stage).stopped = true;
+    const io = captureIo();
+    const result = await runDeploy(t, request(), io);
+    expect(result).toMatchObject({ status: 0, stopped: true, domains: ["notes.example.com", "www.notes.example.com"] });
+    expect(io.out).toContain("custom domains: notes.example.com, www.notes.example.com");
+    expect(io.err).toContain("warning: zone example.com has Rocket Loader on");
+  });
+
+  it("without custom domains: no domains line, no warning, nothing extra in the result", async () => {
+    const io = captureIo();
+    const result = await runDeploy(new FakeTarget(), request(), io);
+    expect(result.domains).toBeUndefined();
+    expect(result.warnings).toBeUndefined();
+    expect(io.out).not.toContain("custom domains");
+    expect(io.err).not.toContain("warning:");
+  });
+});
+
 describe("deploy sequence (PROV-REQ-002, MIG-REQ-006)", () => {
   it("first deploy: infrastructure, first database with migrations applied, code, explicit start, health; prints the origin", async () => {
     const t = new FakeTarget();
@@ -362,6 +398,90 @@ describe("first deploy secret check (provisioning.md §2 'First Cloudflare deplo
     t.stageState(stage).secrets = new Set(["apiKey", "mailKey"]);
     expect((await runDeploy(t, request({ requiredSecrets: ["apiKey", "mailKey"] }), captureIo())).status).toBe(0);
     expect(t.answering(stage)).toBe(db(1));
+  });
+});
+
+describe("generated app secrets on deploy (SEC-REQ-006, PL-11)", () => {
+  const signing = { name: "signingKey", bytes: 32 };
+
+  it("a first deploy generates each declared generated secret right after step 5, before start and health, with its declared bytes, printing its name and never its value", async () => {
+    const t = new FakeTarget();
+    const io = captureIo();
+    const result = await runDeploy(t, request({ generatedSecrets: [signing, { name: "webhookKey", bytes: 64 }] }), io);
+    expect(result.status, io.err).toBe(0);
+    expect(changingCalls(t).slice(-4)).toEqual([`deployCode notes/test-abc ${db(1)}`, "setSecret notes/test-abc signingKey", "setSecret notes/test-abc webhookKey", "startApp notes/test-abc"]);
+    expect(t.calls.indexOf("setSecret notes/test-abc webhookKey")).toBeLessThan(t.calls.findIndex((c) => c.startsWith("checkHealth")));
+    for (const [name, bytes] of [["signingKey", 32], ["webhookKey", 64]] as const) {
+      const value = t.secretValues.get(`notes/test-abc ${name}`)!;
+      expect(value).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(Buffer.from(value, "base64url")).toHaveLength(bytes);
+      expect(io.out + io.err).not.toContain(value);
+    }
+    expect(t.secretValues.get("notes/test-abc signingKey")).not.toBe(t.secretValues.get("notes/test-abc webhookKey"));
+    expect(io.out).toContain("generated secret signingKey (32 random bytes)");
+    expect(io.out).toContain("generated secret webhookKey (64 random bytes)");
+  });
+
+  it("never regenerates: a redeploy leaves a generated secret that is set (generated before or set by the owner) untouched", async () => {
+    const t = deployedTarget(1);
+    t.stageState(stage).secrets = new Set(["apiKey", "signingKey"]);
+    const io = captureIo();
+    expect((await runDeploy(t, request({ requiredSecrets: ["apiKey"], generatedSecrets: [signing] }), io)).status, io.err).toBe(0);
+    expect(t.calls.filter((c) => c.startsWith("setSecret"))).toEqual([]);
+    expect(io.out).not.toContain("generated secret");
+  });
+
+  it("a generated secret added to an already deployed app is not a missing prerequisite: the preflight passes and the deploy generates it", async () => {
+    const t = deployedTarget(1);
+    const io = captureIo();
+    expect((await runDeploy(t, request({ requiredSecrets: ["apiKey"], generatedSecrets: [signing] }), io)).status, io.err).toBe(0);
+    expect(t.calls).toContain("setSecret notes/test-abc signingKey");
+    expect(io.err).not.toContain("signingKey");
+  });
+
+  it("on a first deploy with an unset owner secret, the generated secrets are still written before the deploy stops for the owner's", async () => {
+    const t = new FakeTarget();
+    const io = captureIo();
+    const result = await runDeploy(t, request({ requiredSecrets: ["apiKey"], generatedSecrets: [signing] }), io);
+    expect(result.status).toBe(1);
+    expect(result.failure?.message).toBe("required secrets are not set: apiKey");
+    expect(t.calls).toContain("setSecret notes/test-abc signingKey");
+    // The second run only needs the owner's secret; the generated one stays as it was.
+    const generated = t.secretValues.get("notes/test-abc signingKey");
+    t.stageState(stage).secrets!.add("apiKey");
+    expect((await runDeploy(t, request({ requiredSecrets: ["apiKey"], generatedSecrets: [signing] }), captureIo())).status).toBe(0);
+    expect(t.calls.filter((c) => c === "setSecret notes/test-abc signingKey")).toHaveLength(1);
+    expect(t.secretValues.get("notes/test-abc signingKey")).toBe(generated);
+  });
+
+  it("a failure writing a generated secret stops the deploy at step 5, naming the secret, never a value", async () => {
+    const t = new FakeTarget().fail("setSecret", new Error("Cloudflare said no"));
+    const io = captureIo();
+    const result = await runDeploy(t, request({ generatedSecrets: [signing] }), io);
+    expect(result.status).toBe(1);
+    expect(result.failure?.step).toBe("code");
+    expect(io.err).toContain("generating secret signingKey failed: Cloudflare said no");
+    expect(io.err).toMatch(/run deploy again/);
+    expect(t.calls).not.toContain("startApp notes/test-abc");
+  });
+
+  it("a stage kept stopped still gets its generated secrets", async () => {
+    const t = deployedTarget(1);
+    await t.stopApp(stage);
+    t.stageState(stage).stopped = true;
+    const io = captureIo();
+    const result = await runDeploy(t, request({ generatedSecrets: [signing] }), io);
+    expect(result, io.err).toMatchObject({ status: 0, stopped: true });
+    expect(t.calls).toContain("setSecret notes/test-abc signingKey");
+  });
+
+  it("WP-05 evaluator: generated secrets at the PAR-504 and PAR-505 bounds are written with exactly 16 and 256 random bytes", async () => {
+    const t = new FakeTarget();
+    const io = captureIo();
+    const result = await runDeploy(t, request({ generatedSecrets: [{ name: "minKey", bytes: 16 }, { name: "maxKey", bytes: 256 }] }), io);
+    expect(result.status, io.err).toBe(0);
+    expect(Buffer.from(t.secretValues.get("notes/test-abc minKey")!, "base64url")).toHaveLength(16);
+    expect(Buffer.from(t.secretValues.get("notes/test-abc maxKey")!, "base64url")).toHaveLength(256);
   });
 });
 

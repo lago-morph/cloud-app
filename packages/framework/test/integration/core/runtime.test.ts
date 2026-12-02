@@ -15,8 +15,8 @@ afterEach(async () => {
   app = undefined;
 });
 
-/** The members of RequestVars (core.d.ts): Services plus user, deployment, requestId. */
-const REQUEST_VARS_MEMBERS = ["config", "deployment", "files", "kv", "log", "requestId", "secrets", "sql", "user"];
+/** The members of RequestVars (core.d.ts): Services (with `clock`, CORE-REQ-008) plus user, session (AUTH-REQ-012), deployment, requestId. */
+const REQUEST_VARS_MEMBERS = ["clock", "config", "deployment", "files", "kv", "log", "requestId", "secrets", "session", "sql", "user"];
 
 describe("CORE runtime", () => {
   it(tag("CORE-AC-001", "runtime part: c.var has exactly the RequestVars members"), async () => {
@@ -26,12 +26,13 @@ describe("CORE runtime", () => {
     expect(await res.json()).toEqual(REQUEST_VARS_MEMBERS);
   });
 
-  it(tag("CORE-AC-003", "forged Host and forwarding headers do not change c.var.deployment, which has exactly app and stage"), async () => {
+  it(tag("CORE-AC-003", "forged Host and forwarding headers do not change c.var.deployment, which has exactly app, stage and publicOrigin"), async () => {
     app = await createRefApp();
     const baseline = await app.request("/api/deployment");
     expect(baseline.status).toBe(200);
     const deployment = (await baseline.json()) as Record<string, unknown>;
-    expect(Object.keys(deployment).sort()).toEqual(["app", "stage"]);
+    expect(Object.keys(deployment).sort()).toEqual(["app", "publicOrigin", "stage"]);
+    expect(deployment["publicOrigin"]).toBe("http://localhost:8787");
     expect(deployment["app"]).toBe(APP_NAME);
     expect(typeof deployment["stage"]).toBe("string");
     expect(deployment["stage"]).not.toBe("");

@@ -81,3 +81,37 @@ describe("stop and start (CLI-REQ-001; DEC-0544)", () => {
     expect(h.fake.stageState(STAGE).stopped).toBe(false);
   });
 });
+
+describe("stop warns that the stage's scheduled jobs keep running (DEC-0888)", () => {
+  it("names each job running on the stage with its cron and how to turn it off; stop still exits 0", async () => {
+    const h = harness();
+    const asked: string[] = [];
+    const deps: StopStartDeps = { ...h.deps, stageJobs: async (appDir, target, stage) => (asked.push(`${appDir} ${target} ${stage}`), [{ name: "refresh", cron: "0 6 * * *" }, { name: "digest", cron: "0 7 * * MON" }]) };
+    const io = captureIo("/apps/notes");
+    expect(await stopCommand(deps)(ARGS, io)).toBe(0);
+    expect(asked).toEqual(["/apps/notes cloudflare prod"]);
+    expect(io.err).toBe(
+      'stop: warning: the scheduled jobs of stage prod keep running, because stop turns off only its address: refresh (0 6 * * *), digest (0 7 * * MON). To stop them, set each to "off" under framework.schedules in the stage\'s values file and deploy.\n',
+    );
+  });
+
+  it("no jobs on the stage, a failed stop, and start print no warning", async () => {
+    const none = harness();
+    const quiet = captureIo();
+    expect(await stopCommand({ ...none.deps, stageJobs: async () => [] })(ARGS, quiet)).toBe(0);
+    expect(quiet.err).toBe("");
+
+    const failing = harness();
+    failing.fake.fail("stopApp", new Error("HTTP 500"));
+    let asked = 0;
+    const jobs = async () => (asked++, [{ name: "refresh", cron: "0 6 * * *" }]);
+    const failed = captureIo();
+    expect(await stopCommand({ ...failing.deps, stageJobs: jobs })(ARGS, failed)).toBe(1);
+    expect(failed.err).not.toContain("scheduled jobs");
+
+    const started = captureIo();
+    expect(await startCommand({ ...harness().deps, stageJobs: jobs })(ARGS, started)).toBe(0);
+    expect(started.err).not.toContain("scheduled jobs");
+    expect(asked).toBe(0);
+  });
+});

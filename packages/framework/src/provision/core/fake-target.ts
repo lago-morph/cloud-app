@@ -74,6 +74,8 @@ export class FakeTarget implements TargetOperations {
   missingSetup: string[] = [];
   /** Returned by the next `recordSetup` (then emptied: a second run finds the record in place). */
   recordToWrite: string[] = [];
+  /** Merged into what `deployCode` returns (custom domains and zone warnings, DEC-0944, DEC-0945). */
+  deployedExtra: Partial<DeployedCode> = {};
   /** Returned by `checkHealth`. */
   health: HealthOutcome = { ok: true };
   /** After `startApp`, the route answers 404 for this long (fake time), like a just-started Cloudflare route (DEC-0090). */
@@ -92,6 +94,8 @@ export class FakeTarget implements TargetOperations {
   readonly backups: { stage: string; databases: string[] }[] = [];
   /** The method `copyDatabase` reports (DEC-0545). */
   copyMethod: string | undefined = "fake copy";
+  /** Every value `setSecret` wrote, by `<app>/<stage> <name>` (tests only; the stage state keeps names). */
+  readonly secretValues = new Map<string, string>();
   private readonly failures = new Map<OperationName, { error: Error; times: number }>();
   private nextId = 1;
 
@@ -201,15 +205,15 @@ export class FakeTarget implements TargetOperations {
     if (!s.resources.some((r) => r.kind === "runtime")) s.resources.push({ kind: "runtime", id: `${key(input.stage)}/runtime` });
     s.secrets ??= new Set();
     s.code = { database: input.database.name };
-    return { publicOrigin: fakeOrigin(input.stage) };
+    return { publicOrigin: fakeOrigin(input.stage), ...this.deployedExtra };
   }
 
   async setSecret(stage: Stage, name: string, value: string): Promise<void> {
     this.enter("setSecret", `${key(stage)} ${name}`);
-    void value;
     const s = this.stageState(stage);
     if (s.secrets === null) throw new Error("the stage's runtime does not exist yet");
     s.secrets.add(name);
+    this.secretValues.set(`${key(stage)} ${name}`, value);
   }
 
   async listSetSecrets(stage: Stage): Promise<ReadonlySet<string> | null> {

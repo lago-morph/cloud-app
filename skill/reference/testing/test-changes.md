@@ -31,6 +31,8 @@ Group the changes and give each group one code:
 | `strengthened` | it now checks more | — |
 | `refactor-only` | same checks, new shape | — |
 
+Replacing a hand-written `playwright.config.ts` with the framework's `defineE2eConfig` call is a listed change: `refactor-only` when its `e2e-api` and `e2e-ui` projects are the same (the added browser check aside), `behaviour-changed` when it changes the device classes (cite the requirement). Setting `APP_E2E_BROWSER` changes no test; report that the run used it ([e2e.md](e2e.md)).
+
 A test weakened while the code it covers stayed the same needs a clear reason in the list; if you can't give one, it is a failure to diagnose ([failures.md](failures.md)).
 
 ## Examples

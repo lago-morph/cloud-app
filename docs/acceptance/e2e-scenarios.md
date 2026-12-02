@@ -260,11 +260,83 @@ Expected errors (0.2.0-rc02's command; each stops before changing anything):
 
 Pass:
 - the framework pin moves to the build's version and every companion pin to the build's own dependency version, `@vitest/browser-playwright` included (set to another version before the upgrade, so that its move is seen);
-- the committed skill copy (`.claude/skills/prototype-framework`) is the build's `skill/`, byte for byte, with its version marker;
+- the committed skill copy (`.claude/skills/prototype-framework`) is the build's bundled `skill/`, byte for byte, with its version marker: the repository's `skill/` with its create line naming the build's version (DEC-0896);
 - the upgrade's `verify` passes;
 - the next `dev` has applied every framework migration of the build and every migration of the app, the one added in step 3 included, each recorded with its file's checksum, and the app's data survives;
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
+
+#### E2E-041 — A fast test loop in a new app
+Verifies: SYS-REQ-025
+Where: Local
+Origin: ai-proposed
+
+In an app made with the `npm create` starter (E2E-001's app, with no network), during development (pair P-11, CLI-REQ-008, DEC-0864):
+1. Run one test file with `npm test -- <file>`, and one test by name with `npm test -- -t <name>`.
+2. Add a test that fails and whose teardown also fails (an afterEach hook and an afterAll hook that throw), and run that file with `npm test -- <file>`; then remove it.
+
+Expected errors (each exits 2 and runs no test):
+- a test file that does not exist;
+- an option `test` does not have.
+
+Pass:
+- step 1 runs only the named file (or test), on SQLite only, passes, and says that a subset run is not `verify`;
+- in step 2 the line after the failing test's name is the test's own error, the teardown errors are summarised in one line each that names `.framework/test-logs/sqlite.log`, none of their text is printed, and the log holds it.
+
+`verify` is unchanged: it still runs every test on both dialects (E2E-001, CLI-AC-002).
+
+#### E2E-033 — App-chosen error responses reach the browser client
+Verifies: SYS-REQ-008, SYS-REQ-010
+Where: Local, cloud
+Origin: ai-proposed
+
+On the reference app (DEC-0846, DEC-0848, DEC-0849):
+1. Call `GET /api/ref/app-error`, whose route throws `AppError(502, { message, retryAfter })`, over HTTP, twice.
+2. Call the same route through the package's `/client` `api()` helper.
+
+Expected errors:
+- a route whose `AppError` body carries its own `requestId` (`/api/ref/app-error-own-id`, 422);
+- a framework error (`/api/errors/HTTP.NOT_FOUND`) through `api()`.
+
+Edge cases: an unknown `/api` path still answers the framework's 404 `ErrorResponse`.
+
+Pass: each HTTP response is 502 with exactly the route's body plus that request's own `requestId`, JSON, and `Cache-Control: no-store`; `api()` throws `ApiError` with code `HTTP.APP_ERROR`, status 502, the body (with its `requestId`) as `body` and that ID as `requestId`; the 422 keeps the app's `requestId`, and `api()` reports it as the request ID; the framework error is still `HTTP.NOT_FOUND` with its `ErrorResponse` as `body`; the unknown path is a schema-valid 404 `ErrorResponse`.
+#### E2E-025 — Pages, redirects and the client fallback outside `/api`
+Verifies: SYS-REQ-008
+Where: Local, cloud
+Origin: ai-proposed
+
+Against the reference app's page routes (`apps/reference/ROUTES.md` "Page routes") on each target, with HTTP requests and, for what only a browser shows, a browser (DEC-0831, DEC-0833):
+1. Request the fixed page path `/status`, its redirect `/old-status`, and the page with its own status `/forbidden-page`.
+2. Post the form outside `/api` (`/signout-form`) anonymously and with a mock session.
+3. Navigate (`Accept: text/html`) to `/`, to unclaimed deep links (with a trailing slash, a query, a name starting like `/api`), and open a deep link in a browser.
+4. Request unknown file paths (`.js`, `.css`, `/status.json`), a deep link without `Accept: text/html`, and an unknown `/api` path.
+
+Expected errors: `/forbidden-page` answers 403 with its own HTML; the form post with a session from another origin is refused with `AUTH.REQUEST_FORGERY`; `GET` on the POST-only form is 405 `HTTP.METHOD_NOT_ALLOWED` with `Allow: POST`.
+
+Pass: `/status` answers 200 with `publicOrigin` equal to the origin the run reaches the app at; `/old-status` is a 301 to `/status`, and a browser following it shows `/status`; the anonymous and the same-origin form posts are 303 to `/`; every navigation gets the same client page as `/`, and the browser renders the client at the deep link; every unknown file path and the non-navigation get 404, never the client page; the unknown `/api` path stays a JSON 404 `HTTP.NOT_FOUND`.
+
+#### E2E-037 — Generated secrets and secret status
+Verifies: SYS-REQ-015
+Where: Local, cloud
+Origin: ai-proposed
+
+The reference app declares the generated secret `signingKey` (32 bytes) beside `apiKey` (SEC-REQ-006, SEC-REQ-007).
+
+Locally, on a copy of the reference app with no `.dev.vars`:
+1. Run `secrets list --target local --stage local`. Every secret is listed as missing: `apiKey` with the `secrets set` command, `signingKey` and the framework's two secrets as generated by the next `dev`.
+2. Run `dev`. It names `signingKey` among the secrets it generated. `GET /api/ref/generated-secret` reports 32 bytes. `secrets list` now lists `signingKey` and the framework's secrets as set and `apiKey` as missing.
+3. Stop `dev` and start it again. It generates nothing, and the digest that `GET /api/ref/generated-secret` reports is unchanged.
+
+On the run's Cloudflare test stage, which the run has deployed:
+4. Run `secrets list --target cloudflare --stage <stage>`. `apiKey`, `signingKey` and `frameworkSessionKey` are listed as set.
+5. Read `GET /api/ref/generated-secret` (32 bytes), deploy the stage again, and read it again.
+
+Expected errors:
+- `secrets list` with a secret name, or without `--stage`, is refused as a usage mistake (exit status 2) and lists nothing;
+- `secrets list` for a test stage that was never deployed exits 0 and lists every secret as missing, saying the stage has no Worker yet.
+
+Pass: each step and each expected error behaves as stated; the digest is the same before and after the second `dev` start and the redeploy; no command output and no response contains the generated value.
 
 #### E2E-065 — Observe a stage from outside with `probe`
 Verifies: SYS-REQ-020, SYS-REQ-028
@@ -284,6 +356,154 @@ Pass:
 - step 3 exits 1, and each added test fails with the client's refusal naming its method or header; the refusal is made before anything is sent (the client's integration tests show it against a port where nothing listens).
 
 The same command on a deployed stage, a `test-` stage standing in for production, is CLI-AC-010's cloud part.
+#### E2E-049 — Test controls: the app's clock and its state from an e2e test
+Verifies: SYS-REQ-020, SYS-REQ-022, SYS-REQ-025
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, run a copy of the reference app under its own `dev` and, through `./testing`'s `localTestControls`, drive it over HTTP only (DEC-0882):
+1. Set its clock to a leap day, step it a day, step it by 0, set it back before now; read the app's clock (`/api/ref/clock`) after each.
+2. Sign in with the mock, step the clock to just before the session's lifetime (PAR-250), then just past it; return to real time.
+3. Load the reference app's data fixture and a KV entry; step the clock; reset; reset twice more (once with an empty seed); then reset with a seed of one parent and one child row.
+
+Expected errors: a seed naming an unknown table, and clock requests with no operation, two operations, a negative step, a time that is not a number or outside `Date`'s range, or `real` other than `true`, are refused with `HTTP.INVALID_INPUT` and change nothing; a reset or clock request from another origin, or with no `Origin`, is refused with `AUTH.REQUEST_FORGERY` and changes nothing (DEC-0883).
+
+On a test stage: call the same helper with the stage's URL, and send the control requests to the stage directly.
+
+Pass:
+- locally, the app's clock shows each set and step; the session is still signed in just before its lifetime and anonymous just past it; after a reset the app reads no fixture rows, files or KV entry and its clock is real time again; after the seeded reset it reads exactly the seeded rows;
+- on a test stage, the helper refuses the stage's URL before sending anything, the stage answers every control request 404, and its clock is real time.
+
+#### E2E-061 — A cloud command behind a declared proxy
+Verifies: SYS-REQ-023, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+Behind an HTTPS proxy, a cloud command uses the proxy with nothing extra set (DEC-0902, CLI-REQ-007; pair P-18). Locally, with no network: a real forward proxy runs as its own process and is the only way to `api.cloudflare.com`, which it tunnels to a local stand-in for the Cloudflare API (a throwaway certificate for that host, trusted through `NODE_EXTRA_CA_CERTS`) that answers every request as Cloudflare answers an invalid token.
+1. Run the package binary's `setup-account --target cloudflare` in an empty folder with a token and an account ID, `HTTPS_PROXY` naming the proxy, and no `NODE_USE_ENV_PROXY`.
+2. Again with lower-case `https_proxy` and a `NO_PROXY` entry that only ends like the API's host (`i.cloudflare.com`).
+3. Again with `HTTPS_PROXY` and the old `NODE_USE_ENV_PROXY=1` together.
+
+Expected error: a proxy that refuses the API's host.
+
+Pass:
+- in steps 1–3 the proxy tunnelled `api.cloudflare.com:443` and the stand-in received the command's requests with the token as a bearer token; the command reports the API's answer and exits 1; its output never names `NODE_USE_ENV_PROXY` and never holds the token;
+- with the refusing proxy the command exits 1, names no proxy variable to set, the proxy logged the refused host, and the stand-in received nothing.
+
+#### E2E-057 — Name a new app, and get the release's own create line
+Verifies: SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+With the `npm create` starter packed as `npm publish` packs it (template and skill bundled), and without installing dependencies (`--no-install`; E2E-001 covers the install):
+1. Read the packed starter's README and its bundled skill (`SKILL.md`, `reference/local-development.md`, `reference/owner-tasks.md`), then make an app with no options and read its committed skill copy.
+2. Make an app in a folder with a dash, with `--name` set to a valid name; make another in a dashed folder without `--name`; make apps with a one-character name and a 20-character name (PAR-290).
+3. Make an app with a dashed `--name`; then the same command with the dash removed.
+
+Expected errors (each exits 1 and creates no folder): a `--name` with a dash, an empty one, one of 21 characters, one with an uppercase letter, one with a non-ASCII letter. Each message names the app-name rule and its reason: cloud resources are named `<app>-<stage>` and stage names may contain dashes, so a dash in an app name could give two apps the same resource names.
+
+Pass:
+- the README, the bundled skill and the app's skill copy give `npm create @lago-morph/prototype-app@<version>`, the starter's own version, with no `@latest` (DEC-0896);
+- with `--name`, `package.json` `name`, the app name in `src/app.ts` and the `<title>` of `index.html` all carry that name (DEC-0895); without it, the app name is the folder's with the dash dropped and the package name is the folder's;
+- every refused name leaves no folder behind, and the corrected command then succeeds (DEC-0894).
+
+#### E2E-045 — The app's e2e layer on the framework's Playwright configuration
+Verifies: SYS-REQ-022, SYS-REQ-025, SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+In a copy of the template, whose `playwright.config.ts` is the framework's `defineE2eConfig` call (DEC-0870..DEC-0873):
+1. Run its `e2e-api` and `e2e-ui` projects with the pinned browser installed.
+2. Switch the copy to both device classes (`uiDevices: ["phone", "desktop"]`) and run `--project e2e-ui` with `APP_E2E_BROWSER` naming a Chromium executable on the machine, while the pinned browsers' directory (`PLAYWRIGHT_BROWSERS_PATH`) is empty.
+3. With the browsers' directory empty and no override, run `e2e-api` and `e2e-ui` again.
+4. With the browsers' directory empty, run `--project e2e-ui` with `APP_E2E_BROWSER` naming an executable that does not exist.
+
+Expected errors and edge cases: no browser at all (step 3); an override naming a missing browser (step 4); a phone and a desktop project from one spec (step 2); e2e-api never needs the browser (step 3).
+
+Pass:
+- step 1 passes every e2e-api and e2e-ui test and reports the pinned browser;
+- step 2 passes the UI test in both `e2e-ui-phone` and `e2e-ui-desktop` and reports the override with the executable's path;
+- step 3 still passes every e2e-api test, while e2e-ui fails before its tests with a message naming the options (install the pinned browser only with the user's yes, set `APP_E2E_BROWSER`, report `not-run`) and saying nothing was installed; the UI tests do not run, and the browsers' directory is still empty;
+- step 4 fails e2e-ui the same way, naming the override that could not launch, with no UI test run and nothing installed.
+
+#### E2E-073 — Security headers on every response, adjustable by path
+Verifies: SYS-REQ-006, SYS-REQ-008
+Where: Local, cloud
+Origin: ai-proposed
+
+Against the reference app, whose `headers` option adds `X-Robots-Tag: noindex` on `/*`, replaces the referrer policy on `/status`, and on `/reports/*` replaces the referrer policy and removes `X-Content-Type-Options` (`apps/reference/ROUTES.md` "Headers"), on each target, with HTTP requests and, for what only a browser shows, a browser (HTTP-REQ-009, DEC-0926..DEC-0931):
+1. Request `/` (the shell), the first script the shell loads (a static file), an API route (with and without a query), the client page for a deep link, and `HEAD /`.
+2. Request `/forbidden-page` (403), an unknown `/api` path, an unknown file and `/api/ref/throw-plain` (500).
+3. Request `/status`, `/status/`, `/statusx`, the redirect `/old-status`, and deep links under `/reports/*` (the client page).
+4. In a browser, open a deep link, sign in with the mock, upload a small image, let its preview load, and download it.
+
+Expected errors: the 403, 404 and 500 responses carry the same headers as successful ones.
+
+Pass: every response in steps 1–3 (except where step 3 says otherwise) carries `Content-Security-Policy-Report-Only` with the default policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Robots-Tag: noindex`, and neither `Content-Security-Policy` nor `X-Frame-Options` (both off until enforcement, DEC-0926); `/status` alone has `Referrer-Policy: no-referrer`; the client page for a `/reports/*` deep link has `Referrer-Policy: same-origin` and no `X-Content-Type-Options`, its pattern's headers rather than the shell's (DEC-0932); on Cloudflare the policy also names the stage's own R2 host, never a wildcard; in step 4 the browser reports no content security policy violation (on Cloudflare the upload and preview use the account's R2 host).
+
+#### E2E-081 — Give a stage its own domain
+Verifies: SYS-REQ-020, SYS-REQ-028
+Where: Local, cloud
+Origin: ai-proposed
+
+Locally, on a copy of the reference app (PL-15, DEC-0942, DEC-0947):
+1. Declare two custom domains with one canonical in `config/cloudflare/test.json` and run `build --target cloudflare --stage test-<id>`.
+2. Make the canonical one not in the list; then list a `workers.dev` address; build each.
+3. Declare a custom domain in `config/local.json` and run `build --target local --stage local`.
+
+On a cloud run, in the operator's test zone (`COMPLIANCE_CLOUDFLARE_TEST_ZONE`, a zone of the test account the owner assigned to these tests; without it the scenario is `blocked`, never skipped or passed):
+4. Give a further `test-` stage a hostname in no zone of the account and deploy it.
+5. Give it `<stage>.<zone>` instead and deploy it; request `/api/ref/deployment` on that domain.
+6. Read the zone's page-altering settings the way deploy does (the test changes none).
+
+Expected errors: step 2's builds and step 3's build fail naming `framework.domains`; step 4's deploy stops at step 1 naming the hostname, before anything is created.
+
+Pass: step 1 builds; step 5's deploy prints `public origin: https://<stage>.<zone>` and `custom domains: <stage>.<zone>`, the app answers on the domain with `publicOrigin` naming it, and deploy printed a `warning:` line for exactly the page-altering features step 6 found on. Keeping, detaching and signing in on the domain are CF-AC-004's.
+
+#### E2E-077 — An app with no sign-in
+Verifies: SYS-REQ-017, SYS-REQ-019
+Where: Local, cloud
+Origin: ai-proposed
+
+Run a copy of the reference app with `auth: "none"` (ROUTES.md "App-verified sign-in"; DEC-0939): locally under its own `dev`; on the cloud, deployed to its own test stage and removed afterwards. Over HTTP only:
+1. Request every framework sign-in route (`/api/auth/login`, `me`, `callback`; POST `logout`, `mock-login`).
+2. Read `c.var.user` (`/api/ref/me`) and the guarded routes, with no cookie and with cookies named like the framework's session.
+3. Post to the app's sign-in and sign-out routes (`signInRoute()`) from another origin and with no `Origin`; post to sign-out from the public origin.
+
+Pass: every framework sign-in route answers 404; every request is anonymous and the guards answer 401 `AUTH.UNAUTHENTICATED`; the cross-origin and Origin-less posts are 403 `AUTH.REQUEST_FORGERY`; the session API answers 500 `CORE.MISCONFIGURED`; on the cloud, `deploy` mentions no auth app, return URL or callback.
+
+#### E2E-078 — App-verified sign-in and sign-out
+Verifies: SYS-REQ-017, SYS-REQ-018, SYS-REQ-019
+Where: Local, cloud
+Origin: ai-proposed
+
+Run a copy of the reference app with `auth: "app"` (ROUTES.md "App-verified sign-in"; DEC-0939): locally under its own `dev`, with the local test controls' clock; on the cloud, deployed to its own test stage and removed afterwards. The app keeps its own accounts, admin list and lockout; the framework issues and keeps the session.
+1. Sign up two accounts whose names are a prefix of one another, one with a non-ASCII display name; try a name the app refuses and a taken name.
+2. Sign in: read `/api/auth/me`, the guarded routes, and a state-changing route from the public origin and from another.
+3. Sign in with a wrong password, an unknown name and a prefix of a name; post sign-ins from another origin six times, and once with no `Origin`.
+4. Add the second account to the app's admin list (as a mock admin) and sign it in.
+5. Fail one account's password five times, then give the right one.
+6. Sign out from another origin, then from the public origin; replay a copy of the cookie taken before; sign in again.
+7. Locally, move the app's clock to just before the session's lifetime (PAR-250), then just past it.
+8. In a browser (locally): fail the sign-in form once, then sign in with it, read the cookie and `document.cookie`, reload.
+
+Pass:
+- step 2: the user with the given ID and display name; the session cookie is HttpOnly, SameSite=Lax, lasts PAR-250, and the response is `no-store`; the user route 200, the admin route 403; the cross-origin state-changing request 403; `/api/auth/login` is 404;
+- step 3: one 401 answer for all three, no cookie, `no-store`; every cross-origin or Origin-less sign-in is 403 `AUTH.REQUEST_FORGERY` with no cookie and `no-store`, and does not count towards the lockout;
+- step 4: level `admin`, and the first user's session stays `user`;
+- step 5: the right password then gets 429;
+- step 6: the cross-origin sign-out is refused and the session stays; the sign-out is `no-store` and leaves the browser anonymous; the replayed copy is still signed in (stateless sessions, DEC-0028); the new sign-in works;
+- step 7: signed in just before, anonymous (guards 401) just past;
+- step 8: the failed form shows the app's message and sets no cookie; after the sign-in the browser holds an HttpOnly, SameSite=Lax session cookie that `document.cookie` does not show, and stays signed in after the reload.
+
+#### E2E-053 — Scheduled jobs run on their own
+Verifies: SYS-REQ-031
+Where: Local; cloud (milestone)
+Origin: ai-proposed
+
+Locally, with `dev` running for a copy of the reference app, run `run-schedule heartbeat` twice, then read `GET /api/ref/schedule`; run `run-schedule refFail` (a job that throws), `run-schedule heart` (an undeclared name that is a prefix of a declared one), `run-schedule` with no name, a trigger request without its header, and `run-schedule heartbeat` after `dev` has stopped. On the reference app's Cloudflare test stage, whose values file runs `heartbeat` every minute, wait for the job to fire with no request.
+
+Pass: locally, each `run-schedule heartbeat` exits 0 with a distinct run ID, the API shows the last run, and its log entry in `.logs/` carries that run ID; `refFail` exits 1 with its code and run ID and its error entry names the job; the undeclared name and the missing name exit 2 and run nothing; the headerless trigger is refused; with `dev` stopped the command exits 1 and says to start `dev`. On the cloud, `GET /api/ref/schedule` shows a run on that stage scheduled after the deploy.
 
 ## Retired scenarios
 

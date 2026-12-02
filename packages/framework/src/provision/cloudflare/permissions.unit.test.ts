@@ -6,6 +6,7 @@ import {
   TOKEN,
   comparePolicies,
   deepLink,
+  DOMAIN_ZONE_GROUPS,
   EVERYDAY,
   EVERYDAY_V1,
   EVERYDAY_V2,
@@ -14,6 +15,7 @@ import {
   permissionTableMarkdown,
   probeEveryday,
   TOKEN_NAMES,
+  TOKEN_WITH_DOMAINS,
   withMissingPermissions,
   type PermissionGroup,
   type TokenPolicy,
@@ -104,6 +106,34 @@ describe("deepLink", () => {
       expect(link).toContain(`&name=${TOKEN_NAMES[kind]}`);
     });
   }
+});
+
+describe("the opt-in zone permissions for custom domains (PL-15, Q3-12 (a), DEC-0942)", () => {
+  it("are two zone groups, Zone Read and Zone Settings Read, each satisfied by its Write group; the token's own list is unchanged", () => {
+    expect(DOMAIN_ZONE_GROUPS.map((g) => [g.name, g.scope, g.id])).toEqual([
+      ["Zone Read", "zone", "c8fed203ed3043cba015a93ad1616f1f"],
+      ["Zone Settings Read", "zone", "517b21aee92c4d89936c976ba6e4be55"],
+    ]);
+    expect(DOMAIN_ZONE_GROUPS.map((g) => g.alsoSatisfiedBy)).toEqual([["Zone Write"], ["Zone Settings Write"]]);
+    expect(TOKEN_WITH_DOMAINS).toEqual([...TOKEN, ...DOMAIN_ZONE_GROUPS]);
+    expect(byScope(TOKEN, "zone")).toEqual([]);
+  });
+
+  it("the token link with domains ticks the token's groups and the two zone groups; without, only the token's", () => {
+    const keys = (link: string) => (JSON.parse(new URL(link).searchParams.get("permissionGroupKeys")!) as { key: string; type: string }[]).map((k) => `${k.key}:${k.type}`);
+    expect(keys(deepLink("token", { domains: true }))).toEqual([...TOKEN, ...DOMAIN_ZONE_GROUPS].map((g) => `${g.id}:${g.name.endsWith(" Read") ? "read" : "edit"}`));
+    expect(deepLink("token", { domains: false })).toBe(deepLink("token"));
+    expect(new URL(deepLink("token", { domains: true })).searchParams.get("name")).toBe(TOKEN_NAMES.token);
+  });
+
+  it("a token granting them on the zone, on all zones or through the Write groups covers it; on another zone it does not", () => {
+    const zoneGroups = [...DOMAIN_ZONE_GROUPS];
+    expect(comparePolicies(dashboardPolicies(zoneGroups, oneZone(Z)), zoneGroups, { accountId: A, zoneId: Z }).missing).toEqual([]);
+    expect(comparePolicies(dashboardPolicies(zoneGroups), zoneGroups, { accountId: A, zoneId: Z }).missing).toEqual([]);
+    const writes: TokenPolicy[] = [{ effect: "allow", resources: oneZone(Z), permission_groups: [{ id: "e6d2666161e84845a636613608cee8d5", name: "Zone Write" }, { id: "3030687196b94b638145a3953da2b699", name: "Zone Settings Write" }] }];
+    expect(comparePolicies(writes, zoneGroups, { accountId: A, zoneId: Z }).missing).toEqual([]);
+    expect(names(comparePolicies(dashboardPolicies(zoneGroups, oneZone("zone2")), zoneGroups, { accountId: A, zoneId: Z }).missing)).toEqual(["Zone Read", "Zone Settings Read"]);
+  });
 });
 
 describe("comparePolicies", () => {

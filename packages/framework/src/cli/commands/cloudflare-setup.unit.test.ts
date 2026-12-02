@@ -17,7 +17,7 @@ import { ACCOUNT_ID_HELP, guardTokenWrites, NEXT_PROMPT, TOKEN_PAGE_CHOICES } fr
 import { ACCOUNT, FakeDatabases } from "../../provision/cloudflare/fake-cloud.test-support.js";
 import { CLIENT_NAMES } from "../../provision/cloudflare/oauth-clients.js";
 import { SIGNING_RECORD_KEY } from "../../provision/cloudflare/r2-token.js";
-import { ACCOUNT_SETUP_VERSION, deepLink, TOKEN, type TokenPolicy } from "../../provision/cloudflare/permissions.js";
+import { ACCOUNT_SETUP_VERSION, deepLink, TOKEN, TOKEN_WITH_DOMAINS, type TokenPolicy } from "../../provision/cloudflare/permissions.js";
 import { readSetupRecord, SETUP_STEPS } from "../../provision/cloudflare/setup-record.js";
 import { acquireSetupLock, LOCK_DATABASE, readSetupLock } from "../../provision/cloudflare/setup-lock.js";
 import { applySetupSteps } from "../../provision/cloudflare/setup-steps.js";
@@ -546,6 +546,94 @@ describe("cloudflare-setup: one run at a time writes the account setup (DEC-0811
   });
 });
 
+describe("cloudflare-setup: the opt-in zone permissions of an app with custom domains (PL-15, Q3-12 (a), DEC-0942)", () => {
+  const LINK_WITH_DOMAINS = deepLink("token", { domains: true });
+  /** A project whose prod stage declares custom domains in zone example.test. */
+  function projectWithDomains(hostnames = ["app.example.test", "www.example.test"]): string {
+    const dir = project();
+    mkdirSync(join(dir, "config", "cloudflare"), { recursive: true });
+    writeFileSync(join(dir, "config", "cloudflare", "prod.json"), JSON.stringify({ values: {}, framework: { domains: { hostnames, canonical: hostnames[0] } } }));
+    writeFileSync(join(dir, "config", "cloudflare", "test.json"), JSON.stringify({ values: {}, framework: {} }));
+    return dir;
+  }
+
+  it("a token without the zone groups: names Zone Read and Zone Settings Read on the zone, with the link that ticks them; nothing written; exit 1", async () => {
+    const world = await setUpWorld();
+    const { status, io } = await run(world, projectWithDomains(), { home: home(credential()) });
+    expect(status).toBe(1);
+    expect(io.out).toContain("custom domains (app.example.test, www.example.test) need these zone permissions");
+    // Without Zone Read the zones cannot be looked up: both groups are named for the domains' zones.
+    expect(io.out).toContain('  - Zone Read on the zones of these domains (API name "Zone Read")');
+    expect(io.out).toContain('  - Zone Settings Read on the zones of these domains (API name "Zone Settings Read")');
+    expect(io.out).toContain(LINK_WITH_DOMAINS);
+    expect(io.out).toContain(NEXT_PROMPT);
+    expect(world.writes()).toEqual([]);
+    expect(tokenWrites(world)).toEqual([]);
+  });
+
+  it("a token with Zone Read but not Zone Settings Read: names the missing group on the zone by name; exit 1", async () => {
+    const world = await setUpWorld();
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS.filter((g) => g.name !== "Zone Settings Read"), ACCOUNT);
+    const { status, io } = await run(world, projectWithDomains(), { home: home(credential()) });
+    expect(status).toBe(1);
+    expect(io.out).toContain('  - Zone Settings Read on zone example.test (API name "Zone Settings Read")');
+    expect(io.out).not.toContain("  - Zone Read on");
+    expect(io.out).toContain(LINK_WITH_DOMAINS);
+  });
+
+  it("a token made from the link with domains: has every permission, the zone ones too; exit 0", async () => {
+    const world = await setUpWorld();
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS, ACCOUNT);
+    const { status, io } = await run(world, projectWithDomains(), { home: home(credential()) });
+    expect(status).toBe(0);
+    expect(io.out).toContain("CLOUDFLARE_API_TOKEN: has the zone permissions for the custom domains (zone example.test)");
+  });
+
+  it("a hostname in no zone of the account stops, naming it; exit 1", async () => {
+    const world = await setUpWorld();
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS, ACCOUNT);
+    const { status, io } = await run(world, projectWithDomains(["app.elsewhere.example"]), { home: home(credential()) });
+    expect(status).toBe(1);
+    expect(io.out).toContain("custom domain app.elsewhere.example: no zone of this Cloudflare account holds it");
+    expect(world.writes()).toEqual([]);
+  });
+
+  it("an app without custom domains is not asked for zone permissions, and its links tick none (opt-in)", async () => {
+    const world = await setUpWorld();
+    const { status, io } = await run(world, project(), { home: home(credential()) });
+    expect(status).toBe(0);
+    expect(io.out).not.toContain("zone permissions");
+    expect(world.requests.some((r) => r.includes("/zones"))).toBe(false);
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN.filter((g) => g.name !== "D1 Write"), ACCOUNT);
+    const missing = await run(world, project(), { home: home(credential()) });
+    expect(missing.io.out).toContain(LINK);
+    expect(missing.io.out).not.toContain(LINK_WITH_DOMAINS);
+  });
+
+  it("an app with custom domains gets the link with the zone groups when account permissions are missing too", async () => {
+    const world = await setUpWorld();
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN.filter((g) => g.name !== "D1 Write"), ACCOUNT);
+    const { status, io } = await run(world, projectWithDomains(), { home: home(credential()) });
+    expect(status).toBe(1);
+    expect(io.out).toContain(LINK_WITH_DOMAINS);
+  });
+
+  it("evaluator: no output of an app with custom domains, and no token link, carries the token's value", async () => {
+    const world = await setUpWorld();
+    const runs = [await run(world, projectWithDomains(), { home: home(credential()) })];
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS.filter((g) => g.name !== "Zone Settings Read"), ACCOUNT);
+    runs.push(await run(world, projectWithDomains(), { home: home(credential()) }));
+    runs.push(await run(world, projectWithDomains(["app.elsewhere.example"]), { home: home(credential()) }));
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS, ACCOUNT);
+    runs.push(await run(world, projectWithDomains(), { home: home(credential()) }));
+    for (const { io } of runs) {
+      expect(io.out + io.err).not.toContain(TOKEN_VALUE);
+      for (const link of (io.out + io.err).match(/https:\/\/\S+/g) ?? []) expect(link).not.toContain(TOKEN_VALUE);
+    }
+    expect(LINK_WITH_DOMAINS).not.toMatch(/token=|MARKER/);
+  });
+});
+
 describe("cloudflare-setup: the token's permissions (owner decision 4, DEC-0797)", () => {
   it("missing two of the six: names exactly those two as the dashboard shows them, with the link; nothing written; exit 1", async () => {
     const world = await setUpWorld();
@@ -865,7 +953,7 @@ describe("cloudflare-setup: local setup, git and the network (plan §4.3 steps 0
     expect(io.out + io.err).not.toContain("MARKER");
   });
 
-  it("behind a proxy without NODE_USE_ENV_PROXY=1: the local setup and the no-credential text still run; with a credential it stops before any request", async () => {
+  it("behind a proxy whose requests would bypass it (no proxy dispatcher, no NODE_USE_ENV_PROXY=1): the local setup and the no-credential text still run; with a credential it stops before any request", async () => {
     const proxied = { HTTPS_PROXY: "http://proxy.invalid:3128" };
     const world = await setUpWorld();
     const none = await run(world, project(), { env: proxied });
@@ -873,7 +961,7 @@ describe("cloudflare-setup: local setup, git and the network (plan §4.3 steps 0
     expect(none.io.out).toContain("No Cloudflare credential was found.");
     const given = await run(world, project(), { env: proxied, home: home(credential()) });
     expect(given.status).toBe(1);
-    expect(given.io.err).toContain("cloudflare-setup failed: HTTPS_PROXY is set, but this process was not started with NODE_USE_ENV_PROXY=1");
+    expect(given.io.err).toContain("cloudflare-setup failed: HTTPS_PROXY is set, but requests from this process would bypass the proxy");
     expect(world.requests).toEqual([]);
   });
 });

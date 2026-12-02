@@ -21,12 +21,20 @@
  * A database copy's method (native export/import or row by row, DEC-0545) is printed as soon as the
  * copy returns, so also when a later migration step fails (DEC-0561). After a failed migration the
  * previous version is reported restarted only once step 7's health wait finds it answering (DEC-0561).
+ *
+ * Generated secrets (SEC-REQ-006, DEC-0854): right after step 5, once the stage's runtime exists,
+ * each declared generated secret the stage has no value for is written with fresh random bytes of
+ * its declared length; one that is set is never written again. Only its name and length are
+ * printed. This runs before the first deploy's deferred check of the owner's secrets, so a deploy
+ * that stops there has already written them. Generated secrets are never missing prerequisites.
  */
 import { applyMigrations, MigrationFailedError, type Histories } from "../../mig/apply.js";
 import { databaseName, matchStageDatabases, nextDatabaseName } from "./databases.js";
 import type { DeployedCode, HealthOutcome, Stage, StageDatabase, TargetOperations } from "./operations.js";
 import { EXIT, errorLine, line, messageOf, type ProvisionIo, type ProvisionStatus } from "./output.js";
 import { foreignResourcesMessage } from "./setup-account.js";
+import { randomSecret } from "../../secrets/dev-vars.js";
+import type { GeneratedSecretSpec } from "../../secrets/names.js";
 
 export type DeployStep = "preflight" | "databases" | "infrastructure" | "migrate" | "code" | "start" | "health";
 
@@ -47,8 +55,10 @@ export interface DeployRequest {
   readonly stage: Stage;
   /** The framework and app migration histories for the target's dialect. */
   readonly migrations: Histories;
-  /** The app's declared secret names; all must be set on the stage. */
+  /** The app's declared secret names the owner sets; all must be set on the stage. */
   readonly requiredSecrets: readonly string[];
+  /** The app's declared generated secrets: written after step 5 when the stage has no value (SEC-REQ-006). */
+  readonly generatedSecrets?: readonly GeneratedSecretSpec[];
   /** Configuration problems (empty when valid), checked in step 1. */
   readonly validateConfiguration?: () => Promise<readonly string[]>;
   /** Set only by the compliance runner. */
@@ -77,6 +87,10 @@ export interface DeployResult {
   readonly copyMethod?: string;
   /** The stage is stopped after the deploy (recorded by `stop`, no `--start`; DEC-0544). */
   readonly stopped?: boolean;
+  /** The stage's custom domains (PL-15, DEC-0943), when it has some. */
+  readonly domains?: readonly string[];
+  /** Page-altering zone features found on those domains (PL-16, DEC-0945). */
+  readonly warnings?: readonly string[];
 }
 
 class StepFailure extends Error {
@@ -111,6 +125,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       );
       if (request.abortAt === "after-code") throw abort("after the code deploy", `code deployed against database ${database.name}; the app is not started`);
 
+      await ensureGeneratedSecrets(ops, request, database, io);
       if (firstSecretsCheckDeferred) await checkSecretsAfterFirstCode(ops, request);
     } catch (error) {
       // The code deploy may have turned the route on (DEC-0091) before it failed: a stage recorded
@@ -124,7 +139,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
       await step("start", `new version deployed against database ${database.name}; the app may be answering although the stage is recorded as stopped`, "run stop again", () => ops.stopApp(stage));
       line(io, `deployed ${stage.app} stage ${stage.stage} to ${ops.target}; database ${database.name}; the stage is stopped, so the health check was skipped`);
       line(io, `public origin: ${deployed.publicOrigin} (stopped; start it with start --target ${ops.target} --stage ${stage.stage})`);
-      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied };
+      return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, stopped: true, ...copied, ...reportDomains(io, deployed) };
     }
     if (stopped) {
       await step("start", `new version deployed against database ${database.name}; the app is not started and is still recorded as stopped`, "run deploy --start again", () =>
@@ -138,7 +153,7 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
     line(io, `public origin: ${deployed.publicOrigin}`);
     // provisioning.md §2 "Publishing the result": the public origin only; since v0.2.0 there is no
     // sign-in page and no sender address to print (DEC-0698, DEC-0732).
-    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied };
+    return { status: EXIT.ok, publicOrigin: deployed.publicOrigin, ...copied, ...reportDomains(io, deployed) };
   } catch (error) {
     const failure: DeployFailure =
       error instanceof StepFailure
@@ -147,6 +162,15 @@ export async function runDeploy(ops: TargetOperations, request: DeployRequest, i
     printFailure(io, failure);
     return { status: EXIT.failed, failure };
   }
+}
+
+/** The custom domains line and each zone warning (DEC-0944, DEC-0945), and the result's fields for them. */
+function reportDomains(io: ProvisionIo, deployed: DeployedCode): Pick<DeployResult, "domains" | "warnings"> {
+  if (deployed.domains === undefined) return {};
+  line(io, `custom domains: ${deployed.domains.join(", ")}`);
+  const warnings = deployed.warnings ?? [];
+  for (const w of warnings) errorLine(io, `warning: ${w}`);
+  return { domains: deployed.domains, warnings };
 }
 
 async function step<T>(name: DeployStep, stageState: string, nextAction: string, run: () => Promise<T>): Promise<T> {
@@ -391,6 +415,26 @@ function healthSummary(outcome: Extract<HealthOutcome, { ok: false }>): string {
     (d): d is string => d !== undefined,
   );
   return details.length > 0 ? details.join(", ") : outcome.message;
+}
+
+/** SEC-REQ-006: after step 5, writes each declared generated secret the stage has no value for; never rewrites one. */
+async function ensureGeneratedSecrets(ops: TargetOperations, request: DeployRequest, database: StageDatabase, io: ProvisionIo): Promise<void> {
+  const generated = request.generatedSecrets ?? [];
+  if (generated.length === 0) return;
+  const { stage } = request;
+  const state = `code deployed against database ${database.name}`;
+  const set = await step("code", `${state}; the generated secrets could not be checked`, "run deploy again", async () => (await ops.listSetSecrets(stage)) ?? new Set<string>());
+  for (const { name, bytes } of generated) {
+    if (set.has(name)) continue;
+    await step("code", `${state}; generated secret ${name} is not set`, "run deploy again", async () => {
+      try {
+        await ops.setSecret(stage, name, randomSecret(bytes));
+      } catch (error) {
+        throw new Error(`generating secret ${name} failed: ${messageOf(error)}`);
+      }
+    });
+    line(io, `generated secret ${name} (${bytes} random bytes)`);
+  }
 }
 
 /** provisioning.md §2 "First Cloudflare deploy": the secrets are checked once step 5 created the runtime. */

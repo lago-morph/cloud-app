@@ -14,7 +14,7 @@ npm run dev
 
 If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: `npm create @lago-morph/prototype-app@next my-app`.
 
-This copies the template app, pins this package at the exact released version, and installs the Claude Code skill for the framework into `.claude/skills/`. Node.js 22.22.0 is required (`engines`).
+This copies the template app, pins this package at the exact released version, and installs the Claude Code skill for the framework into `.claude/skills/`. Node.js 22 is required: 22.22.0 or a newer 22.x (`engines`: `>=22.22.0 <23`).
 
 ## Entry points
 
@@ -30,7 +30,7 @@ The other subpaths (`/targets/*`, `/provision`, `/check`) are used by the comman
 
 Run them in an app's folder as `npm run <command>` or `npm exec --no -- prototype-framework <command>` (not plain `npx`, which, before `npm install`, would fetch an unrelated package of that name):
 
-`dev`, `verify`, `build`, `generate-migration`, `deploy`, `smoke`, `remove`, `stop`, `start`, `secrets`, `cloudflare-setup`, `setup-account`, `check-login`, `mail`, `admins`, `reset-local`, `version-check`, `upgrade`.
+`dev`, `verify`, `build`, `generate-migration`, `deploy`, `smoke`, `remove`, `stop`, `start`, `secrets`, `cloudflare-setup`, `setup-account`, `check-login`, `mail`, `admins`, `reset-local`, `run-schedule`, `version-check`, `upgrade`.
 
 `cloudflare-setup` sets up Cloudflare from two pre-filled token links; see the [quickstart](https://github.com/lago-morph/cloud-app/blob/main/QUICKSTART.md).
 

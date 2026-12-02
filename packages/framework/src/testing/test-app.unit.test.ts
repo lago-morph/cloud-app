@@ -49,6 +49,7 @@ const app = defineApp({
       throw new Error("unit boom");
     });
     api.get("/origin", (c) => c.json({ origin: c.req.header("origin") ?? null }));
+    api.get("/now", (c) => c.json({ now: c.var.clock.now() }));
     api.post("/origin", (c) => c.json({ origin: c.req.header("origin") ?? null }));
   },
 });
@@ -104,6 +105,52 @@ describe("createTestApp", { timeout: 60_000 }, () => {
     expect(await (await t.request("/api/secret")).json()).toEqual({ value: "abc" });
     const without = await open();
     expect(await code(await without.request("/api/secret"))).toBe("SEC.MISSING");
+  });
+
+  it("gives a declared generated secret a fresh value of its declared bytes unless the secrets option sets it (SEC-REQ-006)", async () => {
+    const generatedApp = defineApp({
+      name: "testappgen",
+      config: {},
+      secrets: ["apiKey", { name: "signingKey", generate: { bytes: 48 } }],
+      tables: {},
+      routes: (api) => {
+        api.get("/key", async (c) => c.json({ value: await c.var.secrets.get("signingKey") }));
+        api.get("/api-key", async (c) => c.json({ value: await c.var.secrets.get("apiKey") }));
+      },
+    });
+    const first = await createTestApp(generatedApp);
+    apps.push(first);
+    const value = ((await (await first.request("/api/key")).json()) as { value: string }).value;
+    expect(Buffer.from(value, "base64url")).toHaveLength(48);
+    // A plain secret is still missing without the option.
+    expect(await code(await first.request("/api/api-key"))).toBe("SEC.MISSING");
+    const second = await createTestApp(generatedApp);
+    apps.push(second);
+    expect(((await (await second.request("/api/key")).json()) as { value: string }).value).not.toBe(value);
+    const given = await createTestApp(generatedApp, { secrets: { signingKey: "fixed-for-test" } });
+    apps.push(given);
+    expect(await (await given.request("/api/key")).json()).toEqual({ value: "fixed-for-test" });
+  });
+
+  it("WP-05 evaluator: generated secrets at 16 and 256 bytes get exactly that many; 15 or 257 is refused as CORE.MISCONFIGURED (PAR-504, PAR-505)", async () => {
+    const bounded = defineApp({
+      name: "testappbounds",
+      config: {},
+      secrets: [{ name: "minKey", generate: { bytes: 16 } }, { name: "maxKey", generate: { bytes: 256 } }],
+      tables: {},
+      routes: (api) => {
+        api.get("/lengths", async (c) =>
+          c.json({ min: Buffer.from(await c.var.secrets.get("minKey"), "base64url").length, max: Buffer.from(await c.var.secrets.get("maxKey"), "base64url").length }),
+        );
+      },
+    });
+    const t = await createTestApp(bounded);
+    apps.push(t);
+    expect(await (await t.request("/api/lengths")).json()).toEqual({ min: 16, max: 256 });
+    for (const bytes of [15, 257]) {
+      const wrong = defineApp({ name: "testappwrong", config: {}, secrets: [{ name: "badKey", generate: { bytes } }], tables: {}, routes: () => undefined });
+      await expect(createTestApp(wrong), String(bytes)).rejects.toMatchObject({ code: "CORE.MISCONFIGURED" });
+    }
   });
 
   it("returns log entries in order, with the request ID", async () => {
@@ -365,6 +412,65 @@ describe("createTestApp", { timeout: 60_000 }, () => {
 // foreign entries; a test app must neither write there, nor loop on a foreign entry under a past
 // clock, nor delete foreign entries under a future clock. These tests are also the guard for the
 // fix's dependence on Wrangler reading WRANGLER_REGISTRY_PATH before its first await.
+/** PAR-250: a session lasts 12 hours. */
+const SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
+
+describe("TestApp.clock drives the app's clock (CORE-REQ-008)", { timeout: 60_000 }, () => {
+  const now = async (t: TestApp): Promise<number> => ((await (await t.request("/api/now")).json()) as { now: number }).now;
+
+  it(tag("CORE-AC-009", "in-process: c.var.clock follows TestApp.clock; advance moves it forward and set moves it to any time"), async () => {
+    const t = await open();
+    const start = await now(t);
+    expect(Math.abs(start - Date.now())).toBeLessThan(5_000);
+    t.clock.advance(86_400_000);
+    const later = await now(t);
+    expect(later - start).toBeGreaterThanOrEqual(86_400_000);
+    expect(later - start).toBeLessThan(86_400_000 + 5_000);
+    expect(Math.abs(later - t.clock.now())).toBeLessThan(5_000);
+    const leapDay = Date.UTC(2028, 1, 29, 23, 59, 59);
+    t.clock.set(leapDay);
+    expect(Math.abs((await now(t)) - leapDay)).toBeLessThan(5_000);
+    t.clock.set(new Date(Date.UTC(2020, 0, 1)));
+    expect(Math.abs((await now(t)) - Date.UTC(2020, 0, 1))).toBeLessThan(5_000);
+  });
+
+  it(tag("CORE-AC-009", "in-process: c.var.clock and TestApp.clock follow the runner's fake Date"), async () => {
+    const t = await open();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.UTC(2030, 5, 1));
+      expect(await now(t)).toBe(Date.UTC(2030, 5, 1));
+      t.clock.advance(1_000);
+      expect(await now(t)).toBe(Date.UTC(2030, 5, 1) + 1_000);
+      expect(t.clock.now()).toBe(Date.UTC(2030, 5, 1) + 1_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it(tag("CORE-AC-009", "in-process: a session ends when TestApp.clock passes its lifetime (AUTH reads the same clock)"), async () => {
+    const t = await open();
+    const login = await t.request("/api/auth/mock-login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ level: "user", id: "u_clock" }) });
+    expect(login.status).toBe(204);
+    const cookie = (login.headers.getSetCookie().find((c) => c.startsWith("session_local=")) ?? "").split(";")[0] ?? "";
+    expect(cookie).not.toBe("");
+    const me = async (): Promise<unknown> => (await t.request("/api/me", { headers: { cookie } })).json();
+    expect(await me()).toMatchObject({ level: "user", id: "u_clock" });
+    t.clock.advance(SESSION_LIFETIME_MS - 60_000);
+    expect(await me()).toMatchObject({ level: "user", id: "u_clock" });
+    t.clock.advance(120_000);
+    expect(await me()).toEqual({ level: "anonymous" });
+  });
+
+  it("set refuses a time that is not a finite number or a valid Date, and advance a negative or non-finite step", async () => {
+    const t = await open();
+    expect(() => t.clock.set(Number.NaN)).toThrow(/finite/);
+    expect(() => t.clock.set(new Date("not a date"))).toThrow(/finite|valid/);
+    expect(() => t.clock.advance(-1)).toThrow(/forward|negative|set/);
+    expect(() => t.clock.advance(Number.POSITIVE_INFINITY)).toThrow(/finite/);
+  });
+});
+
 describe("createTestApp and the dev registry", { timeout: 60_000 }, () => {
   let registry: string;
   let warnings: number;
