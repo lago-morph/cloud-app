@@ -9,3 +9,5 @@ export type { TestApp, TestAppOptions, TestAuthApp, TestCapability, TestClock, T
 export { connectTestStage } from "./connect.js";
 export { connectProbeStage, probeTestApp } from "./probe.js";
 export type { ProbeClient, ProbeMethod, ProbeRequestInit } from "./probe.js";
+export { localTestControls } from "./controls.js";
+export type { LocalTestClock, LocalTestControls, TestSeed } from "./controls.js";
