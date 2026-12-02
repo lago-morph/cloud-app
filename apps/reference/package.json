@@ -16,7 +16,8 @@
     "secrets": "prototype-framework secrets",
     "setup-account": "prototype-framework setup-account",
     "check-login": "prototype-framework check-login",
-    "reset-local": "prototype-framework reset-local"
+    "reset-local": "prototype-framework reset-local",
+    "run-schedule": "prototype-framework run-schedule"
   },
   "dependencies": {
     "@lago-morph/prototype-framework": "0.2.0-rc02",

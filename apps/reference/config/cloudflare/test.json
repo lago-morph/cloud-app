@@ -1,4 +1,4 @@
 {
   "values": { "greeting": "Hello from a test stage" },
-  "framework": {}
+  "framework": { "schedules": { "heartbeat": "* * * * *", "refFail": "off" } }
 }

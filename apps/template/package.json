@@ -25,6 +25,7 @@
     "cloudflare-setup": "prototype-framework cloudflare-setup",
     "check-login": "prototype-framework check-login",
     "reset-local": "prototype-framework reset-local",
+    "run-schedule": "prototype-framework run-schedule",
     "version-check": "prototype-framework version-check",
     "upgrade": "prototype-framework upgrade"
   },

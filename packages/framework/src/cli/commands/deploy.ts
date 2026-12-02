@@ -129,7 +129,7 @@ export function deployCommand(deps: DeployDeps): Command {
 
 export interface PrepareDeps {
   /** The build pipeline (`buildApp`). */
-  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle" | "headers"> & Partial<Pick<BuildResult, "authMode" | "generatedSecrets">>>;
+  build(options: BuildOptions): Promise<Pick<BuildResult, "deployment" | "resolved" | "outDir" | "bundle" | "headers"> & Partial<Pick<BuildResult, "authMode" | "generatedSecrets" | "crons">>>;
   /** Builds the client's static assets into `outDir`; undefined when the app has no client. */
   buildClient(appDir: string, outDir: string): Promise<string | undefined>;
   /** The package's framework migration histories (`FRAMEWORK_MIGRATIONS_DIR`). */
@@ -155,6 +155,8 @@ export function prepareDeploy(deps: PrepareDeps): DeployDeps["prepare"] {
       compatibilityDate: COMPATIBILITY_DATE,
       variables: { ...(accountId === "" ? {} : { [BINDINGS.r2AccountId]: accountId }), [BINDINGS.filesBucket]: filesBucketName({ app, stage }) },
       logBucketBinding: BINDINGS.logs,
+      // The stage's Cron Triggers (CORE-REQ-010); left out when it has none.
+      ...(built.crons === undefined || built.crons.length === 0 ? {} : { crons: built.crons }),
     };
     return {
       app,

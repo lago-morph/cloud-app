@@ -9,7 +9,7 @@
  */
 import { asError, failureLabel } from "../core/error-handler.js";
 import type { LogService } from "./public.js";
-import { requestOf } from "./writer.js";
+import { requestOf, scheduleOf } from "./writer.js";
 
 /** For each logged error object, the scopes (request log writers) it was logged in. */
 const logged = new WeakMap<object, WeakSet<object>>();
@@ -25,7 +25,8 @@ export function wasLogged(error: unknown, scope?: object): boolean {
  * Writes one `error` entry for `thrown`, with component = its code's owning component
  * (`CORE.INTERNAL` for anything that is not a `FrameworkError`; `HTTP` and `AppError <status>`
  * for an app error, DEC-0847), and message
- * `<METHOD> <path> failed with <code>` (method and path only for a request's writer), then the
+ * `<METHOD> <path> failed with <code>` (method and path only for a request's writer; a scheduled
+ * run's writer gives `schedule <name> failed with <code>`, CORE-REQ-010), then the
  * error's name, message and stack. Never throws. `scope` (default `log`) is what "once" is per:
  * the request's log writer, so a wrapper writer passes the request's writer as its scope.
  */
@@ -38,7 +39,8 @@ export function logFailure(log: LogService, thrown: unknown, scope: object = log
     const heading = `${error.name}: ${error.message}`;
     // V8 writes the name current at construction into the stack; FrameworkError sets it later.
     const stack = error.stack === undefined ? heading : error.stack.startsWith(heading) ? error.stack : `${heading}\n${error.stack}`;
-    const where = request === undefined ? "" : `${request.method} ${request.path} `;
+    const schedule = scheduleOf(log);
+    const where = request !== undefined ? `${request.method} ${request.path} ` : schedule !== undefined ? `schedule ${schedule} ` : "";
     if (typeof thrown === "object" && thrown !== null) {
       const scopes = logged.get(thrown) ?? new WeakSet<object>();
       scopes.add(scope);

@@ -26,6 +26,8 @@ export interface ResolvedConfig {
   readonly values: Readonly<Record<string, ConfigValue>>;
   /** Present exactly when `framework.email` is in the values file (MAIL: the sender's display name). */
   readonly email?: { readonly senderName?: string };
+  /** Present exactly when `framework.schedules` is in the values file: per-stage crons (or `"off"`) of declared jobs (CORE-REQ-010). */
+  readonly schedules?: Readonly<Record<string, string>>;
   readonly secrets: readonly ResolvedSecret[];
 }
 
@@ -34,6 +36,8 @@ export interface ResolveInput {
   readonly declaration: ConfigDeclaration;
   /** Logical names of the secrets the app declares. */
   readonly secrets: readonly string[];
+  /** Names of the jobs the app declares (`schedules`); default none. */
+  readonly schedules?: readonly string[];
   /** Path of the values file, for messages. */
   readonly file: string;
   readonly config: StageConfigFile;
@@ -75,14 +79,18 @@ export function resolveConfig(input: ResolveInput): ResolvedConfig {
   for (const name of Object.keys(input.config.values)) {
     if (!Object.hasOwn(input.declaration, name)) problems.push(`key "${name}" is not declared by the app`);
   }
+  const { email, schedules } = input.config.framework;
+  for (const name of Object.keys(schedules ?? {})) {
+    if (!(input.schedules ?? []).includes(name)) problems.push(`framework.schedules: job "${name}" is not declared by the app`);
+  }
   if (problems.length > 0) {
     throw new FrameworkError("CORE.MISCONFIGURED", `configuration for stage "${input.deployment.stage}" from ${input.file} is invalid:\n- ${problems.join("\n- ")}`);
   }
-  const { email } = input.config.framework;
   return Object.freeze({
     deployment: input.deployment,
     values: Object.freeze(values),
     ...(email === undefined ? {} : { email: Object.freeze(email.senderName === undefined ? {} : { senderName: email.senderName }) }),
+    ...(schedules === undefined ? {} : { schedules: Object.freeze({ ...schedules }) }),
     secrets: Object.freeze(
       input.secrets.map((name) => Object.freeze({ name, location: secretLocation(input.deployment.target, name) })),
     ),

@@ -34,11 +34,11 @@ const FORMS: readonly Form[] = ["npx", "npm"];
 /** Commands that run fully locally: they must succeed. */
 const LOCAL_COMMANDS = ["secrets", "build", "generate-migration", "verify", "test", "reset-local", "dev", "smoke", "probe", "version-check"] as const;
 /**
- * Commands that need a cloud, a token or the npm registry: dispatched only (the cloud ones with
+ * Commands that need a cloud, a token, the npm registry or a running dev server: dispatched only (the cloud ones with
  * `--target local`, `upgrade` with a version npm does not have, `cloudflare-setup` with no token).
  * A label's first word is the command.
  */
-const CLOUD_COMMANDS = ["deploy", "deploy --start", "remove", "stop", "start", "setup-account", "check-login", "upgrade", "cloudflare-setup"] as const;
+const CLOUD_COMMANDS = ["deploy", "deploy --start", "remove", "stop", "start", "setup-account", "check-login", "upgrade", "cloudflare-setup", "run-schedule"] as const;
 
 /** A version `upgrade` cannot find on npm, so it changes nothing. */
 const NO_SUCH_RELEASE = "0.0.0-compliance.no-such-release";
@@ -69,6 +69,8 @@ const ARGS: Readonly<Record<string, readonly string[]>> = {
   "version-check": [],
   upgrade: [NO_SUCH_RELEASE],
   "cloudflare-setup": [],
+  // The template declares no jobs and no dev server runs here: dispatched, it exits 1 ("no dev server") in both forms (DEC-0889).
+  "run-schedule": ["refresh"],
 };
 
 /** The command of a table label (`deploy --start` → `deploy`). */
@@ -160,7 +162,7 @@ if (isLocal()) {
       expect(failed, "commands that did not succeed").toEqual([]);
     });
 
-    it(tag("CLI-AC-001", "the cloud commands of the table (deploy, deploy --start, remove, stop, start, setup-account, check-login), upgrade and cloudflare-setup are dispatched by the package in both forms, with the same result"), () => {
+    it(tag("CLI-AC-001", "the cloud commands of the table (deploy, deploy --start, remove, stop, start, setup-account, check-login), upgrade, cloudflare-setup and run-schedule are dispatched by the package in both forms, with the same result"), () => {
       const unknownLine = (unknown?.output ?? "").trim().split("\n")[0] ?? "";
       expect(unknown?.status, "an unknown command is refused").not.toBe(0);
       const problems: string[] = [];
