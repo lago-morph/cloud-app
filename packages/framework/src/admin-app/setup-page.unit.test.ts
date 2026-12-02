@@ -313,6 +313,17 @@ describe("the Workers subrequest limit (PAR-536, PAR-537, PAR-538)", () => {
     expect(cloud.d1Databases).toEqual([]);
   });
 
+  it("the cap reached inside a lock request: the message says the run stopped at the cap, not that D1 gave no answer", async () => {
+    // Seven reads on a new account, then the lock database lookup is the request the cap stops.
+    currentPage = createSetupPage({ authAppSource: () => AUTH_SOURCE, frameworkVersion: "0.2.0-test", maxApiRequests: 8 });
+    const r = await measured();
+    expect(r.status).toBe(502);
+    expect(r.html).toContain("this run stopped before Cloudflare&#39;s limit of 50 requests");
+    expect(r.html).toContain("run Account setup on the admin app again to finish");
+    expect(r.html).not.toContain("no answer from the D1 API");
+    expect(r.html).not.toContain("may have been applied");
+  });
+
   it("the page's lock expires 3 minutes after it was taken or renewed, not 10", async () => {
     const seen: number[] = [];
     beforeRequest = async (method, path) => {

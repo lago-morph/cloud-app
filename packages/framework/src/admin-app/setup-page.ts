@@ -13,8 +13,9 @@
  * taken or last renewed.
  *
  * A Worker request may make 50 subrequests on Workers Free, the OAuth ones included (DEC-0918): the
- * run stays within PAR-536 in every account state, and stops itself at PAR-537 API requests (one
- * kept to free the lock), saying to run the page again, rather than being cut off with the lock held.
+ * run stays within PAR-536 in the measured account states, and within 50 in every state by stopping
+ * itself at PAR-537 API requests (one kept to free the lock), saying to run the page again, rather
+ * than being cut off with the lock held.
  */
 import { runAccountSetup } from "../provision/cloudflare/account-setup-run.js";
 import { lockHeldText, SetupLockHeld } from "../provision/cloudflare/setup-lock.js";

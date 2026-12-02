@@ -14,7 +14,7 @@ export const SESSION_COOKIE = "__Host-admin-session";
 export const GRANT_COOKIE = "__Host-admin-grant";
 
 /**
- * PAR-536: the most subrequests one Account setup request may make in any account state, as the
+ * PAR-536: the most subrequests one Account setup request may make in the measured account states, as the
  * unit tests count them against the fake Cloudflare (OAuth and every Cloudflare API call; DEC-0918).
  * Below the Workers Free limit of 50 per request, with headroom for paged lists and retries.
  */
