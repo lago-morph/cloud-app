@@ -93,3 +93,16 @@ test(tag("E2E-045", "step 3: with no browser and no override, e2e-api still pass
   expect(result.output).toMatch(/\b2 did not run\b/);
   expect(readdirSync(emptyBrowsers), "nothing was installed into the empty browsers directory").toEqual([]);
 });
+
+test(tag("E2E-045", "step 4: APP_E2E_BROWSER naming an executable that is not there fails e2e-ui before its tests, naming the override and the options, and installs nothing"), async () => {
+  test.setTimeout(RUN_MS + 30_000);
+  const missing = join(emptyBrowsers, "no such browser", "chrome");
+  const result = await playwright(["--project", "e2e-ui"], { APP_E2E_BROWSER: missing, PLAYWRIGHT_BROWSERS_PATH: emptyBrowsers });
+  expect(result.status, tail(result.output)).not.toBe(0);
+  expect(result.output).toMatch(/✘[^\n]*\[e2e-ui-browser\]/);
+  expect(result.output).toContain(`e2e-ui cannot launch its browser, APP_E2E_BROWSER=${missing} (executable)`);
+  expect(result.output).toContain("Nothing was installed.");
+  expect(result.output).toContain("report the e2e-ui run as `not-run`");
+  expect(result.output).not.toMatch(/[✓✘][^\n]*\[e2e-ui(?:-phone|-desktop)?\] › tests[\\/]e2e[\\/]ui/);
+  expect(readdirSync(emptyBrowsers), "nothing was installed into the browsers directory").toEqual([]);
+});
