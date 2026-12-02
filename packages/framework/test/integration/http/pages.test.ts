@@ -2,7 +2,9 @@
  * Page routes outside `/api`, the client-page fallback and `c.var.deployment.publicOrigin`,
  * in-process through `createTestApp` (real auth, error handler, redaction and log; HTTP-REQ-001 as
  * amended by DEC-0831, CORE-REQ-003 as amended by DEC-0830, pair P-01 r1–r4, P-08 r1). Written by
- * the WP-02 evaluator from the requirements, not from the implementation.
+ * the WP-02 evaluator from the requirements, not from the implementation. Only tests whose
+ * assertions are in a criterion's text carry its tag (HTTP-AC-001, CORE-AC-003); the rest check
+ * HTTP-REQ-001's amendment and P-01 r4 without a criterion of their own.
  *
  * Edge cases (testing-standards `edge-cases.md`):
  * - Access: anonymous and signed-in requests to a page `POST`; the forgery check refuses a foreign
@@ -61,7 +63,7 @@ async function errorCode(res: Response): Promise<string> {
 }
 
 describe("page routes outside /api keep the framework's protections (P-01 r4)", () => {
-  it(tag("HTTP-AC-001", "in-process: a page POST with a session from another origin is refused with AUTH.REQUEST_FORGERY; the public origin passes"), async () => {
+  it("in-process: a page POST with a session from another origin is refused with AUTH.REQUEST_FORGERY; the public origin passes", async () => {
     const t = await testApp((app) => app.post("/signout-form", (c) => c.redirect("/", 303)), { user: true });
     const forged = await t.request("/signout-form", { method: "POST", headers: { origin: "https://evil.example" }, redirect: "manual" });
     expect(forged.status).toBe(403);
@@ -71,7 +73,7 @@ describe("page routes outside /api keep the framework's protections (P-01 r4)", 
     expect(ok.headers.get("location")).toBe("/");
   });
 
-  it(tag("HTTP-AC-001", "in-process: a page route's thrown error is the error envelope; secret values are redacted from the response and the log; the log names the route pattern and the response's request ID"), async () => {
+  it("in-process: a page route's thrown error is the error envelope; secret values are redacted from the response and the log; the log names the route pattern and the response's request ID", async () => {
     const t = await testApp((app) =>
       app.get("/reports/:id", async (c) => {
         const value = await c.var.secrets.get("apiKey");
@@ -95,7 +97,7 @@ describe("page routes outside /api keep the framework's protections (P-01 r4)", 
     expect(JSON.stringify(t.logs())).not.toContain(SECRET);
   });
 
-  it(tag("HTTP-AC-001", "in-process: a page route answers its own 4xx through FrameworkError with the message it chose"), async () => {
+  it("in-process: a page route answers its own 4xx through FrameworkError with the message it chose", async () => {
     const t = await testApp((app) =>
       app.get("/notes/:id", () => {
         throw new FrameworkError("HTTP.NOT_FOUND", "no such note");
@@ -108,7 +110,7 @@ describe("page routes outside /api keep the framework's protections (P-01 r4)", 
 });
 
 describe("page routes: methods, paths and redirects (P-01 r1, r2)", () => {
-  it(tag("HTTP-AC-001", "in-process: HEAD on a GET page route has the route's status and no body; a Unicode path matches percent-encoded"), async () => {
+  it("in-process: HEAD on a GET page route has the route's status and no body; a Unicode path matches percent-encoded", async () => {
     const t = await testApp((app) => {
       app.get("/status", (c) => c.text("degraded", 503));
       app.get("/café", (c) => c.text("menu"));
@@ -159,7 +161,7 @@ describe("unclaimed paths outside /api (P-01 r3, Q3-01 (a))", () => {
     }
   });
 
-  it(tag("HTTP-AC-001", "in-process: fallback false gives every unclaimed path 404, page routes still answer"), async () => {
+  it("in-process: fallback false gives every unclaimed path 404, page routes still answer", async () => {
     const t = await testApp((app) => app.get("/healthz", (c) => c.text("ok")), { fallback: false });
     expect((await t.request("/healthz")).status).toBe(200);
     for (const path of ["/", "/some/deep/link"]) {
@@ -169,7 +171,7 @@ describe("unclaimed paths outside /api (P-01 r3, Q3-01 (a))", () => {
     }
   });
 
-  it(tag("HTTP-AC-001", "in-process: include widens (extensions, no Accept), exclude narrows and wins; /docs/* does not cover /docsx"), async () => {
+  it("in-process: include widens (extensions, no Accept), exclude narrows and wins; /docs/* does not cover /docsx", async () => {
     const t = await testApp(() => {}, { fallback: { include: ["/docs/*", "/report.pdf", "/both/*"], exclude: ["/admin/*", "/both/secret"] } });
     for (const path of ["/docs/guide.md", "/docs/", "/report.pdf", "/both/open"]) {
       const res = await t.request(path);
@@ -192,7 +194,7 @@ describe("unclaimed paths outside /api (P-01 r3, Q3-01 (a))", () => {
 });
 
 describe("reserved paths (HTTP-REQ-001 amendment, DEC-0831)", () => {
-  it(tag("HTTP-AC-001", "in-process: an API route inside /api/auth/ or /api/__framework/, or a page route under /api, makes every request answer CORE.MISCONFIGURED"), async () => {
+  it("in-process: an API route inside /api/auth/ or /api/__framework/, or a page route under /api, makes every request answer CORE.MISCONFIGURED", async () => {
     const cases: { name: string; routes?: Parameters<typeof defineApp>[0]["routes"]; pages: Pages }[] = [
       { name: "api in /api/auth", routes: (api) => api.get("/auth/extra", (c) => c.text("x")), pages: () => {} },
       { name: "api in /api/__framework", routes: (api) => api.post("/__framework/hook", (c) => c.text("x")), pages: () => {} },
