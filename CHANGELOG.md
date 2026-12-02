@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The skill's `templates/ROOT-CAUSE.md`: the root-cause record of a test failure, in the full form and the light lane's short form (DEC-0824).
 - The skill's `reference/pages-and-headers.md`, describing today's pages and headers; later 0.2.0 changes fill it in (DEC-0822).
 - `html`, a tagged template on the framework's server export for HTML that server code returns: it escapes every value it inserts (`&`, `<`, `>`, `"`, `'`), inserts an earlier `html` result as it is, and works with `c.html()` and `new Response()`. The skill's `reference/pages-and-headers.md` shows how to use it (DEC-0838).
+- `npm run probe -- --target <t> --stage <s>` checks a deployed stage from outside, production included: it runs the app's `tests/probe/**/*.test.ts` through a client that sends only `GET` and `HEAD`, signed out, and writes an evidence record like `smoke`. Under `verify` the same files run in-process (`probeTestApp`). The framework cannot prove that an app's `GET` route changes nothing, so never change state in a `GET` route. A probe is not the smoke test. New apps get a `probe` script and a probe test; an existing app adds `"probe": "prototype-framework probe"` to its `package.json` scripts and a test under `tests/probe/` (copy the skill's `examples/probe.md`). The skill's `reference/testing/probe.md` describes it, and the "No production check" limit (LIM-12) is gone (DEC-0910…DEC-0914).
 
 ### Changed
 
