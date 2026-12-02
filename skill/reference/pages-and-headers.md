@@ -42,7 +42,8 @@ api.get("/hello", (c) => {
 
 - Each value is escaped (`&`, `<`, `>`, `"`, `'`). An `html` result inside another is inserted as it is; arrays render item by item; `null`, `undefined`, `true` and `false` render nothing, so ``${done && html`<b>done</b>`}`` works.
 - Quote every attribute value. Never put a value inside `<script>` or `<style>`, an `on…` attribute or a URL attribute (`href`, `src`): escaping does not make those safe.
-- `verify` rejects server HTML built any other way (`no-raw-html`): concatenation (`"<p>" + name`), a template literal without the `html` tag, `String.raw` or another tag, and such a string given to `c.html()` or to an HTML `new Response()`. Wrap it in `html` instead.
+- `verify` (`no-raw-html`) rejects the common ways of building HTML without `html`: a concatenation (`"<p>" + name`) or a template literal without the `html` tag (also `String.raw` or another tag) whose text shows markup, and such a string given to `c.html()` or to an HTML `new Response()`. It cannot follow every path (a function's return value, a `let` built up step by step, `.join()`), so always use `html`; never rely on `verify` to catch it.
+- Shared code (`src/shared`) cannot import `html`, so it never builds HTML from values: return the data from the shared helper, and build the HTML in server code with `html`, or in browser code with elements and `textContent`. `verify` rejects the common forms (a concatenation or template literal whose text shows markup) but not all of them (`.join()`, `.concat()`, a `let` built up step by step, a tag name given as a value), the same as on the server.
 
 ## Headers on pages and files
 

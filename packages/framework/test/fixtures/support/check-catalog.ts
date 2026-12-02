@@ -156,6 +156,8 @@ export const OTHER_CHECK_FIXTURES: readonly FailingFixture[] = [
   // DEC-0839: no-raw-html also judges server code.
   { file: s("html-concat"), rule: null, what: "HTML built by string concatenation in server code", construct: [/concatenation/] },
   { file: s("html-template"), rule: null, what: "HTML built by an untagged interpolating template in server code", construct: [/template/] },
+  // DEC-0842: and shared code (the markup half).
+  { file: sh("html-shared"), rule: null, what: "HTML built by an untagged interpolating template in shared code", construct: [/template/] },
 ];
 
 /** CHECK-AC-002: type escapes (no rule name is specified by check.md). */
