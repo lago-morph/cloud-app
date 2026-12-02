@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { tag } from "../../../../../tests/support/tags.js";
 import { captureIo } from "../../cli/io.test-support.js";
 import type { Migration } from "../../mig/history.js";
 import { runDeploy, type DeployRequest } from "../core/deploy.js";
@@ -312,6 +313,39 @@ describe("a production stage signs in through the account's auth app (plan-v0.2.
     expect(result.failure?.step).toBe("code");
     expect(io.err).toContain("has no registry (its D1 binding DB)");
     expect(cloud.requests.filter((r) => r.startsWith("POST ") && r.endsWith("/workers/scripts/notes-prod/subdomain"))).toEqual([]);
+  });
+});
+
+describe("an app whose sign-in mode is app or none uses no auth app (PL-06; AUTH-REQ-011, DEC-0937)", () => {
+  const prod = { app: "notes", stage: "prod" };
+
+  it(tag("AUTH-AC-017", "a production deploy asks nothing of the auth app, binds no AUTH, sets no auth-app origin and registers no return URL; an earlier registration is cleared"), async () => {
+    for (const authMode of ["app", "none"] as const) {
+      // Even an account with no auth app at all deploys such a stage.
+      const authApp = fakeAuthApp(["the account's auth app (Worker prototype-auth) is not deployed; …"]);
+      const { cloud, target } = setup({ authApp, authMode });
+      const io = captureIo();
+      expect((await runDeploy(target, request(prod), io)).status, `${authMode}: ${io.err}`).toBe(0);
+      expect(cloud.workers.get("notes-prod")!.bindings.some((b) => b.name === "AUTH"), authMode).toBe(false);
+      for (const program of cloud.programs) expect(program, authMode).not.toContain("FRAMEWORK_AUTH_APP_ORIGIN");
+      expect(authApp.calls, authMode).toEqual(["unregister notes-prod"]);
+    }
+  });
+
+  it(tag("AUTH-AC-017", "a test stage of such an app touches the auth app not at all"), async () => {
+    const authApp = fakeAuthApp();
+    const { target } = setup({ authApp, authMode: "none" });
+    expect((await runDeploy(target, request(), captureIo())).status).toBe(0);
+    expect(authApp.calls).toEqual([]);
+  });
+
+  it(tag("AUTH-AC-017", 'auth "none": deploy generates no session key (nothing reads it); "app" still does'), async () => {
+    const none = setup({ authMode: "none" });
+    expect((await runDeploy(none.target, request(), captureIo())).status).toBe(0);
+    expect(none.cloud.workers.get("notes-test-abc")!.secrets.has("SECRET_FRAMEWORK_SESSION_KEY")).toBe(false);
+    const app = setup({ authMode: "app" });
+    expect((await runDeploy(app.target, request(), captureIo())).status).toBe(0);
+    expect(app.cloud.workers.get("notes-test-abc")!.secrets.has("SECRET_FRAMEWORK_SESSION_KEY")).toBe(true);
   });
 });
 

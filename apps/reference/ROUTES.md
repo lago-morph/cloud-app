@@ -62,6 +62,19 @@ Every response (API and page routes, errors, the client page, static files) carr
 | `GET /levels/admin`, `POST /levels/admin` | admin | `{ level, id }` | AUTH-AC-004, E2E-005, E2E-013 |
 | `GET /levels/current` | none as middleware; the handler calls `requireCurrentUser(c)` | `{ level, id }`; anonymous → 401 `AUTH.UNAUTHENTICATED` | AUTH-AC-004 |
 
+## App-verified sign-in (AUTH-REQ-012, AUTH-REQ-013; E2E-077, E2E-078; DEC-0939)
+
+The committed app signs in with Cloudflare (`src/server/auth-mode.ts`: `"cloudflare"`). E2E-077 and E2E-078 run copies with that file set to `"none"` or `"app"`. These routes exist in every mode; only a copy with `auth: "app"` can sign in (otherwise `signIn` answers 500 `CORE.MISCONFIGURED`). The app keeps its own accounts (a salted PBKDF2-SHA256 hash per username, 100,000 iterations), its own admin list (a column) and its own lockout (`MAX_FAILURES` = 5 wrong passwords in a row lock the name, known or not, for `LOCK_MS` = 15 minutes on `c.var.clock`), all in SQL (tables `signinAccounts` and `signinAttempts`). Every route marked **sign-in** has `signInRoute()`: `Cache-Control: no-store`, and a POST whose `Origin` is not the public origin gets 403 `AUTH.REQUEST_FORGERY` before the handler runs.
+
+| Method and path | Access | Does | Response | For |
+| --- | --- | --- | --- | --- |
+| `POST /ref/accounts` | sign-in | Body `{ username, password, displayName? }` (username `^[a-z0-9][a-z0-9._-]{0,31}$`, password 8–200 characters); creates the account | 201 `{ username }`; taken: 409 `HTTP.CONFLICT` | E2E-078 |
+| `POST /ref/signin` | sign-in | Body `{ username, password }`; checks them, then `c.var.session.signIn({ id: username, level, displayName })`, level `admin` when the name is in the app's admin list | `{ user }`; wrong name or password: 401 `{ message: "wrong username or password" }` (one answer for both); locked: 429 | E2E-078, AUTH-AC-018, AUTH-AC-020 |
+| `POST /ref/signout` | sign-in | `c.var.session.signOut()` | 204 | E2E-078 |
+| `POST /ref/admins` | admin | Body `{ username }`; adds the name to the app's admin list (it takes effect at that person's next sign-in) | 204 | E2E-078 |
+| `GET /signin` (page) | sign-in | The sign-in form | 200 HTML | E2E-078 (browser) |
+| `POST /signin` (page) | sign-in | The form post (`username`, `password`), as `POST /ref/signin` | 303 `Location: /status`; failure: 401 or 429 HTML | E2E-078 (browser) |
+
 ## Error routes (HTTP-AC-002, HTTP-AC-007, CORE-AC-008, E2E-013)
 
 One literal route per catalogue code that has an HTTP status: `/errors/<CODE>` (for example `GET /errors/SQL.CONFLICT`). There are no path parameters, so the route path in the HTTP-REQ-007 log entry equals the request path. App code may throw only the CORE-REQ-007 codes (`app-error-codes`), so every other code is raised by the framework itself, by really doing what causes it.
@@ -154,10 +167,11 @@ A case is `(services: CaseServices, input: unknown) => Promise<unknown>` with `C
 - Case tables: `authors(id, name unique)`, `posts(id, authorId → authors, title, body?, votes = 0, score = 0, done = false, createdAt, rating?, weight?, flag?, seenAt?)` (`?` nullable; `rating` integer, `weight` number, `flag` boolean, `seenAt` timestamp), `tags(id, postId → posts, label)` with unique `(postId, label)` and an index on `label`.
 - `blobs(id, body)`: only for the `SQL.RESULT_TOO_LARGE` route.
 - Migration fixture (v1): `parents(id, name, note?, createdAt)`, `children(id, parentId → parents, label)`.
+- App-verified sign-in: `signinAccounts(id, username unique, salt, hash, displayName?, admin = false)`, `signinAttempts(id, username unique, failures = 0, lockedUntil?)` (`lockedUntil` a timestamp) (migration pair `0001_signin`, DEC-0941).
 
 ## Migration overlays (E2E-010, MIG-AC-003)
 
 The app as committed is version 1. Each overlay under `versions/<name>/` holds the files that replace the app's own when copied over a copy of the app directory: `src/server/evolution.ts` and the complete `migrations/` tree (remove the app's `migrations/` first, then copy). Each was generated with `generate-migration` from the app at version 1.
 
-- `versions/v2/`: adds `children.rank` (integer, default `0`), adds an index on `children(parentId, rank)`, and drops `parents.note` (a drop on a table with child rows). Only MIG §2 supported changes. One new migration pair `0001_v2`.
-- `versions/unique-fail/`: adds a unique constraint on `children.label`; applying it over the data fixture fails (two children are labelled `shared`). One new migration pair `0001_unique_label`.
+- `versions/v2/`: adds `children.rank` (integer, default `0`), adds an index on `children(parentId, rank)`, and drops `parents.note` (a drop on a table with child rows). Only MIG §2 supported changes. One new migration pair `0002_v2` (after `0001_signin`, regenerated in WP-15).
+- `versions/unique-fail/`: adds a unique constraint on `children.label`; applying it over the data fixture fails (two children are labelled `shared`). One new migration pair `0002_unique_label` (after `0001_signin`).
