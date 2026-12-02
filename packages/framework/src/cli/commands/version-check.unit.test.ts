@@ -393,3 +393,24 @@ describe("versions", () => {
     expect(changelogHeadline("## [0.2.0] - x\n### Added\n", "0.2.0")).toBeUndefined();
   });
 });
+
+// WP-10 evaluator (DEC-0897: the Node finding is the first suggestion; version-check changes nothing).
+describe("WP-10 evaluator: the Node finding among the other suggestions", () => {
+  it("comes first, before the other suggestions, and changes no file", async () => {
+    const dir = app(undefined);
+    const before = snapshot(dir);
+    const r = await check(dir, deps(temp(), undefined, { node: () => "20.0.0" }));
+    expect(r.code).toBe(0);
+    const lines = r.out.split("\n").filter((l) => l.startsWith("- "));
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines[0]).toMatch(/^- Node 20\.0\.0 is outside the framework's supported range >=22\.22\.0 <23/);
+    expect(snapshot(dir)).toEqual(before);
+  });
+
+  it("v22.99.99 (just below the next major) is in range; v23.0.0 is not", async () => {
+    for (const [node, inRange] of [["v22.99.99", true], ["v23.0.0", false]] as const) {
+      const r = await check(app("0.2.0", "0.2.0"), deps(temp(), "0.2.0", { node: () => node }));
+      expect(/Node \S+ is outside/.test(r.out), node).toBe(!inRange);
+    }
+  });
+});

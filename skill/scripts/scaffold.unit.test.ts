@@ -286,3 +286,18 @@ describe("scaffold command: what --force prints", () => {
     }
   });
 });
+
+// WP-10 evaluator (ca-cvw.19): the real executable routes `main`'s output to the process's
+// standard output and error (the tests above use captured fakes).
+describe("WP-10 evaluator: skill/scripts/scaffold as a process", () => {
+  it("bad arguments: exit 2, the usage on standard error, nothing on standard output", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const bin = join(dirname(fileURLToPath(import.meta.url)), "scaffold");
+    for (const args of [[], ["a", "--bogus"]]) {
+      const r = spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: "utf8" });
+      expect(r.status, args.join(" ")).toBe(2);
+      expect(r.stderr).toBe("usage: scaffold <new-app-dir> [--force]\n");
+      expect(r.stdout).toBe("");
+    }
+  });
+});

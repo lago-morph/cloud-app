@@ -1125,3 +1125,79 @@ describe("the create line names the release (PL-37)", () => {
     expect(readFileSync(join(root, "rcapp", SKILL_TARGET, "SKILL.md"), "utf8")).toContain(`\`${CREATE}@${RC} <dir>\``);
   });
 });
+
+// WP-10 evaluator's tests (test-case author, from PL-35 (a), PL-37, Q3-17 (a), DEC-0792 and
+// RELEASING.md "Release candidates"; not from the implementation). Edge cases listed first:
+// - boundaries: a version outside DEC-0792's shape (rc1, rc.1, rc100, beta01, RC01, a v prefix, a
+//   dist-tag, empty) is refused; rc01, rc99 and a final X.Y.Z are taken (promotion to final changes
+//   only the versions, so the final's bundled copy must name X.Y.Z by itself);
+// - text: a repository line that still says `@latest` in a form the substitution misses stops the
+//   pack with nothing pinned (RELEASING.md step 4: "stops the pack");
+// - `--name` with `--force` in a folder with no package.json: the new package.json carries the name;
+// - the repository's READMEs keep both forms (`@latest`, and `@next` for a candidate);
+// - not applicable: order and time, access, concurrency (local file copies, one process).
+describe("WP-10 evaluator: create line, versions and --name edge cases", () => {
+  const CREATE = "npm create @lago-morph/prototype-app";
+
+  it("pinCreateLines takes only a DEC-0792 release version: X.Y.Z or X.Y.Z-rcNN", () => {
+    for (const v of ["0.2.0-rc1", "0.2.0-rc.1", "0.2.0-rc100", "0.2.0-beta01", "0.2.0-RC01", "v0.2.0", "next", "latest", ""]) {
+      expect(() => pinCreateLines(`${CREATE}@latest my-app\n`, v), v).toThrow(/exact version/);
+    }
+    for (const v of ["0.2.0", "0.2.0-rc01", "0.2.0-rc99", "1.10.3"]) {
+      expect(pinCreateLines(`${CREATE}@latest my-app\n`, v), v).toBe(`${CREATE}@${v} my-app\n`);
+    }
+  });
+
+  it("a final release's bundled skill names X.Y.Z, with no @latest and no release-candidate note", () => {
+    const skill = join(root, "src-skill");
+    copyTree(SKILL, skill, new Set());
+    const manifest = join(skill, ".claude-plugin", "plugin.json");
+    writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), version: "0.2.0" }));
+    expect(copySkill(skill, join(root, "out"))).toBe("0.2.0");
+    const md = readFileSync(join(root, "out", "SKILL.md"), "utf8");
+    expect(md).toContain(`\`${CREATE}@0.2.0 <dir>\``);
+    expect(md).not.toContain(`${CREATE}@latest`);
+    expect(md).not.toContain("for a release candidate)");
+    expect(readFileSync(join(root, "out", "reference", "local-development.md"), "utf8")).toContain(`${CREATE}@0.2.0 my-app`);
+    expect(readFileSync(join(root, "out", "VERSION"), "utf8")).toBe("0.2.0\n");
+  });
+
+  it("--name with --force in a folder that has files but no package.json names the new package.json", () => {
+    const target = join(root, "my-folder");
+    mkdirSync(target);
+    writeFileSync(join(target, "notes.txt"), "mine\n");
+    const r = create({ target, templateDir: TEMPLATE, frameworkSpec: "0.1.0", appName: "board", force: true });
+    expect(r.packageName).toBe("board");
+    expect((JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as { name: string }).name).toBe("board");
+    expect(readFileSync(join(target, "notes.txt"), "utf8")).toBe("mine\n");
+  });
+
+  it("a repository line still naming `@latest` in another form stops the starter's prepack, with the README not pinned", () => {
+    const repo = join(root, "repo");
+    const from = join(REPO, "packages", "create-prototype-app");
+    const pkgDir = join(repo, "packages", "create-prototype-app");
+    for (const part of ["bin", "lib", "scripts"]) copyTree(join(from, part), join(pkgDir, part), SKIP);
+    writeFileSync(join(pkgDir, "README.md"), readFileSync(join(from, "README.md")));
+    writeFileSync(join(pkgDir, "package.json"), readFileSync(join(from, "package.json")));
+    copyTree(TEMPLATE, join(repo, "apps", "template"), SKIP);
+    copyTree(SKILL, join(repo, "skill"), SKIP);
+    const stale = "To start, use the `@latest` tag of the starter.";
+    const ref = join(repo, "skill", "reference", "local-development.md");
+    writeFileSync(ref, `${readFileSync(ref, "utf8")}\n${stale}\n`);
+    const readme = readFileSync(join(pkgDir, "README.md"), "utf8");
+    const r = spawnSync(process.execPath, [join(pkgDir, "scripts", "bundle.mjs")], { encoding: "utf8" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("would still name @latest");
+    expect(r.stderr).toContain(stale);
+    expect(readFileSync(join(pkgDir, "README.md"), "utf8")).toBe(readme);
+    expect(existsSync(join(pkgDir, ".README.repo.md"))).toBe(false);
+  });
+
+  it("the repository's READMEs keep both forms: `@latest`, and `@next` for a release candidate", () => {
+    for (const pkg of ["create-prototype-app", "framework"]) {
+      const readme = readFileSync(join(REPO, "packages", pkg, "README.md"), "utf8");
+      expect(readme, pkg).toContain(`${CREATE}@latest my-app`);
+      expect(readme, pkg).toContain(`${CREATE}@next my-app`);
+    }
+  });
+});
