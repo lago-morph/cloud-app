@@ -617,6 +617,21 @@ describe("cloudflare-setup: the opt-in zone permissions of an app with custom do
     expect(status).toBe(1);
     expect(io.out).toContain(LINK_WITH_DOMAINS);
   });
+
+  it("evaluator: no output of an app with custom domains, and no token link, carries the token's value", async () => {
+    const world = await setUpWorld();
+    const runs = [await run(world, projectWithDomains(), { home: home(credential()) })];
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS.filter((g) => g.name !== "Zone Settings Read"), ACCOUNT);
+    runs.push(await run(world, projectWithDomains(), { home: home(credential()) }));
+    runs.push(await run(world, projectWithDomains(["app.elsewhere.example"]), { home: home(credential()) }));
+    world.token(TOKEN_ID).policies = dashboardPolicies(TOKEN_WITH_DOMAINS, ACCOUNT);
+    runs.push(await run(world, projectWithDomains(), { home: home(credential()) }));
+    for (const { io } of runs) {
+      expect(io.out + io.err).not.toContain(TOKEN_VALUE);
+      for (const link of (io.out + io.err).match(/https:\/\/\S+/g) ?? []) expect(link).not.toContain(TOKEN_VALUE);
+    }
+    expect(LINK_WITH_DOMAINS).not.toMatch(/token=|MARKER/);
+  });
 });
 
 describe("cloudflare-setup: the token's permissions (owner decision 4, DEC-0797)", () => {

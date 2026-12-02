@@ -127,6 +127,34 @@ describe("stage values file schema (stage-config.schema.json)", () => {
       expect(err.message).toContain(FILE);
       expect(err.message).toContain(where);
     });
+
+    // Evaluator's cases (WP-16, from CFG §2 and PL-15): internationalised names, case and the
+    // canonical's spelling, an apex beside its subdomain, a duplicate at the limit.
+    it("evaluator: a Unicode (IDN) hostname is refused, its punycode form is accepted, a punycode TLD too", () => {
+      expect(rejection(withDomains({ hostnames: ["bücher.example"], canonical: "bücher.example" })).message).toContain('"framework.domains.hostnames.0"');
+      const puny = { hostnames: ["xn--bcher-kva.example", "shop.xn--p1ai"], canonical: "xn--bcher-kva.example" };
+      expect(parseStageConfig(withDomains(puny), FILE).framework.domains).toEqual(puny);
+    });
+
+    it.each([
+      ["upper-case", "Example.com"],
+      ["with a trailing dot", "example.com."],
+      ["with a scheme", "https://example.com"],
+      ["empty", ""],
+    ])(tag("CFG-AC-006", "evaluator: a canonical that spells a listed hostname %s is refused"), (_label, canonical) => {
+      expect(rejection(withDomains({ hostnames: ["example.com"], canonical })).message).toContain("canonical must be one of framework.domains.hostnames");
+    });
+
+    it("evaluator: an apex and its subdomain are two hostnames; either may be canonical", () => {
+      for (const canonical of ["example.com", "www.example.com"]) {
+        expect(parseStageConfig(withDomains({ hostnames: ["example.com", "www.example.com"], canonical }), FILE).framework.domains?.canonical).toBe(canonical);
+      }
+    });
+
+    it("evaluator: ten hostnames with one twice are refused as a duplicate, not accepted", () => {
+      const names = Array.from({ length: DOMAINS_MAX - 1 }, (_, i) => `h${String(i)}.example.com`);
+      expect(rejection(withDomains({ hostnames: [...names, "h0.example.com"], canonical: "h0.example.com" })).message).toContain('lists "h0.example.com" more than once');
+    });
   });
 
   it("rejects text that is not JSON, naming the file", () => {

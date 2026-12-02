@@ -685,6 +685,70 @@ describe("custom domains on Cloudflare (PL-15, PL-16; DEC-0942…DEC-0946)", () 
     expect((await runRemove(b.target, stage, captureIo())).leftovers).toEqual([]);
     expect(b.cloud.workerDomains.size).toBe(0);
   });
+
+  /*
+   * Evaluator's cases (WP-16, written from CF-REQ-004 and PL-15, not from the code). Edge cases
+   * (resources/edge-cases.md): another stage of the same app holding a hostname (access); a hostname
+   * taken between preflight and attach, so the attach fails part-way (failures), what is left, and
+   * that a re-run and remove recover; a domain the framework did not attach on the stage's own
+   * Worker (repetition across deploys). Boundaries and text are the schema's, not repeated here.
+   */
+  it("evaluator: a hostname held by another stage of the same app stops step 1, naming that stage's Worker; nothing moves", async () => {
+    const s = withDomains();
+    s.cloud.workers.set("notes-prod", { secrets: new Map(), enabled: true, previews: false, bindings: [] });
+    s.cloud.attachDomain("notes.example", "notes-prod", s.zone.id);
+    const io = captureIo();
+    const result = await runDeploy(s.target, request(), io);
+    expect(result.failure?.step).toBe("preflight");
+    expect(io.err).toContain("custom domain notes.example is attached to another Worker, notes-prod");
+    expect(s.cloud.sstRuns).toEqual([]);
+    expect(s.cloud.workerDomains.get("notes.example")?.service).toBe("notes-prod");
+    expect(s.cloud.workerDomains.has("www.notes.example")).toBe(false);
+  });
+
+  it("evaluator: an attach that fails part-way fails the deploy naming the hostname, keeps the attached one, takes nothing from the other Worker; a re-run and remove recover", async () => {
+    let race = true;
+    const s = withDomains(DOMAINS, {
+      sst: async (args, options) => {
+        // Another app takes www.notes.example after step 1 checked it, before step 5 attaches it.
+        if (race && args[0] === "deploy" && !args.includes("--target") && s.cloud.workers.has("notes-test-abc")) {
+          race = false;
+          s.cloud.workers.set("other-prod", { secrets: new Map(), enabled: true, previews: false, bindings: [] });
+          s.cloud.attachDomain("www.notes.example", "other-prod", s.zone.id);
+        }
+        return s.cloud.sst(args, options);
+      },
+    });
+    // A first deploy without domains creates the Worker, so the race hits a code deploy with domains.
+    s.setDomains(undefined);
+    expect((await runDeploy(s.target, request(), captureIo())).status).toBe(0);
+    s.setDomains(DOMAINS);
+    const io = captureIo();
+    const failed = await runDeploy(s.target, request(), io);
+    expect(failed.status).not.toBe(0);
+    expect(failed.failure?.step).not.toBe("preflight");
+    expect(io.err).toContain("www.notes.example");
+    expect(s.cloud.workerDomains.get("notes.example")?.service).toBe("notes-test-abc");
+    expect(s.cloud.workerDomains.get("www.notes.example")?.service).toBe("other-prod");
+
+    // The other app lets go of it: the next deploy attaches both.
+    s.cloud.workerDomains.delete("www.notes.example");
+    const again = await runDeploy(s.target, request(), captureIo());
+    expect(again).toMatchObject({ status: 0, publicOrigin: "https://notes.example", domains: ["notes.example", "www.notes.example"] });
+    expect([...s.cloud.workerDomains.values()].filter((d) => d.service === "notes-test-abc").map((d) => d.hostname).sort()).toEqual(["notes.example", "www.notes.example"]);
+    expect((await runRemove(s.target, stage, captureIo())).leftovers).toEqual([]);
+    expect(s.cloud.workerDomains.size).toBe(0);
+  });
+
+  it("evaluator: a deploy leaves alone a domain on the stage's Worker that the framework did not attach, also when the declared list shrinks", async () => {
+    const s = withDomains();
+    expect((await runDeploy(s.target, request(), captureIo())).status).toBe(0);
+    s.cloud.attachDomain("legacy.notes.example", "notes-test-abc", s.zone.id);
+    expect((await runDeploy(s.target, request(), captureIo())).status).toBe(0);
+    s.setDomains({ hostnames: ["notes.example"], canonical: "notes.example" });
+    expect((await runDeploy(s.target, request(), captureIo())).status).toBe(0);
+    expect([...s.cloud.workerDomains.keys()].sort()).toEqual(["legacy.notes.example", "notes.example"]);
+  });
 });
 
 describe("listStageResources and remove on Cloudflare (PROV-REQ-003; DEC-0084, DEC-0263)", () => {
