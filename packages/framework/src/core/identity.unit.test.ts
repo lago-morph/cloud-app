@@ -27,6 +27,14 @@ describe("createDeployment: app-name rule (PAR-290)", () => {
     expect(err.message).toContain("lowercase letters and digits only, no hyphens");
   });
 
+  // PL-35 (a), Q3-10 (a), DEC-0894: the rule is stated with its reason wherever it is shown.
+  it("the app-name rule's message states the reason: <app>-<stage> resource names must stay unambiguous", () => {
+    const err = failure(() => createDeployment({ app: "my-notes", stage: "dev", target: "local" }));
+    expect(err.message).toContain("<app>-<stage>");
+    expect(err.message).toContain("stage names may contain hyphens");
+    expect(err.message).toContain("same resource names");
+  });
+
   it.each([
     ["uppercase", "Notes"],
     ["underscore", "my_notes"],

@@ -7,54 +7,6 @@
 // .gitignore are merged with the template's, the user's values winning (DEC-0818).
 // It has no npm channel (latest or next, DEC-0806): the framework is this checkout's own build.
 // To start from a published release candidate, use `npm create @lago-morph/prototype-app@next`.
-const { execFileSync } = await import("node:child_process");
-const { mkdtempSync } = await import("node:fs");
-const { tmpdir } = await import("node:os");
-const { dirname, join, resolve } = await import("node:path");
-const { fileURLToPath } = await import("node:url");
-const { scaffold, TYPE_MODULE_WARNING } = await import("./scaffold.mjs");
-
-const args = process.argv.slice(2);
-const force = args.includes("--force");
-const positional = args.filter((a) => !a.startsWith("--"));
-if (positional.length !== 1 || args.length !== positional.length + (force ? 1 : 0)) {
-  console.error("usage: scaffold <new-app-dir> [--force]");
-  process.exit(2);
-}
-
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const packDir = mkdtempSync(join(tmpdir(), "framework-pack-"));
-// `prepack` builds the framework, so the tarball contains dist/ (DEC-0049).
-const [packed] = JSON.parse(
-  execFileSync("npm", ["pack", "--json", "--pack-destination", packDir], {
-    cwd: join(repo, "packages", "framework"),
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  }),
-);
-
-let result;
-try {
-  result = await scaffold({
-    target: resolve(positional[0]),
-    templateDir: join(repo, "apps", "template"),
-    tarball: join(packDir, packed.filename),
-    version: packed.version,
-    force,
-    install: (dir) => execFileSync("npm", ["install", "--no-audit", "--no-fund"], { cwd: dir, stdio: "inherit" }),
-  });
-} catch (err) {
-  console.error(`scaffold: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
-}
-if (result.merged.length > 0) console.log(`Merged the template's entries into your ${result.merged.join(", ")} (your values kept).`);
-if (result.keptDependencies.length > 0) {
-  console.log(`Kept ${result.keptDependencies.length} dependency(ies) your package.json already lists, without the template's entry:`);
-  for (const name of result.keptDependencies) console.log(`  ${name}`);
-}
-if (result.skipped.length > 0) {
-  console.log(`Kept ${result.skipped.length} existing file(s) as they were, without the template's version:`);
-  for (const rel of result.skipped) console.log(`  ${rel}`);
-}
-if (result.typeModuleMissing) console.warn(TYPE_MODULE_WARNING);
-console.log(`Scaffolded ${resolve(positional[0])}. Next: cd there, then npm run dev / npm run verify.`);
+// The whole run is `main` in scaffold.mjs, so its tests can check what it prints (ca-cvw.19).
+const { main } = await import("./scaffold.mjs");
+process.exitCode = await main(process.argv.slice(2));

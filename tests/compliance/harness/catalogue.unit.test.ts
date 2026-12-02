@@ -139,14 +139,17 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus E2E-033 (app error bodies, DEC-0849): 22. Then plus E2E-049 (test controls, DEC-0882): 23.
     // Then plus E2E-037 (generated secrets, DEC-0857): 24.
     // Then plus E2E-061 (a cloud command behind a declared proxy, DEC-0903): 25.
-    // Then plus E2E-081 (custom domains, DEC-0947): 26.
-    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(26);
+    // Then plus E2E-041 (a fast test loop, DEC-0864): 26.
+    // Then plus E2E-057 (starter names, DEC-0898): 27.
+    // Then plus E2E-081 (custom domains, DEC-0947): 28.
+    expect(ids.filter((id) => id.startsWith("E2E-"))).toHaveLength(28);
     expect(ids).toContain("E2E-081");
     expect(ids).toContain("E2E-033");
     expect(ids).toContain("E2E-020");
     expect(ids).toContain("E2E-061");
     expect(ids).toContain("E2E-025");
     expect(ids).toContain("E2E-049");
+    expect(ids).toContain("E2E-041");
     expect(ids).not.toContain("E2E-019");
     // 124, less the four retired GOOGLE criteria, plus AUTH-AC-013/014, PWD-AC-001…009 and MAIL-AC-001…007 (DEC-0513);
     // then less the retired DEMO-AC-011, plus AUTH-AC-015, PWD-AC-010, CLI-AC-006 and CLI-AC-007 (DEC-0522, DEC-0526).
@@ -162,12 +165,13 @@ describe("[COMPL-AC-002] the real documents", () => {
     // Then plus CORE-AC-009 (the app's clock) and CORE-AC-010 (local test controls, DEC-0878, DEC-0879): 145.
     // Then plus SEC-AC-006 (generated secrets, DEC-0854) and SEC-AC-007 (secrets list, DEC-0855): 147.
     // Then plus CLI-AC-011 (the declared proxy, DEC-0902): 148.
-    // Then plus CF-AC-004 (custom domains, DEC-0947): 149.
-    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(149);
+    // Then plus CLI-AC-012 (subset runs and cause-first failures, DEC-0862, DEC-0863): 149.
+    // Then plus CF-AC-004 (custom domains, DEC-0947): 150.
+    expect(ids.filter((id) => /-AC-/.test(id)).length).toBe(150);
     expect(ids.filter((id) => id.startsWith("PWD-AC-") || id.startsWith("MAIL-AC-"))).toEqual([]);
     expect(ids.filter((id) => id.startsWith("GOOGLE-AC-"))).toEqual([]);
     expect(ids).not.toContain("DEMO-AC-011");
-    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "CLI-AC-010", "SETUP-AC-012", "SETUP-AC-013", "SKILL-AC-009", "E2E-065", "CORE-AC-009", "CORE-AC-010", "CLI-AC-011"]) expect(ids).toContain(id);
+    for (const id of ["AUTH-AC-015", "CLI-AC-008", "CLI-AC-009", "CLI-AC-010", "CLI-AC-012", "SETUP-AC-012", "SETUP-AC-013", "SKILL-AC-009", "E2E-065", "CORE-AC-009", "CORE-AC-010", "CLI-AC-011"]) expect(ids).toContain(id);
     for (const id of ["CLI-AC-006", "CLI-AC-007"]) expect(ids).not.toContain(id);
   });
 

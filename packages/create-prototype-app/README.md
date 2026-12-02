@@ -13,7 +13,7 @@ If you are evaluating a development release (release candidate), use `@next` ins
 `npm create @lago-morph/prototype-app` runs this package (npm maps `@scope/name` to `@scope/create-name`). It:
 
 1. copies the framework's template app into `my-app` (the folder must be empty or not exist, unless you pass `--force`, below);
-2. names the app after the folder: `package.json` `name`, and the app name in `src/app.ts` and `index.html` (1 to 20 lowercase letters and digits; pass `--name` to choose another);
+2. names the app after the folder: `package.json` `name`, and the app name in `src/app.ts` and `index.html` (`--name` chooses another name for all three). An app name is 1 to 20 lowercase letters and digits, with no dashes: cloud resources are named `<app>-<stage>` and stage names may contain dashes, so a dash in an app name could give two apps the same resource names;
 3. pins `@lago-morph/prototype-framework` at the release that matches this package's version;
 4. copies the Claude Code skill for the framework into `.claude/skills/prototype-framework/`, so Claude Code finds it in the app's folder;
 5. runs `npm install`;
@@ -25,7 +25,7 @@ It asks for no account. If git is missing or a git step fails, it warns and carr
 
 Later, `npm run upgrade` moves the app to a newer framework release and refreshes its skill copy, and `npm run version-check` says whether that is worth doing. If you are evaluating a development release (release candidate), use `npm run upgrade -- --next` instead of `npm run upgrade`; an app already on a candidate follows `next` with plain `npm run upgrade`.
 
-Node.js 22.22.0 is what the framework requires.
+The framework needs Node.js 22: 22.22.0 or a newer 22.x (`engines`: `>=22.22.0 <23`).
 
 ## Options
 
@@ -33,7 +33,7 @@ Pass options after `--` with `npm create`, for example `npm create @lago-morph/p
 
 | Option | Does |
 | --- | --- |
-| `--name <app>` | App name instead of one made from the folder name |
+| `--name <app>` | App name instead of one made from the folder name, also used as the `package.json` name; no dashes (see above) |
 | `--framework <spec>` | Another dependency spec for the framework, such as a `file:` tarball path |
 | `--no-install` | Skip `npm install`, and the local secrets that need it |
 | `--no-skill` | Do not copy the skill (install the plugin instead, below) |

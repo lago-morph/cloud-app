@@ -260,11 +260,30 @@ Expected errors (0.2.0-rc02's command; each stops before changing anything):
 
 Pass:
 - the framework pin moves to the build's version and every companion pin to the build's own dependency version, `@vitest/browser-playwright` included (set to another version before the upgrade, so that its move is seen);
-- the committed skill copy (`.claude/skills/prototype-framework`) is the build's `skill/`, byte for byte, with its version marker;
+- the committed skill copy (`.claude/skills/prototype-framework`) is the build's bundled `skill/`, byte for byte, with its version marker: the repository's `skill/` with its create line naming the build's version (DEC-0896);
 - the upgrade's `verify` passes;
 - the next `dev` has applied every framework migration of the build and every migration of the app, the one added in step 3 included, each recorded with its file's checksum, and the app's data survives;
 - step 4's plain `upgrade` says the app is already ahead of the published versions and changes nothing (no pins, no install, no skill refresh, no `verify`); `version-check` reports nothing newer, then names the newer candidate on `next` and `npm run upgrade -- --next`;
 - that `npm run upgrade -- --next`, the build's own, moves the framework pin to the newer candidate and the companion pins to its versions (`@vitest/browser-playwright` set to another version again first), makes the skill copy the newer candidate's, byte for byte, passes `verify`, and leaves the app's own migration and its checksum entry in place.
+
+#### E2E-041 — A fast test loop in a new app
+Verifies: SYS-REQ-025
+Where: Local
+Origin: ai-proposed
+
+In an app made with the `npm create` starter (E2E-001's app, with no network), during development (pair P-11, CLI-REQ-008, DEC-0864):
+1. Run one test file with `npm test -- <file>`, and one test by name with `npm test -- -t <name>`.
+2. Add a test that fails and whose teardown also fails (an afterEach hook and an afterAll hook that throw), and run that file with `npm test -- <file>`; then remove it.
+
+Expected errors (each exits 2 and runs no test):
+- a test file that does not exist;
+- an option `test` does not have.
+
+Pass:
+- step 1 runs only the named file (or test), on SQLite only, passes, and says that a subset run is not `verify`;
+- in step 2 the line after the failing test's name is the test's own error, the teardown errors are summarised in one line each that names `.framework/test-logs/sqlite.log`, none of their text is printed, and the log holds it.
+
+`verify` is unchanged: it still runs every test on both dialects (E2E-001, CLI-AC-002).
 
 #### E2E-033 — App-chosen error responses reach the browser client
 Verifies: SYS-REQ-008, SYS-REQ-010
@@ -370,6 +389,23 @@ Expected error: a proxy that refuses the API's host.
 Pass:
 - in steps 1–3 the proxy tunnelled `api.cloudflare.com:443` and the stand-in received the command's requests with the token as a bearer token; the command reports the API's answer and exits 1; its output never names `NODE_USE_ENV_PROXY` and never holds the token;
 - with the refusing proxy the command exits 1, names no proxy variable to set, the proxy logged the refused host, and the stand-in received nothing.
+
+#### E2E-057 — Name a new app, and get the release's own create line
+Verifies: SYS-REQ-029
+Where: Local
+Origin: ai-proposed
+
+With the `npm create` starter packed as `npm publish` packs it (template and skill bundled), and without installing dependencies (`--no-install`; E2E-001 covers the install):
+1. Read the packed starter's README and its bundled skill (`SKILL.md`, `reference/local-development.md`, `reference/owner-tasks.md`), then make an app with no options and read its committed skill copy.
+2. Make an app in a folder with a dash, with `--name` set to a valid name; make another in a dashed folder without `--name`; make apps with a one-character name and a 20-character name (PAR-290).
+3. Make an app with a dashed `--name`; then the same command with the dash removed.
+
+Expected errors (each exits 1 and creates no folder): a `--name` with a dash, an empty one, one of 21 characters, one with an uppercase letter, one with a non-ASCII letter. Each message names the app-name rule and its reason: cloud resources are named `<app>-<stage>` and stage names may contain dashes, so a dash in an app name could give two apps the same resource names.
+
+Pass:
+- the README, the bundled skill and the app's skill copy give `npm create @lago-morph/prototype-app@<version>`, the starter's own version, with no `@latest` (DEC-0896);
+- with `--name`, `package.json` `name`, the app name in `src/app.ts` and the `<title>` of `index.html` all carry that name (DEC-0895); without it, the app name is the folder's with the dash dropped and the package name is the folder's;
+- every refused name leaves no folder behind, and the corrected command then succeeds (DEC-0894).
 
 #### E2E-081 — Give a stage its own domain
 Verifies: SYS-REQ-020, SYS-REQ-028
