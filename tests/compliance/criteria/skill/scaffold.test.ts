@@ -22,6 +22,7 @@ import { tag } from "../../harness/index.js";
 import { isLocal, REPO_ROOT } from "../core/support/repo.js";
 
 const SCAFFOLD = join(REPO_ROOT, "skill", "scripts", "scaffold");
+const FRAMEWORK = join(REPO_ROOT, "packages", "framework");
 const TIMEOUT = 10 * 60_000;
 
 interface Entry {
@@ -44,6 +45,24 @@ function snapshot(dir: string, prefix = ""): Entry[] {
     } else {
       out.push({ path: rel, kind: "file", content: readFileSync(full, "utf8"), mtimeMs: stat.mtimeMs });
     }
+  }
+  return out;
+}
+
+/**
+ * Every path of the framework package except node_modules, with its inode, size and modification
+ * time: other test files start the CLI from this `dist/` while this file runs, so the scaffold step
+ * must not rewrite it (root cause ai/review/rc02-feedback/04-rc03/diagnoses/cli-ac-001-bundleworker.md).
+ */
+function packageFiles(dir = FRAMEWORK, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    if (prefix === "" && name === "node_modules") continue;
+    const full = join(dir, name);
+    const rel = prefix === "" ? name : `${prefix}/${name}`;
+    const stat = lstatSync(full);
+    if (stat.isDirectory()) out.push(...packageFiles(full, rel));
+    else out.push(`${rel} ino=${String(stat.ino)} size=${String(stat.size)} mtime=${String(stat.mtimeMs)}`);
   }
   return out;
 }
@@ -74,6 +93,8 @@ if (isLocal()) {
 
     function expectRefusedUnchanged(dir: string): void {
       const before = snapshot(dir);
+      const frameworkBefore = packageFiles();
+      expect(frameworkBefore.some((f) => f.startsWith("dist/index.js ")), "build the framework first").toBe(true);
       const result = runScaffold(dir);
       const shown = `exit ${String(result.status)}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`;
       expect(result.status, shown).toBe(1);
@@ -84,6 +105,7 @@ if (isLocal()) {
       for (const created of ["vendor", "package.json", "node_modules"]) {
         expect(existsSync(join(dir, created)), `${created} was created`).toBe(false);
       }
+      expect(packageFiles(), "packages/framework (dist/ included) was rewritten by the scaffold step").toEqual(frameworkBefore);
     }
 
     it(
