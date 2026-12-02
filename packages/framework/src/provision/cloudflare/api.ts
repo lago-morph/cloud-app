@@ -5,8 +5,8 @@
  * tests stub it and no other module handles a credential. The real one sends the token from
  * `CLOUDFLARE_API_TOKEN` as a bearer token, as wrangler and SST do. It is the real token on an
  * owner machine and in the sandbox alike: the sandbox proxy no longer injects or replaces it
- * (DEC-0420, superseding the placeholder of DEC-0083). Node's `fetch` uses `HTTPS_PROXY` only when the process runs with
- * `NODE_USE_ENV_PROXY=1` (DEC-0085), which the CLI process must have (D-05). Messages never
+ * (DEC-0420, superseding the placeholder of DEC-0083). Behind a proxy, the CLI process sends it through
+ * the declared proxy it installed as the global dispatcher (DEC-0902; D-05). Messages never
  * contain the token or a request body.
  */
 

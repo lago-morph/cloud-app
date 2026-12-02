@@ -938,7 +938,7 @@ describe("cloudflare-setup: local setup, git and the network (plan §4.3 steps 0
     expect(io.out + io.err).not.toContain("MARKER");
   });
 
-  it("behind a proxy without NODE_USE_ENV_PROXY=1: the local setup and the no-credential text still run; with a credential it stops before any request", async () => {
+  it("behind a proxy whose requests would bypass it (no proxy dispatcher, no NODE_USE_ENV_PROXY=1): the local setup and the no-credential text still run; with a credential it stops before any request", async () => {
     const proxied = { HTTPS_PROXY: "http://proxy.invalid:3128" };
     const world = await setUpWorld();
     const none = await run(world, project(), { env: proxied });
@@ -946,7 +946,7 @@ describe("cloudflare-setup: local setup, git and the network (plan §4.3 steps 0
     expect(none.io.out).toContain("No Cloudflare credential was found.");
     const given = await run(world, project(), { env: proxied, home: home(credential()) });
     expect(given.status).toBe(1);
-    expect(given.io.err).toContain("cloudflare-setup failed: HTTPS_PROXY is set, but this process was not started with NODE_USE_ENV_PROXY=1");
+    expect(given.io.err).toContain("cloudflare-setup failed: HTTPS_PROXY is set, but requests from this process would bypass the proxy");
     expect(world.requests).toEqual([]);
   });
 });

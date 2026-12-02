@@ -23,7 +23,7 @@ import type { ProcessEnvironment } from "./smoke-cloud.js";
 
 export interface OperationsOptions {
   readonly env: ProcessEnvironment;
-  /** Default the global `fetch` (the process runs with `NODE_USE_ENV_PROXY=1` behind a proxy). */
+  /** Default the global `fetch` (behind a proxy, through the declared proxy the CLI installed, DEC-0902). */
   readonly fetch?: typeof fetch;
   /**
    * Refuse, naming them, when credential variables are missing (remove, setup-account, secrets).
