@@ -299,3 +299,38 @@ describe("Cloudflare runtime: no schedule trigger on a deployed stage (CORE-REQ-
     expect(ran, "no request may start a job on a deployed stage").toStrictEqual([]);
   });
 });
+
+/*
+ * Evaluator's test (WP-09), from CORE-AC-010 ("a failing job ... does not stop another job of the same
+ * cron") and DEC-0888 ("the other jobs of the cron still run"). The existing tests put the failing job
+ * last in its cron or in another cron, so a scheduler that stopped at the first failure passed them.
+ * Edge cases: the failing job is declared first; it fails by a rejected promise and by a sync throw.
+ */
+describe("Cloudflare runtime: a failing job does not stop the next job of its cron (CORE-AC-010)", { timeout: 60_000 }, () => {
+  it(tag("CORE-AC-010", "the jobs declared after a failing job of the same cron still run, and the event resolves"), async () => {
+    const ran: string[] = [];
+    const ordered = defineApp({
+      name: "cfunit",
+      config: {},
+      secrets: [],
+      tables: {},
+      routes: () => {},
+      schedules: {
+        firstRejects: { cron: "15 3 * * *", run: () => Promise.reject(new Error("first down")) },
+        secondThrows: {
+          cron: "15 3 * * *",
+          run: () => {
+            throw new Error("second down");
+          },
+        },
+        third: { cron: "15 3 * * *", run: (job) => void ran.push(job.name) },
+      },
+    });
+    const { ctx, pending } = context();
+    await expect(createCloudflareWorker(ordered, resolved("test-order")).scheduled({ cron: "15 3 * * *", scheduledTime: Date.now() }, bindings, ctx)).resolves.toBeUndefined();
+    await Promise.all(pending);
+    expect(ran).toStrictEqual(["third"]);
+    const keys = (await proxy.env.LOGS.list({ prefix: "cfunit/test-order/" })).objects.map((o) => o.key);
+    expect(keys.filter((k) => k.includes("-error-")), "one error entry per failing job").toHaveLength(2);
+  });
+});
