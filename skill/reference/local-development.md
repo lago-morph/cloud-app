@@ -4,7 +4,7 @@ Read this when you start a new app (also on a release candidate), upgrade one, r
 
 ## Starting a new app
 
-Create the app from the published template into an empty directory:
+You need Node 22: 22.22.0 or a newer 22.x (`engines`: `>=22.22.0 <23`, PAR-111); `npm run version-check` says when the Node in use is outside that range. Create the app from the published template into an empty directory:
 
 ```sh
 npm create @lago-morph/prototype-app@latest my-app
@@ -13,7 +13,7 @@ cd my-app
 
 If you are evaluating a development release (release candidate), use `@next` instead of `@latest`: see [Release candidates](#release-candidates-next).
 
-This copies the template, names the app after the directory (`package.json` and `name` in `src/app.ts`; pass `-- --name <name>` to choose), pins the framework at the matching release, copies this skill into `.claude/skills/prototype-framework/`, and runs `npm install`.
+This copies the template, names the app after the directory (`name` in `package.json` and `src/app.ts`, and the page title; `-- --name <name>` chooses another name for all three), pins the framework at the matching release, copies this skill into `.claude/skills/prototype-framework/`, and runs `npm install`.
 
 From a checkout of the framework repository (to try an unreleased framework), use the scaffolder instead:
 
@@ -28,7 +28,7 @@ An app inside the framework repository (a folder already listed in the root `pac
 
 Then:
 
-1. Check the app's name in `src/app.ts` (`name: "myapp"`): lowercase letters and digits only, no hyphens, at most 20 characters (PAR-290). It is used in resource and log names.
+1. Check the app's name in `src/app.ts` (`name: "myapp"`): lowercase letters and digits only, no hyphens, at most 20 characters (PAR-290). It is used in resource and log names: cloud resources are named `<app>-<stage>` and stage names may contain hyphens, so a hyphen in the app name could give two apps the same resource names. The starter refuses such a name and says so.
 2. Replace the template's notes, status and files code with your own, keeping the layout (`src/app.ts`, `src/server/`, `src/client/`, `src/shared/`, `tests/`, `tests/smoke/`, `config/`, `migrations/`).
 3. Never change the versions of `@lago-morph/prototype-framework`, `hono`, `zod`, `typescript`, `vite` or `vitest` in `package.json`. `verify` checks the installed `zod` against the framework's pin.
 

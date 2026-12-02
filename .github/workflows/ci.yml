@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.22.0 # engines pin (packages/framework/package.json)
+          node-version: 22.22.0 # the lowest Node in the engines range (PAR-111)
       # HEAD is GitHub's merge commit of the PR, so `git diff base HEAD` is exactly the PR's change.
       - name: Classification
         id: classify
@@ -48,10 +48,17 @@ jobs:
         run: node scripts/ci/classify.mjs --base "$PR_BASE" --github-output "$GITHUB_OUTPUT"
 
   # Linters for the changed files (TS-12) and the unit layer (all of it on any code change; on a
-  # docs change only the unit tests that read that doc).
+  # docs change only the unit tests that read that doc). Run on both ends of the supported Node
+  # range, engines `>=22.22.0 <23` (PAR-111; PL-36, DEC-0897): the lowest, 22.22.0, and the
+  # newest 22.x that setup-node resolves on the day.
   checks:
     needs: classify
     if: needs.classify.outputs.build == 'true' || needs.classify.outputs.linters != ''
+    name: checks (Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.22.0", "22.x"]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -64,8 +71,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.22.0
+          node-version: ${{ matrix.node }}
+          check-latest: ${{ matrix.node == '22.x' }}
           cache: npm
+      - name: Node version
+        run: node --version
       - run: npm ci
       - name: Build
         run: npm run build -w packages/framework

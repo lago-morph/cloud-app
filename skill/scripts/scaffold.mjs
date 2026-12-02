@@ -3,11 +3,71 @@
 // It writes the template the way the starter does (`writeTemplate`, DEC-0810, DEC-0818), so its
 // `--force` keeps every existing file and merges package.json, the settings and the ignore list.
 // This script is repository-only (never copied into an app), so it may import from the repository.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { FRAMEWORK_PACKAGE, TYPE_MODULE_WARNING, writeTemplate } from "../../packages/create-prototype-app/lib/create.mjs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { forceReport, FRAMEWORK_PACKAGE, TYPE_MODULE_WARNING, writeTemplate } from "../../packages/create-prototype-app/lib/create.mjs";
 
 export { FRAMEWORK_PACKAGE, TYPE_MODULE_WARNING };
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const USAGE = "usage: scaffold <new-app-dir> [--force]";
+
+/** `npm pack` of this checkout's framework (its `prepack` builds it, so the tarball holds dist/, DEC-0049). */
+function packFramework() {
+  const packDir = mkdtempSync(join(tmpdir(), "framework-pack-"));
+  const [packed] = JSON.parse(
+    execFileSync("npm", ["pack", "--json", "--pack-destination", packDir], {
+      cwd: join(REPO, "packages", "framework"),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }),
+  );
+  return { tarball: join(packDir, packed.filename), version: packed.version };
+}
+
+/**
+ * The `scaffold` command (the CLI next to this file): parse `args`, pack the framework, scaffold,
+ * and print what `--force` kept and merged (`forceReport`, as the starter prints it; ca-cvw.19).
+ * Returns the exit status: 0 done, 1 refused or failed, 2 a usage mistake. Tests replace the
+ * npm pack and npm install steps and capture the output.
+ *
+ * @param {string[]} args
+ * @param {{ templateDir?: string, pack?: () => { tarball: string, version: string },
+ *           install?: (dir: string) => void | Promise<void>, log?: (s: string) => void, warn?: (s: string) => void }} [io]
+ * @returns {Promise<number>}
+ */
+export async function main(args, io = {}) {
+  const {
+    templateDir = join(REPO, "apps", "template"),
+    pack = packFramework,
+    install = (dir) => execFileSync("npm", ["install", "--no-audit", "--no-fund"], { cwd: dir, stdio: "inherit" }),
+    log = console.log,
+    warn = console.error,
+  } = io;
+  const force = args.includes("--force");
+  const positional = args.filter((a) => !a.startsWith("--"));
+  if (positional.length !== 1 || args.length !== positional.length + (force ? 1 : 0)) {
+    warn(USAGE);
+    return 2;
+  }
+  const target = resolve(positional[0]);
+  let result;
+  try {
+    const { tarball, version } = pack();
+    result = await scaffold({ target, templateDir, tarball, version, force, install });
+  } catch (err) {
+    warn(`scaffold: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+  const report = forceReport(result);
+  for (const line of report.out) log(line);
+  for (const line of report.err) warn(line);
+  log(`Scaffolded ${target}. Next: cd there, then npm run dev / npm run verify.`);
+  return 0;
+}
 
 /**
  * Copy the template into `target`, point the framework dependency at the `npm pack` tarball
