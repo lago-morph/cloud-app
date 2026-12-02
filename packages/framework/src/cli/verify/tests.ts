@@ -104,9 +104,12 @@ export function summarizeFiles(appDir: string, files: readonly TaskLike[]): Omit
   const fileErrors: { file: string; message: string; afterFailure?: true }[] = [];
   for (const f of files) {
     const file = fileOf(appDir, f);
-    const outside: string[] = messages(f);
-    const before = tests.length;
-    const walk = (tasks: readonly TaskLike[], path: readonly string[]): void => {
+    const push = (message: string, afterFailure: boolean): void => {
+      fileErrors.push(afterFailure ? { file, message, afterFailure } : { file, message });
+    };
+    /** Adds the tests of `tasks`, and their suites' own errors; true when a test among them failed. */
+    const walk = (tasks: readonly TaskLike[], path: readonly string[]): boolean => {
+      let failed = false;
       for (const t of tasks) {
         if (t.type === "test") {
           const state = t.result?.state;
@@ -119,18 +122,35 @@ export function summarizeFiles(appDir: string, files: readonly TaskLike[]): Omit
             errors: all.slice(0, own),
             ...(own < all.length ? { teardownErrors: all.length - own } : {}),
           });
+          if (state === "fail") failed = true;
         } else {
-          for (const message of messages(t)) outside.push(`${[...path, t.name].join(" > ")}: ${message}`);
-          walk(t.tasks ?? [], [...path, t.name]);
+          // A suite's own error (a hook) is teardown only after a failure among its own tests
+          // (an afterAll); a beforeAll error leaves its tests skipped, so it stays a cause (B-1).
+          const inner = walk(t.tasks ?? [], [...path, t.name]);
+          for (const message of messages(t)) push(`${[...path, t.name].join(" > ")}: ${message}`, inner);
+          failed ||= inner;
         }
       }
+      return failed;
     };
-    walk(f.tasks ?? [], []);
-    // An error outside the tests of a file in which a test failed is teardown after that failure.
-    const afterFailure = tests.slice(before).some((t) => t.state === "failed");
-    for (const message of outside) fileErrors.push(afterFailure ? { file, message, afterFailure } : { file, message });
+    const failedInFile = walk(f.tasks ?? [], []);
+    for (const message of messages(f)) push(message, failedInFile);
   }
   return { tests, fileErrors };
+}
+
+/**
+ * One unhandled error as `getUnhandledErrors()` returns it (serialized: a plain object, or an Error
+ * in tests): its file (app-relative, or "(test run)"), message, full text, and the test that was
+ * running (`VITEST_TEST_PATH`, `VITEST_TEST_NAME`).
+ */
+export function unhandledError(appDir: string, e: unknown): { file: string; message: string; full: string; test?: string } {
+  if (typeof e !== "object" || e === null) return { file: "(test run)", message: String(e), full: String(e) };
+  const o = e as { message?: unknown; stack?: unknown; VITEST_TEST_PATH?: unknown; VITEST_TEST_NAME?: unknown };
+  const message = typeof o.message === "string" ? o.message : String(e);
+  const full = typeof o.stack === "string" ? o.stack : message;
+  const file = typeof o.VITEST_TEST_PATH === "string" ? relative(appDir, o.VITEST_TEST_PATH).split(sep).join("/") : "(test run)";
+  return typeof o.VITEST_TEST_NAME === "string" ? { file, message, full, test: o.VITEST_TEST_NAME } : { file, message, full };
 }
 
 /** The full text (messages and stacks) of every error of a run, in run order, for the log file (DEC-0863). */

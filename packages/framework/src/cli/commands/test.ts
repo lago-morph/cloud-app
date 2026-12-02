@@ -102,11 +102,12 @@ export function testCommand(deps: TestDeps): Command {
       if (problem !== undefined) failed.push(label);
       io.stdout(`test: ${label}: ${problem ?? "passed"} (${testCounts(run)})\n`);
     }
+    const note = "(a subset run; `npm run verify` is still the check before work is done)";
     if (failed.length > 0) {
-      io.stdout(`test failed: ${failed.join(", ")}\n`);
+      io.stdout(`test failed: ${failed.join(", ")} ${note}\n`);
       return EXIT.failed;
     }
-    io.stdout("test passed (a subset run; `npm run verify` is still the check before work is done)\n");
+    io.stdout(`test passed ${note}\n`);
     return EXIT.ok;
   };
 }

@@ -181,6 +181,24 @@ describe("verify (CLI-REQ-002)", () => {
     expect(io.out).not.toContain("connection terminated");
   });
 
+  it("[CLI-AC-010] unhandled errors are never collapsed: printed in full after the tests, naming the test that ran (WP-06 evaluation N-2)", async () => {
+    const io = captureIo();
+    const run: TestRun = {
+      tests: [{ file: "tests/a.test.ts", name: "fails", state: "failed", errors: ["own"] }],
+      fileErrors: [
+        { file: "tests/a.test.ts", message: "rejected while running", unhandled: { test: "fails" } },
+        { file: "(test run)", message: "late rejection", unhandled: {} },
+      ],
+      log: ".framework/test-logs/sqlite.log",
+    };
+    expect(await verifyCommand(deps({ runTests: async () => run }))([], io)).toBe(1);
+    const fail = io.out.indexOf("  FAIL  tests/a.test.ts > fails\n        own\n");
+    expect(fail).toBeGreaterThanOrEqual(0);
+    expect(io.out.indexOf('  ERROR  tests/a.test.ts (an unhandled error while "fails" ran)\n        rejected while running\n')).toBeGreaterThan(fail);
+    expect(io.out).toContain("  ERROR  (test run) (an unhandled error)\n        late rejection\n");
+    expect(io.out).not.toContain("more error");
+  });
+
   it("[CLI-AC-010] an error outside the tests with no failed test before it is the cause, printed in full", async () => {
     const io = captureIo();
     const run: TestRun = { tests: passing.tests, fileErrors: [{ file: "tests/after-pass.test.ts", message: "afterAll failed" }], log: ".framework/test-logs/sqlite.log" };

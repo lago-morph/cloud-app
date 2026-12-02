@@ -7,7 +7,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { createVitest, startVitest } from "vitest/node";
-import { errorLog, selectTestFiles, summarizeFiles, testRunnerOptions, type TestSelection } from "./tests.js";
+import { errorLog, selectTestFiles, summarizeFiles, testRunnerOptions, unhandledError, type TestSelection } from "./tests.js";
 
 const [appDir, out, selectionJson] = process.argv.slice(2);
 if (appDir === undefined || out === undefined) {
@@ -27,12 +27,13 @@ else {
   await vitest.runTestSpecifications(specs.filter((s) => chosen.has(s.moduleId)));
 }
 const files = vitest.state.getFiles();
-const unhandledErrors = vitest.state.getUnhandledErrors();
 const summary = summarizeFiles(appDir, files as never);
-const anyFailed = summary.tests.some((t) => t.state === "failed");
-// An unhandled error after a failed test is teardown noise of that failure (PL-23); otherwise it is the cause.
-const unhandled = unhandledErrors.map((e) => ({ file: "(test run)", message: e instanceof Error ? e.message : String(e), ...(anyFailed ? { afterFailure: true } : {}) }));
-const log = errorLog(appDir, files as never, unhandledErrors.map((e) => (e instanceof Error ? (e.stack ?? e.message) : String(e))));
+// Unhandled errors arrive serialized, with the test file and the running test's name when Vitest
+// knows them. When they happened is not known, so they are never collapsed as teardown; they are
+// printed in full after the tests (DEC-0863, WP-06 evaluation N-2).
+const unhandledErrors = vitest.state.getUnhandledErrors().map((e) => unhandledError(appDir, e));
+const unhandled = unhandledErrors.map(({ file, message, test }) => ({ file, message, unhandled: test === undefined ? {} : { test } }));
+const log = errorLog(appDir, files as never, unhandledErrors.map((u) => u.full));
 writeFileSync(out, JSON.stringify({ tests: summary.tests, fileErrors: [...summary.fileErrors, ...unhandled], errorLog: log }));
 await vitest.close();
 process.exit(0);

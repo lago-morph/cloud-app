@@ -43,10 +43,12 @@ export interface TestCase {
 export interface TestRun {
   readonly tests: readonly TestCase[];
   /**
-   * Files that failed to load or run outside any test. `afterFailure`: raised after a test of the
-   * same file (for "(test run)", of the run) failed, so teardown noise, collapsed into one line.
+   * Files that failed to load or run outside any test. `afterFailure`: raised by a suite or file
+   * hook after a test of that suite or file failed, so teardown, collapsed into one line.
+   * `unhandled`: an unhandled error (Vitest gives no time for it, so it is never collapsed), with the
+   * test that was running when Vitest knows it.
    */
-  readonly fileErrors: readonly { readonly file: string; readonly message: string; readonly afterFailure?: boolean }[];
+  readonly fileErrors: readonly { readonly file: string; readonly message: string; readonly afterFailure?: boolean; readonly unhandled?: { readonly test?: string } }[];
   /** The test runner itself failed. */
   readonly error?: string;
   /** App-relative path of the run's full error text (DEC-0863). */
@@ -97,7 +99,8 @@ const errorsWord = (n: number): string => `${String(n)} more error${n === 1 ? ""
 export function formatTestRun(run: TestRun, options: { readonly skipped?: boolean } = {}): string {
   const lines: string[] = [];
   const where = `full text in ${run.log ?? "the test runner's output (no log was written)"}`;
-  const causes = run.fileErrors.filter((e) => e.afterFailure !== true);
+  const causes = run.fileErrors.filter((e) => e.afterFailure !== true && e.unhandled === undefined);
+  const unhandled = run.fileErrors.filter((e) => e.afterFailure !== true && e.unhandled !== undefined);
   const teardown = run.fileErrors.filter((e) => e.afterFailure === true);
   for (const e of [...causes].sort((a, b) => byText(a.file, b.file) || byText(a.message, b.message))) {
     lines.push(`  FAIL  ${e.file} (the file did not run)`, indent(e.message, "        "));
@@ -108,6 +111,11 @@ export function formatTestRun(run: TestRun, options: { readonly skipped?: boolea
     lines.push(`  ${t.state === "failed" ? "FAIL" : "skip"}  ${t.file} > ${t.name}`);
     for (const e of t.errors) lines.push(indent(e, "        "));
     if ((t.teardownErrors ?? 0) > 0) lines.push(`        + ${errorsWord(t.teardownErrors ?? 0)} after this failure (teardown); ${where}`);
+  }
+  // Unhandled errors after the tests, in full: when they happened is not known, so they may be the cause.
+  for (const e of [...unhandled].sort((a, b) => byText(a.file, b.file) || byText(a.unhandled?.test ?? "", b.unhandled?.test ?? "") || byText(a.message, b.message))) {
+    const during = e.unhandled?.test === undefined ? "" : ` while ${JSON.stringify(e.unhandled.test)} ran`;
+    lines.push(`  ERROR  ${e.file} (an unhandled error${during})`, indent(e.message, "        "));
   }
   if (teardown.length > 0) {
     const files = [...new Set(teardown.map((e) => e.file))].sort(byText).join(", ");

@@ -104,7 +104,7 @@ describe("test (CLI-REQ-007)", () => {
     expect(code).toBe(1);
     expect(io.out.indexOf("test: tests (sqlite)")).toBeLessThan(io.out.indexOf("test: tests (postgres)"));
     expect(io.out).toContain("  FAIL  tests/hello.test.ts > orders by id\n        expected [2, 1] to equal [1, 2]\n");
-    expect(io.out).toMatch(/test failed: tests \(postgres\)\n$/);
+    expect(io.out).toMatch(/test failed: tests \(postgres\) \(a subset run; `npm run verify` is still the check before work is done\)\n$/);
   });
 
   it("fails when no test matched the files or name given", async () => {

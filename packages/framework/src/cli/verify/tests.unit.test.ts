@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorLog, selectTestFiles, summarizeFiles, TEST_GLOB, testRunnerOptions } from "./tests.js";
+import { errorLog, selectTestFiles, summarizeFiles, TEST_GLOB, testRunnerOptions, unhandledError } from "./tests.js";
 
 describe("verify's app test runs (CLI-REQ-002 step 4, LOCAL-REQ-003, PAR-116)", () => {
   it("summarizes the runner's task tree: suite paths, states, error messages; file-level errors separately", () => {
@@ -99,6 +99,40 @@ describe("verify's app test runs (CLI-REQ-002 step 4, LOCAL-REQ-003, PAR-116)", 
         { file: "tests/after-pass.test.ts", message: "afterAll failed" },
       ],
     });
+    // B-1 (WP-06 evaluation): an error outside the tests is teardown only when a test in its own
+    // suite (its subtree) failed; a sibling suite's failure does not make a setup error teardown.
+    const suites = [
+      {
+        type: "suite",
+        name: "tests/setup.test.ts",
+        filepath: "/apps/one/tests/setup.test.ts",
+        result: { state: "fail" },
+        tasks: [
+          { type: "suite", name: "first", result: { state: "fail", errors: [{ message: "setup cause" }] }, tasks: [{ type: "test", name: "needs setup", mode: "skip" }] },
+          {
+            type: "suite",
+            name: "second",
+            result: { state: "fail", errors: [{ message: "after all of second" }] },
+            tasks: [{ type: "test", name: "fails", meta: { ownErrors: 1 }, result: { state: "fail", errors: [{ message: "own" }] } }],
+          },
+          { type: "suite", name: "third", result: { state: "fail", errors: [{ message: "after all of third" }] }, tasks: [{ type: "test", name: "ok", result: { state: "pass" } }] },
+        ],
+      },
+    ];
+    expect(summarizeFiles("/apps/one", suites).fileErrors).toEqual([
+      { file: "tests/setup.test.ts", message: "first: setup cause" },
+      { file: "tests/setup.test.ts", message: "second: after all of second", afterFailure: true },
+      { file: "tests/setup.test.ts", message: "third: after all of third" },
+    ]);
+    // N-2: an unhandled error as Vitest serializes it (a plain object with its file and running test).
+    expect(unhandledError("/apps/one", { message: "boom", stack: "Error: boom\n    at x", VITEST_TEST_PATH: "/apps/one/tests/a.test.ts", VITEST_TEST_NAME: "fails" })).toEqual({
+      file: "tests/a.test.ts",
+      message: "boom",
+      full: "Error: boom\n    at x",
+      test: "fails",
+    });
+    expect(unhandledError("/apps/one", { message: "late" })).toEqual({ file: "(test run)", message: "late", full: "late" });
+    expect(unhandledError("/apps/one", "plain")).toEqual({ file: "(test run)", message: "plain", full: "plain" });
     const log = errorLog("/apps/one", files, []);
     expect(log).toContain("tests/slow.test.ts > times out");
     expect(log).toContain("t.dispose failed: connection terminated");
