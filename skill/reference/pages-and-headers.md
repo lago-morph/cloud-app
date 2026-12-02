@@ -48,11 +48,36 @@ api.get("/hello", (c) => {
 
 <!-- section owner: WP-14 -->
 
-The framework adds no security headers to the page or its static files, and the app cannot set headers there (LIM-02). Headers you set on your own `/api` responses are sent as you set them.
+Every response gets these headers: `/api` and page routes, errors and 404s, `index.html` and every static file (locally in `dev` too):
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy-Report-Only` | `default-src 'self'`, plus the framework's file storage for uploads and previews, no plugins, no framing (`frame-ancestors 'none'`) |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+
+- **Report-only now, enforced later:** in 0.2.0-rc03 the policy only reports, and `X-Frame-Options: DENY` is not sent yet. A later 0.2.0 release candidate enforces both. Then the browser blocks third-party scripts, styles, images and fonts, inline `<script>`/`<style>` and `style="…"`, and framing by any site, until you allow them.
+- **Check now:** open the page with the browser console. Each `[Report Only]` message names something enforcement will block: allow it with `headers`, or remove it.
+- **A route's own header wins.** A header your handler sets is sent as set, and a policy it sets replaces the default policy.
+
+Change them with `headers` in `defineApp`: path patterns (exact, or a prefix ending in `/*`; `/*` is every path) to header values. `null` removes a default. Matching patterns apply in order and a later one wins. They apply to routes, the page and static files alike:
+
+```ts
+headers: {
+  "/*": { "Content-Security-Policy": "default-src 'self'; img-src 'self' https://images.example.com" },
+  "/embed/*": { "X-Frame-Options": "SAMEORIGIN" },
+  "/public/*": { "Referrer-Policy": null },
+},
+```
+
+- Your `Content-Security-Policy` replaces the default policy and is enforced at once. To try one first, set it as `Content-Security-Policy-Report-Only`.
+- Allowed: `Content-Security-Policy`, `Content-Security-Policy-Report-Only`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`, `Cross-Origin-Resource-Policy`, `X-Robots-Tag`.
+- `dev` and `deploy` stop with `CORE.MISCONFIGURED` for any other header: `Set-Cookie`, `Cache-Control`, `Content-Type`, `Location`, `Access-Control-*` and unknown names. They also stop for a pattern with `:`, `?`, `#`, spaces or a `*` that is not the final `/*`, for a value with a line break, and for more than 99 patterns. Do not add a `_headers` file to `public/`: the build writes it.
 
 ## Examples
 
 - [examples/endpoint-and-page.md](../examples/endpoint-and-page.md): the template's `index.html`, its page code and the endpoint it calls.
+- [examples/page-and-headers.md](../examples/page-and-headers.md): page routes outside `/api` and a `headers` entry, from the reference app.
 
 ## Stopping condition
 
