@@ -49,17 +49,36 @@ function generatedFrameworkSecrets(target: Target): readonly string[] {
   return target === "local" ? DEV_GENERATED_SECRETS : [FRAMEWORK_SECRETS.sessionKey];
 }
 
+/** What `secrets list` reports per secret, for `--json` (CLI-REQ-009): name, set or missing, and whose it is. Never a value. */
+export interface SecretsListRow {
+  readonly name: string;
+  readonly state: "set" | "missing";
+  readonly kind: "app" | "generated" | "framework";
+}
+
+export interface SecretsListInput {
+  readonly target: Target;
+  readonly stage: string;
+  readonly declared: readonly SecretDeclaration[];
+  readonly set: ReadonlySet<string> | null;
+}
+
+/** The report's rows in its order: app secrets in declaration order, then the generated framework secrets. */
+export function secretsListRows(input: SecretsListInput): SecretsListRow[] {
+  const generated = new Set(generatedSecrets(input.declared).map((g) => g.name));
+  const state = (name: string): SecretsListRow["state"] => (input.set?.has(name) === true ? "set" : "missing");
+  return [
+    ...declaredSecretNames(input.declared).map((name) => ({ name, state: state(name), kind: generated.has(name) ? ("generated" as const) : ("app" as const) })),
+    ...generatedFrameworkSecrets(input.target).map((name) => ({ name, state: state(name), kind: "framework" as const })),
+  ];
+}
+
 /**
  * The report: a heading, then one line per secret (`<name> <set|missing> <what it is>`), app
  * secrets first in declaration order. `set` holds the secret names the stage has (logical names),
  * or null when a cloud stage has no runtime yet. Names and lengths only, never a value.
  */
-export function secretsListReport(input: {
-  readonly target: Target;
-  readonly stage: string;
-  readonly declared: readonly SecretDeclaration[];
-  readonly set: ReadonlySet<string> | null;
-}): string[] {
+export function secretsListReport(input: SecretsListInput): string[] {
   const { target, stage } = input;
   const generator = target === "local" ? "dev" : "deploy";
   const lengths = new Map(generatedSecrets(input.declared).map((g) => [g.name, g.bytes]));

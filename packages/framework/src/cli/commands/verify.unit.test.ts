@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { captureIo } from "../io.test-support.js";
+import { jsonMode } from "../outcome.js";
+import { parseOutcome } from "../outcome.test-support.js";
 import { verifyCommand, type TestRun, type VerifyDeps } from "./verify.js";
 
 const passing: TestRun = { tests: [{ file: "tests/hello.test.ts", name: "says hello", state: "passed", errors: [] }], fileErrors: [] };
@@ -205,5 +207,32 @@ describe("verify (CLI-REQ-002)", () => {
     expect(await verifyCommand(deps({ runTests: async () => run }))([], io)).toBe(1);
     expect(io.out).toContain("  FAIL  tests/after-pass.test.ts (the file did not run)\n        afterAll failed\n");
     expect(io.out).not.toContain("more error");
+  });
+});
+
+describe("verify --json (CLI-REQ-009, PL-13; DEC-0950, DEC-0951)", () => {
+  async function verifyJson(d: VerifyDeps): Promise<{ code: number; err: string; outcome: Record<string, unknown> }> {
+    const io = captureIo("/apps/one");
+    const json = jsonMode(io);
+    const code = await verifyCommand(d)([], json.io);
+    json.emit("verify", code);
+    return { code, err: io.err, outcome: parseOutcome(io.out) };
+  }
+
+  it("a pass: status ok, nothing else; the human lines go to stderr", async () => {
+    const r = await verifyJson(deps());
+    expect(r.outcome).toEqual({ schema: "prototype-framework/command-outcome/1", command: "verify", status: "ok", exitCode: 0 });
+    expect(r.err).toContain("verify passed");
+  });
+
+  it("a failure: reason checks-failed, every failed check in order, the first as the step", async () => {
+    const r = await verifyJson(
+      deps({
+        migrationChecker: async () => [{ file: "migrations/sqlite/0001.sql", line: 1, column: 1, rule: "MIG.MISMATCH", message: "mismatch" }],
+        runTests: async (_dir, dialect) => (dialect === "postgres" ? { tests: [{ file: "tests/a.test.ts", name: "a", state: "failed", errors: ["boom"] }], fileErrors: [] } : passing),
+      }),
+    );
+    expect(r.code).toBe(1);
+    expect(r.outcome).toMatchObject({ status: "failed", reason: "checks-failed", step: "migration checker", failedSteps: ["migration checker", "tests (postgres)"] });
   });
 });
