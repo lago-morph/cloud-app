@@ -28,6 +28,7 @@ import { createTestApp, type TestApp, type TestAppOptions } from "@lago-morph/pr
 import { USER_AGENT, prerequisiteMissing, serverWindow, target, type TimeWindow } from "../../harness/index.js";
 import { expect } from "../../harness/playwright.js";
 import { copyApp, randomSuffix, removeDir, setSecret } from "./apps.js";
+import { describeFetchError, describeRecorded } from "./fetch-error.js";
 import { REPO_ROOT, startDev, type DevServer } from "./process.js";
 
 export const DEMO_BASE_URL_ENV = "COMPLIANCE_DEMO_BASE_URL";
@@ -254,7 +255,15 @@ export interface Recorded {
   readonly durationMs: number;
   /** This machine's clock when the response arrived (stands in for `date` when there is none). */
   readonly receivedAt: number;
+  /**
+   * Set when forwarding the request or reading its response threw (`status` is then 0): the
+   * error's name, message, cause and stack, without query strings, origins, cookies, tokens or
+   * bodies (fetch-error.ts).
+   */
+  readonly error?: string;
 }
+
+export { describeRecorded };
 
 /** The server-clock window of a recorded request (harness/server-time.ts): D − duration − 1 s to D + 1 s. */
 export function recordedWindow(r: Recorded): TimeWindow {
@@ -310,8 +319,8 @@ export class Recorder {
         const text = await response.text();
         recorder.done.push({ ...base, status: response.status(), response: (response.headers()["content-type"] ?? "").includes("json") ? text : "", ...(date === undefined ? {} : { date }), durationMs, receivedAt });
         await route.fulfill({ response, body: text }).catch(() => undefined);
-      } catch {
-        recorder.done.push({ ...base, status: 0, response: "", durationMs: performance.now() - started, receivedAt: Date.now() });
+      } catch (error) {
+        recorder.done.push({ ...base, status: 0, error: describeFetchError(error), response: "", durationMs: performance.now() - started, receivedAt: Date.now() });
         await route.abort().catch(() => undefined);
       } finally {
         recorder.open -= 1;
@@ -358,12 +367,13 @@ export async function record(page: Page, origin: string, action: () => Promise<v
 export function theMutation(recorded: readonly Recorded[], what: string): Recorded {
   const mutations = recorded.filter((r) => r.method !== "GET" && r.method !== "HEAD");
   expect(
-    mutations.map((m) => `${m.method} ${m.path} ${String(m.status)}`),
+    mutations.map(describeRecorded),
     `${what}: the page sent exactly one state-changing API request`,
   ).toHaveLength(1);
   const mutation = mutations[0] as Recorded;
-  expect(mutation.status, `${what}: ${mutation.method} ${mutation.path} succeeded`).toBeGreaterThanOrEqual(200);
-  expect(mutation.status, `${what}: ${mutation.method} ${mutation.path} succeeded`).toBeLessThan(300);
+  const message = `${what}: ${describeRecorded(mutation)} succeeded`;
+  expect(mutation.status, message).toBeGreaterThanOrEqual(200);
+  expect(mutation.status, message).toBeLessThan(300);
   return mutation;
 }
 
