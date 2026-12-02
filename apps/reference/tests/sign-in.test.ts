@@ -19,7 +19,10 @@ async function openAppVerified(): Promise<TestApp> {
   return t;
 }
 
-const me = async (t: TestApp) => ((await (await t.request("/api/ref/me")).json()) as { user: unknown }).user;
+async function me(t: TestApp): Promise<unknown> {
+  const body: { user: unknown } = await (await t.request("/api/ref/me")).json();
+  return body.user;
+}
 
 describe("app-verified sign-in routes (ROUTES.md, AUTH-REQ-012)", () => {
   it("sign up, sign in, see the user, sign out", async () => {
@@ -42,9 +45,11 @@ describe("app-verified sign-in routes (ROUTES.md, AUTH-REQ-012)", () => {
     const wrong = await t.request("/api/ref/signin", json("POST", { username: "boss", password: "nope-nope" }));
     const unknown = await t.request("/api/ref/signin", json("POST", { username: "nobody", password: "nope-nope" }));
     expect([wrong.status, unknown.status]).toEqual([401, 401]);
-    const messages = [((await wrong.json()) as { message: unknown }).message, ((await unknown.json()) as { message: unknown }).message];
-    expect(messages).toEqual(["wrong username or password", "wrong username or password"]);
-    expect((await (await t.request("/api/ref/signin", json("POST", { username: "boss", password: "password-1" }))).json()) as unknown).toEqual({ user: { level: "admin", id: "boss", displayName: null } });
+    const wrongBody: { message: unknown } = await wrong.json();
+    const unknownBody: { message: unknown } = await unknown.json();
+    expect([wrongBody.message, unknownBody.message]).toEqual(["wrong username or password", "wrong username or password"]);
+    const admin = await t.request("/api/ref/signin", json("POST", { username: "boss", password: "password-1" }));
+    expect(await admin.json()).toEqual({ user: { level: "admin", id: "boss", displayName: null } });
   });
 
   it("the app's lockout: after MAX_FAILURES wrong passwords the right one gets 429 until LOCK_MS has passed on the app's clock", async () => {
@@ -79,7 +84,8 @@ describe("app-verified sign-in routes (ROUTES.md, AUTH-REQ-012)", () => {
     await t.request("/api/ref/accounts", json("POST", { username: "ann", password: "password-1" }));
     const res = await t.request("/api/ref/signin", json("POST", { username: "ann", password: "password-1" }));
     expect(res.status).toBe(500);
-    expect(((await res.json()) as ErrorBody).error.code).toBe("CORE.MISCONFIGURED");
+    const body: ErrorBody = await res.json();
+    expect(body.error.code).toBe("CORE.MISCONFIGURED");
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 });

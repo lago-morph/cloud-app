@@ -19,16 +19,13 @@ const password = z.string().min(8).max(200);
 const signUpBody = z.object({ username, password, displayName: z.string().min(1).max(100).optional() });
 const signInBody = z.object({ username: z.string().max(64), password: z.string().max(200) });
 
-interface Account {
-  readonly salt: string;
-  readonly hash: string;
-  readonly displayName: string | null;
-}
+/** What the app stores per account (in KV, as JSON). */
+const accountRecord = z.object({ salt: z.string(), hash: z.string(), displayName: z.string().nullable() });
+type Account = z.infer<typeof accountRecord>;
 
-interface Lock {
-  readonly failures: number;
-  readonly until: number;
-}
+/** The app's lockout state per username (in KV, as JSON). */
+const lockRecord = z.object({ failures: z.number(), until: z.number() });
+type Lock = z.infer<typeof lockRecord>;
 
 /** What the sign-in check reads of a request context. */
 type C = { readonly var: Env["Variables"] };
@@ -67,10 +64,10 @@ const DUMMY: Account = { salt: "reference-dummy-salt", hash: "", displayName: nu
 async function verifyAndSignIn(c: C, name: string, secret: string): Promise<LoggedInUser> {
   const now = c.var.clock.now();
   const lockText = await c.var.kv.get(lockKey(name));
-  const lock: Lock = lockText === null ? { failures: 0, until: 0 } : (JSON.parse(lockText) as Lock);
+  const lock: Lock = lockText === null ? { failures: 0, until: 0 } : lockRecord.parse(JSON.parse(lockText));
   if (lock.until > now) throw new AppError(429, { message: "too many failed sign-ins; try again later" });
   const stored = await c.var.kv.get(accountKey(name));
-  const account = stored === null ? DUMMY : (JSON.parse(stored) as Account);
+  const account = stored === null ? DUMMY : accountRecord.parse(JSON.parse(stored));
   const computed = await hash(secret, account.salt);
   if (stored === null || !sameText(computed, account.hash)) {
     const failures = lock.failures + 1;

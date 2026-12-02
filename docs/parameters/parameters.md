@@ -78,6 +78,8 @@ Categories (see [CONVENTIONS.md §5](../CONVENTIONS.md)):
 | PAR-425 | Role refresh interval | 300 seconds | ai-proposed | `ROLE_REFRESH_INTERVAL_SECONDS`. A confirmed level is used without asking the auth app for up to and including 300 s; at 301 s it is read again (DEC-0668; plan-v0.2.0 §4.1 step 5). |
 | PAR-426 | Role refresh retries | 2 | ai-proposed | `ROLE_REFRESH_RETRIES`, so at most three reads per request (DEC-0669). |
 | PAR-427 | Delay before each role-refresh retry | 200 ms | ai-proposed | `ROLE_REFRESH_RETRY_DELAY_MS`, so a failed refresh adds at most 400 ms of waiting to that request (DEC-0669). |
+| PAR-544 | Longest user ID an app hands to `c.var.session.signIn` | 128 characters | ai-proposed | `SIGN_IN_ID_MAX`. Letters, digits and `. _ : @ + -`, starting with a letter or digit, so an ID is safe in a cookie, a log line, a KV key or a file name (AUTH-REQ-012, DEC-0935). |
+| PAR-545 | Longest display name an app hands to `c.var.session.signIn` | 100 UTF-16 code units | ai-proposed | `SIGN_IN_DISPLAY_NAME_MAX`. No control characters; it travels in every session cookie, which must stay well under the browser's 4,096-byte cookie limit (DEC-0935). |
 
 ## Password login provider and mail
 
