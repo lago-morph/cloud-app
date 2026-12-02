@@ -3,7 +3,7 @@
  * with `ACCOUNT_SETUP_VERSION` raised, `setup-account` through `cloudflareOperations` writes it to
  * the setup record. No Cloudflare call: the API is a stubbed `fetch` over the fake account.
  */
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -37,5 +37,19 @@ describe("cloudflareOperations", () => {
     const io = captureIo();
     expect((await runSetupAccount(ops, io)).status).toBe(0);
     expect((await readSetupRecord(cloud.api, ACCOUNT))?.setupVersion).toBe(7);
+  });
+
+  it("reads the stage's custom domains from its values file (framework.domains, DEC-0942); a stage without them, or without the file, has none", async () => {
+    const cloud = FakeCloud.withSharedResources();
+    const appDir = mkdtempSync(join(tmpdir(), "ops-"));
+    mkdirSync(join(appDir, "config", "cloudflare"), { recursive: true });
+    writeFileSync(join(appDir, "config", "cloudflare", "prod.json"), JSON.stringify({ values: {}, framework: { domains: { hostnames: ["app.nozone.example"], canonical: "app.nozone.example" } } }));
+    writeFileSync(join(appDir, "config", "cloudflare", "test.json"), JSON.stringify({ values: {}, framework: {} }));
+    const env = { CLOUDFLARE_API_TOKEN: "fake-token", CLOUDFLARE_ACCOUNT_ID: ACCOUNT };
+    const ops = cloudflareOperations({ env, fetch: fetchOver(cloud), requireCredentials: true })({ appDir, target: "cloudflare" });
+    expect((await ops.preflight({ app: "notes", stage: "prod" })).join("\n")).toContain("custom domain app.nozone.example: no zone of this Cloudflare account holds it");
+    expect((await ops.preflight({ app: "notes", stage: "test-abc" })).join("\n")).not.toContain("custom domain");
+    expect((await ops.preflight({ app: "notes", stage: "staging" })).join("\n")).not.toContain("custom domain");
+    expect(cloud.requests.filter((r) => r.startsWith("GET /zones")).every((r) => r.includes("nozone.example"))).toBe(true);
   });
 });

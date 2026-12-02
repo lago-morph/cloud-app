@@ -1,6 +1,6 @@
 # What the framework does not do
 
-Read this when you plan an app, before you build it, especially one built to an existing specification (fixed URLs, its own sign-in, set response headers, timed jobs, its own domain), or when a requirement seems to need something the references do not describe. Each entry says what the framework cannot do, what to do instead, and whether that will change.
+Read this when you plan an app, before you build it, especially one built to an existing specification (fixed URLs, its own sign-in, set response headers, timed jobs), or when a requirement seems to need something the references do not describe. Each entry says what the framework cannot do, what to do instead, and whether that will change.
 
 **When a requirement hits a limit**, tell the user before you build it, so they can decide early. If you are already building, it is a blocked requirement: add an entry to `FRAMEWORK-ISSUE.md` naming the limit's ID, then follow hard rules 6 and 7 in `SKILL.md`. Only the owner may approve an adapted outcome (the app does something close to the requirement instead); never adapt a requirement yourself.
 
@@ -18,16 +18,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 - **Cannot:** run app code on a timer (cron); code runs only when a request arrives.
 - **Instead:** do the work when a request arrives; work that must run with no request is a blocked requirement.
-- **Status:** planned for 0.2.0.
-
-## LIM-07 No custom domains
-
-<!-- limit: LIM-07 · removed-by: WP-16 · decisions: DEC-0942..DEC-0949 -->
-
-- **Cannot:** serve a stage on your own domain; a stage's address is `https://<app>-<stage>.<subdomain>.workers.dev` ([deploying.md](deploying.md)).
-- **Instead:** use the stage's `workers.dev` address; a required domain is a blocked requirement.
-- **Status:** planned for 0.2.0.
-
 - **Status:** planned for 0.2.0.
 
 ## LIM-11 No fakes for outside services

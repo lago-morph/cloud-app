@@ -17,8 +17,31 @@ export interface StageConfigFile {
   readonly framework: {
     /** The framework's own email: only the sender's display name (MAIL-REQ-003, DEC-0514). */
     readonly email?: { readonly senderName?: string };
+    /**
+     * The stage's custom domains (PL-15, DEC-0942): Worker custom domains `deploy` attaches, and
+     * the one whose `https://` origin is the stage's public origin. Cloud stages only.
+     */
+    readonly domains?: StageDomains;
   };
 }
+
+/** `framework.domains` (DEC-0942): each hostname once, the canonical one of them. */
+export interface StageDomains {
+  readonly hostnames: readonly string[];
+  readonly canonical: string;
+}
+
+/** PAR-548: the most custom domains one stage may declare. */
+export const DOMAINS_MAX = 10;
+
+/**
+ * The contract's hostname pattern (DEC-0942): lower-case letters, digits and dashes in labels of
+ * 1–63 characters, no dash at a label's ends, at least two labels, the last starting with a
+ * letter (so no IP address); no wildcard, port, scheme or trailing dot. At most 253 characters.
+ */
+export const HOSTNAME_PATTERN = "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$";
+const HOSTNAME = new RegExp(HOSTNAME_PATTERN);
+const HOSTNAME_RULE = "must be a lower-case hostname such as app.example.com (letters, digits and dashes; no scheme, port, wildcard or trailing dot)";
 
 const value = z.union([z.string(), z.number().int(), z.boolean(), z.array(z.string())], {
   error: "must be a string, an integer, a boolean, or a list of strings",
@@ -40,6 +63,23 @@ const stageConfig = z.strictObject({
           .optional(),
       })
       .optional(),
+    domains: z
+      .strictObject({
+        hostnames: z
+          .array(z.string().max(253, HOSTNAME_RULE).regex(HOSTNAME, HOSTNAME_RULE).refine((h) => !h.endsWith(".workers.dev") && h !== "workers.dev", "is a workers.dev address, which every stage already has; list only your own domains"))
+          .min(1, "must list at least one hostname")
+          .max(DOMAINS_MAX, `must list at most ${String(DOMAINS_MAX)} hostnames (PAR-548)`),
+        canonical: z.string(),
+      })
+      .superRefine((d, ctx) => {
+        const seen = new Set<string>();
+        for (const h of d.hostnames) {
+          if (seen.has(h)) ctx.addIssue({ code: "custom", path: ["hostnames"], message: `lists "${h}" more than once` });
+          seen.add(h);
+        }
+        if (!d.hostnames.includes(d.canonical)) ctx.addIssue({ code: "custom", path: ["canonical"], message: "canonical must be one of framework.domains.hostnames" });
+      })
+      .optional(),
   }),
 });
 
@@ -59,11 +99,12 @@ export function parseStageConfig(text: string, file: string): StageConfigFile {
   }
   const result = stageConfig.safeParse(data);
   if (!result.success) throw invalid(file, result.error.issues.flatMap(describeIssue));
-  const { email } = result.data.framework;
+  const { email, domains } = result.data.framework;
   return {
     values: result.data.values,
     framework: {
       ...(email === undefined ? {} : { email: email.senderName === undefined ? {} : { senderName: email.senderName } }),
+      ...(domains === undefined ? {} : { domains: { hostnames: [...domains.hostnames], canonical: domains.canonical } }),
     },
   };
 }

@@ -63,6 +63,14 @@ function files(dir: string, prefix = ""): string[] {
   return out.sort();
 }
 
+/**
+ * The template's files a new app gets: its committed content, without the local state a run of
+ * `dev`, `verify` or a build leaves in `apps/template` (git-ignored there, and never copied by the
+ * starter: `SKIP` in create-prototype-app's `lib/create.mjs`). Root cause 2026-12-02-starter-force-keep-template-local-state.
+ */
+const LOCAL_STATE = new Set(["node_modules", "dist", ".framework", ".wrangler", ".logs", ".dev.vars", "test-results", "playwright-report", "blob-report"]);
+const templateFiles = (): string[] => files(TEMPLATE).filter((rel) => !rel.split("/").some((part) => LOCAL_STATE.has(part)));
+
 /** The paths the output lists under its "Kept … existing file(s)" line. */
 function listedSkipped(stdout: string): string[] {
   const lines = stdout.split("\n");
@@ -107,7 +115,7 @@ if (isLocal()) {
         expect(r.status, r.out).toBe(0);
         for (const [rel, content] of Object.entries(USER_FILES)) expect(readFileSync(join(dir, rel), "utf8"), rel).toBe(content);
         const have = files(dir);
-        for (const rel of files(TEMPLATE)) expect(have, rel).toContain(rel);
+        for (const rel of templateFiles()) expect(have, rel).toContain(rel);
         expect(readFileSync(join(dir, "src", "server", "routes", "notes.ts"), "utf8")).toBe(readFileSync(join(TEMPLATE, "src", "server", "routes", "notes.ts"), "utf8"));
         // Every skipped file is listed, and no file that was added.
         const listed = listedSkipped(r.stdout);
