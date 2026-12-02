@@ -111,6 +111,9 @@ export interface TestApp {
    * ticket's `url`, with `fetch`.
    * In-process, a request comes from the client address 127.0.0.1 unless `init` sets the
    * `CF-Connecting-IP` header, so login rate limits apply per test client.
+   * Page routes outside `/api` answer as on a stage. In-process there is no built client: a
+   * request the app's fallback gives the client page gets a stand-in HTML page (200,
+   * `text/html`), and an unclaimed path the fallback does not cover gets 404.
    */
   request(path: string, init?: RequestInit): Promise<Response>;
   /**

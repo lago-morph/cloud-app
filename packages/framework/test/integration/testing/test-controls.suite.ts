@@ -18,7 +18,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Hono } from "hono";
 import { tag } from "../../../../../tests/support/tags.js";
 import { defineApp, defineTable, id, newId, ref, text, type Column } from "../../../src/index.js";
-import { createTestApp, type TestApp } from "../../../src/testing/index.js";
+import type { TestApp } from "../../../src/testing/index.js";
+import { createTestAppWithInternals } from "../../../src/testing/test-app.js";
 import type { RuntimeEnv } from "../../../src/core/assemble.js";
 import { createMovableClock } from "../../../src/targets/local/clock.js";
 import { registerTestControls } from "../../../src/targets/local/test-controls.js";
@@ -38,7 +39,6 @@ const app = defineApp({
   secrets: [],
   tables,
   routes: (api) => {
-    registerTestControls(api as unknown as Hono<RuntimeEnv>, { clock, tables });
     api.get("/now", (c) => c.json({ now: c.var.clock.now() }));
     api.get("/me", (c) => c.json(c.var.user));
     api.post("/fill", async (c) => {
@@ -71,9 +71,13 @@ export function defineTestControlsSuite(dialect: Dialect): void {
   const apps: TestApp[] = [];
   afterEach(async () => {
     await Promise.all(apps.splice(0).map((a) => a.dispose()));
+    // One clock is shared by the suite's test apps (the controls' clock): back to real time after each test.
+    clock.useRealTime();
   }, HOOK);
   const open = async (): Promise<TestApp> => {
-    const a = await createTestApp(app);
+    // The controls are framework routes, as in the local entry (app routes under /api/__framework/
+    // are refused, DEC-0831); the test app's clock is the controls' clock.
+    const a = await createTestAppWithInternals(app, {}, { clock, frameworkRoutes: (api: Hono<RuntimeEnv>) => registerTestControls(api, { clock, tables }) });
     apps.push(a);
     return a;
   };

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AnyD1Database } from "drizzle-orm/d1";
+import type { Hono } from "hono";
 import type { RuntimeEnv } from "../core/assemble.js";
 import { createDeployment } from "../core/identity.js";
 import type { DefinedApp } from "../core/public.js";
@@ -46,7 +47,7 @@ import { createLocalTicketIssuer } from "../files/local/tickets.js";
 import { registerLocalTransferRoute } from "../files/local/route.js";
 import { assembleStage } from "../targets/stage.js";
 import { startPlatformProxy } from "../targets/local/platform-proxy.js";
-import { createMovableClock } from "../targets/local/clock.js";
+import { createMovableClock, type MovableClock } from "../targets/local/clock.js";
 import { TEST_CONTROLS_PREFIX } from "../targets/local/test-controls.js";
 
 /** Options for `createTestApp` (testing.d.ts). */
@@ -146,6 +147,9 @@ type RoleChanger = (userId: string, role: Role, change: "grant" | "revoke") => P
 
 /** The test app's public origin: state-changing requests carry it in `Origin`. */
 export const TEST_APP_ORIGIN = "http://localhost:8787";
+
+/** What the in-process test app answers where a deployed stage serves the client's `index.html` (DEC-0831): it has no built client. */
+export const TEST_CLIENT_PAGE = "<!doctype html><title>client page (test app stand-in)</title>\n";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -344,7 +348,26 @@ function testApp(shared: Shared, user: CurrentUser | undefined): TestApp {
   return self;
 }
 
+/**
+ * Framework-internal additions to a test app, for the framework's own tests only (not on
+ * `./testing`): the movable clock to use as `TestApp.clock`, and further framework routes under
+ * `/api` (the local test controls, which WP-02's route reservation refuses as app routes).
+ */
+export interface TestAppInternals {
+  readonly clock?: MovableClock;
+  readonly frameworkRoutes?: (api: Hono<RuntimeEnv>) => void;
+}
+
 export async function createTestApp<C extends ConfigDeclaration, S extends string>(app: DefinedApp<C, S>, options: TestAppOptions = {}): Promise<TestApp> {
+  return createTestAppWithInternals(app, options, {});
+}
+
+/** `createTestApp` with `TestAppInternals` (framework tests only). */
+export async function createTestAppWithInternals<C extends ConfigDeclaration, S extends string>(
+  app: DefinedApp<C, S>,
+  options: TestAppOptions,
+  internals: TestAppInternals,
+): Promise<TestApp> {
   const defined = app as unknown as DefinedApp<ConfigDeclaration, string>;
   const deployment = createDeployment({ app: defined.definition.name, stage: "local", target: "local" });
   checkSecretDeclarations(defined.definition.secrets);
@@ -397,7 +420,7 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
 
   const stubProvider = stub ? createStubLoginProvider() : undefined;
   // The test clock (DEC-0673, DEC-0878): c.var.clock, AUTH and the fake auth app read it; a retry delay moves it.
-  const movable = createMovableClock();
+  const movable = internals.clock ?? createMovableClock();
   const clock: TestClock = { now: () => movable.now(), advance: (ms) => movable.advance(ms), set: (time) => movable.set(time) };
   const authApp = authAppLogin ? createFakeAuthAppBinding({ now: clock.now }) : undefined;
   const authAppId = `${deployment.app}-${deployment.stage}`;
@@ -418,6 +441,7 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
     resolved,
     sink,
     publicOrigin: () => TEST_APP_ORIGIN,
+    clientPage: () => new Response(TEST_CLIENT_PAGE, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }),
     sql: (_env, log) =>
       pg === undefined
         ? { sql: sqliteDb(proxy.env.DB, { unavailable: sqlUnavailable(), log }), kv: sqliteDb(proxy.env.DB, { unavailable: kvUnavailable() }) }
@@ -442,7 +466,10 @@ export async function createTestApp<C extends ConfigDeclaration, S extends strin
       : authApp !== undefined
         ? { provider: createAuthAppProvider({ binding: authApp, app: authAppId, authAppOrigin: TEST_AUTH_APP_ORIGIN }) }
         : { mock: createAuthMock({ fixedUser: (c) => fixed.get(c.req.raw) }) }),
-    routes: (api) => registerLocalTransferRoute(api, { key: ticketKey }),
+    routes: (api) => {
+      registerLocalTransferRoute(api, { key: ticketKey });
+      internals.frameworkRoutes?.(api);
+    },
   });
 
   const shared: Shared = {

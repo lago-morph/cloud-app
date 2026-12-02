@@ -20,10 +20,11 @@ import { LOCAL_FRAMEWORK_SECRETS, LOCAL_TICKET_KEY } from "../../secrets/local-n
 import { LOCAL_COOKIES } from "../../auth/local-cookies.js";
 import { createLocalTicketIssuer } from "../../files/local/tickets.js";
 import { registerLocalTransferRoute } from "../../files/local/route.js";
-import { workerPublicOrigin, workerSecretValues, workerSql, workerStore, type WorkerHandler } from "../cloudflare/bindings.js";
+import { BINDINGS, workerPublicOrigin, workerSecretValues, workerSql, workerStore, type WorkerHandler } from "../cloudflare/bindings.js";
 import { assembleStage } from "../stage.js";
 import { createMovableClock } from "./clock.js";
 import { registerTestControls, TEST_CONTROLS_PREFIX } from "./test-controls.js";
+import { LOCAL_CLIENT_PAGE_HEADER, onPublicOrigin } from "./client-page.js";
 
 export type { WorkerHandler } from "../cloudflare/bindings.js";
 
@@ -52,6 +53,12 @@ export function createLocalWorker<C extends ConfigDeclaration, S extends string>
       registerLocalTransferRoute(api, { key: ticketKey });
       registerTestControls(api, { clock, tables: app.definition.tables });
     },
+    clientPage: () => new Response(null, { status: 200, headers: { [LOCAL_CLIENT_PAGE_HEADER]: "1" } }),
   });
-  return { fetch: (request, env, ctx) => hono.fetch(request, env, ctx as never) };
+  return {
+    fetch: (request, env, ctx) => {
+      const origin = env[BINDINGS.publicOrigin];
+      return hono.fetch(onPublicOrigin(request, typeof origin === "string" ? origin : undefined), env, ctx as never);
+    },
+  };
 }

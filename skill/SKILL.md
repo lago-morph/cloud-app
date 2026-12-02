@@ -33,14 +33,11 @@ Read this page, then only the references your task needs (task map below).
 
 Check your requirements against these before you build; each entry in [limits.md](reference/limits.md) says what to do instead.
 
-- LIM-01 App routes only under `/api`.
 - LIM-02 No security headers on the page; page headers can't be set.
 - LIM-03 Only Cloudflare-account members sign in; sign-in can't be turned off.
-- LIM-04 Four error codes; the browser reads only the error envelope.
 - LIM-05 No generated app secrets or secret list.
 - LIM-06 No scheduled jobs.
 - LIM-07 No custom domains.
-- LIM-08 App code can't read its public address.
 - LIM-11 No fakes for outside services.
 - LIM-13 No stage contract description.
 - LIM-14 App names have no dashes (permanent).
@@ -60,7 +57,7 @@ On "set up Cloudflare", "continue prototype setup" or "continue setup", run `npm
 | Start a new app; run it locally | [local-development.md](reference/local-development.md) |
 | What the framework cannot do | [limits.md](reference/limits.md) |
 | A page or route outside `/api`; page and static-file headers | [pages-and-headers.md](reference/pages-and-headers.md) |
-| Add an endpoint (route, validation, error codes, browser call) | [http-and-validation.md](reference/http-and-validation.md), then the capability it uses |
+| Add an endpoint (route, validation, error codes and bodies, browser call) | [http-and-validation.md](reference/http-and-validation.md), then the capability it uses |
 | Store data | Records you query: [sql-and-migrations.md](reference/sql-and-migrations.md). Small values by key: [kv.md](reference/kv.md) |
 | Change a table (migration) | [sql-and-migrations.md](reference/sql-and-migrations.md) |
 | Handle files (upload, download) | [files.md](reference/files.md) |

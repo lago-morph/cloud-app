@@ -37,12 +37,13 @@ Local URLs MUST use the hostname `localhost`. Local dev servers MUST listen on t
 
 ## 2. Design
 
-`dev` (CLI) starts Vite with a proxy for `/api`, then Wrangler (PAR-101) with the generated local entry point; each binds a loopback port itself and `dev` reads the real port back (DEC-0417). It applies pending migrations, generates missing development-only secrets, captures log lines into `.logs/`, and captures the mail sender's marked lines into `.mail/<timestamp>-<id>.json` (MAIL §2). When stopped, it stops both processes. Local state lives in `.wrangler/` (Wrangler's own) and `.logs/`. The Postgres harness is PGlite (PAR-107), used by the test runner in-process. The dialect is fixed for each test-runner process, so `verify` runs the suite once per dialect.
+`dev` (CLI) starts Vite with a proxy for `/api` (and, since DEC-0831, a forwarder for every other path Vite does not serve, so page routes and the client-page fallback behave as on Cloudflare), then Wrangler (PAR-101) with the generated local entry point; each binds a loopback port itself and `dev` reads the real port back (DEC-0417). It applies pending migrations, generates missing development-only secrets, captures log lines into `.logs/`, and captures the mail sender's marked lines into `.mail/<timestamp>-<id>.json` (MAIL §2). When stopped, it stops both processes. Local state lives in `.wrangler/` (Wrangler's own) and `.logs/`. The Postgres harness is PGlite (PAR-107), used by the test runner in-process. The dialect is fixed for each test-runner process, so `verify` runs the suite once per dialect.
 
 The local target uses the Cloudflare adapters wherever possible (DEC-0039), with these local-only differences:
 - the mock beside the password provider, whose mail is captured (MAIL);
 - same-origin file transfers (FILES);
-- log capture through the CLI (LOG).
+- log capture through the CLI (LOG);
+- the request URL: the local Worker rewrites each request's URL onto `FRAMEWORK_PUBLIC_ORIGIN` (`http://localhost:<port>` of `dev`), so app code sees the origin the browser uses, as on a deployed stage (DEC-0830).
 
 **Build output.** `build --target <t> --stage <s>` (`src/build/`) loads `src/app.ts` (its default export, or the export `app`), checks the declared secret names, fixes the deployment identity, resolves the stage's values file and writes everything under `.framework/<target>/`, replacing what was there: `config.mjs` (the embedded resolved configuration), `entry.mjs` (the generated entry point, importing the app module, `config.mjs` and `<package>/targets/<target>`), and `worker.js` (the esbuild bundle of the entry). The local target also gets `wrangler.jsonc` for `dev`: `main: "worker.js"`, local D1 bound as `DB`, local R2 as `FILES` (DEC-0188, DEC-0190). Only a Cloudflare test-stage entry imports the authentication mock; production entries do not, and framework modules are bundled as side-effect free, so the mock module is not in their bundles (DEC-0189).
 
