@@ -103,3 +103,22 @@ entry only adds. cli.md's `doctor` bullet matches the code. DEC-0976's "Stricter
 ## For the next check
 
 Fix B-1 with a red test first. Then every suite in (a) and (b) must be green unchanged.
+
+---
+
+# Re-evaluation (head `49be7662`)
+
+- **Commits reviewed:** `90cf6622` (red test for B-1, tests pinning N-1), `49be7662` (fix, DEC-0976 text).
+- **Runs** (`node:22.22.0-bookworm`): `vitest.unit.config.ts packages/framework/src/cli` plus `provision/cloudflare/sst.unit.test.ts`: 47 files, 602 tests, green. `tsc --noEmit` and eslint on the changed files: clean.
+
+## Verdict: PASS (B-1 resolved; N-1 resolved; N-2 to N-5 stand, non-blocking)
+
+| Check | Result |
+|---|---|
+| **B-1** a query value holding `;` | **Resolved.** `urlSecrets` now takes pairs from both the `[&;#]` split (WP-18's) and the `&`-only split up to `#` (WP-17's), so the whole value is registered as well as its parts. The same differential check against `origin/main`'s WP-17 module, on the dispatch path, now shows no regression on 9 `;` variants: non-URL and URL values; `;` before a later `=`; `%3B` beside a raw `;`; a URL inside a sentence (cut at a space); several `;`; `#` before `?` in a non-URL value; `+` in the value; the JSON-escaped and percent-encoded forms. One case is now stricter than WP-17 (the `+`-decoded form of a value with `;`) |
+| Red test real | Reverting the fix to the `[&;#]` split alone fails only the new B-1 test |
+| **N-1** pins | Removing the cut at the first white space fails the new N-1 test. Letting the userinfo rule cross `"` fails the strengthened JSON test (a URL with no path). Both rules are now pinned |
+| Rule 8 | Tests are only added. The existing JSON-validity test gains one assertion (strengthened). No once-green assertion changed |
+| DEC-0976 | Only its own entry changes: the `;` rule moves out of the undeclared gap and into "Stricter wins", and its Tests bullet names the new tests. The remaining less-strict places are still the three declared ones: under 8 characters and path-named variables (compared with stop), and the userinfo rule not crossing `"` (compared with WP-18) |
+
+N-2 to N-5 stand as written above.
