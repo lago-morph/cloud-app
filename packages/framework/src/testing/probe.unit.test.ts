@@ -231,3 +231,48 @@ describe("evaluator: probe client edge cases", () => {
     expect(calls.map((c) => c?.method)).toEqual(["GET", "HEAD"]);
   });
 });
+
+/**
+ * Method-override headers are refused (WP-12 evaluation N-5, bead ca-cvw.40, DEC-0975): a GET
+ * carrying one could become a write on an app that installs method-override middleware. Edge
+ * cases: each of the three common names (`X-HTTP-Method-Override`, `X-HTTP-Method`,
+ * `X-Method-Override`) in any case, given as a record, a `Headers` object or tuples, with any value
+ * (`GET` too, and empty); on HEAD as on GET; on a stage and in-process; nothing is sent; other
+ * headers still go. Not applicable: boundaries, paging, time, concurrency (no state).
+ */
+describe("probe client refuses method-override headers (N-5)", () => {
+  const names = ["X-HTTP-Method-Override", "x-http-method", "X-METHOD-OVERRIDE"];
+  for (const name of names) {
+    it(`refuses ${name} on a stage before anything is sent`, async () => {
+      const { sent, fetch } = recorder();
+      const probe = probeClientWith(PROD, fetch);
+      await expect(probe.request("/api/notes", { headers: { [name]: "DELETE" } })).rejects.toThrow(
+        new RegExp(`GET /api/notes refused: .*${name.toLowerCase()}`),
+      );
+      await expect(probe.request("/api/notes", { method: "HEAD", headers: new Headers({ [name]: "GET" }) })).rejects.toThrow(/HEAD \/api\/notes refused/);
+      await expect(probe.request("/api/notes", { headers: [["accept", "*/*"], [name, ""]] })).rejects.toThrow(/refused/);
+      expect(sent).toEqual([]);
+    });
+  }
+
+  it("in-process: refuses a method-override header before the test app sees it", async () => {
+    const calls: (RequestInit | undefined)[] = [];
+    const app = {
+      request: (_path: string, init?: RequestInit) => {
+        calls.push(init);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    } as unknown as TestApp;
+    const probe = probeTestApp(app);
+    for (const name of names) {
+      await expect(probe.request("/api/notes", { headers: { [name]: "POST" } })).rejects.toThrow(/refused/);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("still sends other headers", async () => {
+    const { sent, fetch } = recorder();
+    await probeClientWith(PROD, fetch).request("/api/hello", { headers: { accept: "application/json", "x-request-id": "r1" } });
+    expect(new Headers(sent[0]?.init.headers).get("x-request-id")).toBe("r1");
+  });
+});

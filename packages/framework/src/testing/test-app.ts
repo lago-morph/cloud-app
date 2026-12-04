@@ -284,6 +284,17 @@ async function changeRole(shared: Shared, userId: string, role: Role, change: "g
   if (!(await shared.changeRole(userId, role, change))) throw new Error(`${name}: no account has the user ID ${JSON.stringify(userId)}`);
 }
 
+/** How each test app made here is signed in, read at the time of asking (`signedInAs`). */
+const signedIn = new WeakMap<TestApp, () => string | undefined>();
+
+/**
+ * How `app` is signed in now, or `undefined` when it is anonymous (or not made by `createTestApp`).
+ * Framework-internal (not on `./testing`): `probeTestApp` refuses a signed-in test app (DEC-0975).
+ */
+export function signedInAs(app: TestApp): string | undefined {
+  return signedIn.get(app)?.();
+}
+
 function testApp(shared: Shared, user: CurrentUser | undefined): TestApp {
   const self: TestApp = {
     async request(path, init = {}) {
@@ -375,6 +386,11 @@ function testApp(shared: Shared, user: CurrentUser | undefined): TestApp {
     },
     dispose: () => shared.dispose(),
   };
+  signedIn.set(self, () => {
+    if (user !== undefined && user.level !== "anonymous") return `as ${user.level} (as() or the user option)`;
+    if (shared.session !== undefined) return "with a session (a login)";
+    return undefined;
+  });
   return self;
 }
 
