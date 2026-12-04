@@ -158,3 +158,26 @@ the record is the evidence that it is a writer of a folder other files read duri
 Conclusion: the same cause as above (a test file writing a shared folder that other files read
 while they run), a different folder. The `test-was-wrong` reason for `create.offline.test.ts` rests
 on this addendum.
+
+## Addendum: the apps' `verify` run in place (`tests/skill/examples.test.ts`), same class (ca-cvw.48)
+
+Added 2026-12-04 for the ca-cvw.46 evaluation's N-1. No failure was observed from this writer; this
+is the evidence that it is one.
+
+- **The writer.** `tests/skill/examples.test.ts` (SKILL-AC-004) ran
+  `npm --workspace apps/<app> run verify` for `apps/template` and `apps/reference`, in place, in the
+  parallel Vitest integration run (`vitest.integration.config.ts` includes `tests/skill/**`).
+- **Red check, on this host, 2026-12-04** (branch `rc03/test-isolation-followups`, both apps clean
+  before): the test was given a before/after snapshot of every path under `apps/<app>` (inode, size,
+  mtime) around the unchanged in-place run. Both `verify` runs exited 0 and both tests failed on the
+  snapshot: `apps/template` had 54 paths added or changed, `apps/reference` 4 (`+ .framework/` first).
+  Left behind: `apps/template/{.dev.vars,.framework,.logs,.wrangler,test-results,node_modules/.vite}`
+  and `apps/reference/{.framework,node_modules/.vite}`.
+- **The readers in the same run.** Other files copy these folders while this one runs
+  (`example-pages.test.ts`, `scratchCopy` in `tests/compliance/criteria/core/support/processes.ts`);
+  their skip lists did not name `.mail`, `playwright-report` or `blob-report`. A `.dev.vars` in
+  `apps/template` is the SKILL-AC-009 hazard.
+- **The fix.** Each `verify` runs in a scratch copy (`scratchAppCopy` in `tests/skill/support.ts`,
+  the committed files with the repository's `node_modules` linked in); the snapshot check stays, and
+  a positive control requires the copy's own `.framework/`. The copy helpers' skip lists now include
+  `.mail`, `playwright-report` and `blob-report`.

@@ -6,7 +6,8 @@
  * Small Markdown readers: relative links, H2 sections, numbered list items, table rows and
  * fenced code blocks with the line just before each.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,6 +36,25 @@ export const SKILL_ONLY_REFERENCES = ["limits.md", "pages-and-headers.md", "sche
 export const PAR_070_ROUTER_BYTES = 10_000;
 export const PAR_071_REFERENCE_BYTES = 12_000;
 export const PAR_072_EXAMPLE_BYTES = 20_000;
+
+/**
+ * An app's local state, build output and dependencies (its `.gitignore`, plus `validation`): what
+ * `dev`, `verify` and Playwright write, which a scratch copy never takes over.
+ */
+export const APP_LOCAL_STATE: ReadonlySet<string> = new Set(["node_modules", "dist", ".framework", ".wrangler", ".logs", ".mail", ".dev.vars", ".env.cloudflare", "test-results", "playwright-report", "blob-report", "validation"]);
+
+/**
+ * Copies the app at `appDir` (committed content only) to `<new temp dir>/app`, with the repository's
+ * node_modules linked in, so a command run there writes its state in the copy and never in the
+ * repository, which other test files read in the same run. Returns the temp dir and the copy.
+ */
+export function scratchAppCopy(appDir: string, label: string): { readonly scratch: string; readonly appDir: string } {
+  const scratch = mkdtempSync(join(tmpdir(), `${label}-`));
+  const copy = join(scratch, "app");
+  cpSync(appDir, copy, { recursive: true, filter: (src) => !APP_LOCAL_STATE.has(src.slice(appDir.length + 1).split(sep)[0] ?? "") });
+  symlinkSync(join(REPO_ROOT, "node_modules"), join(copy, "node_modules"), "dir");
+  return { scratch, appDir: copy };
+}
 
 /** The Markdown files directly in `dir`, as absolute paths, sorted. */
 export function markdownFiles(dir: string): string[] {

@@ -101,7 +101,7 @@ export interface ScratchApp {
 }
 
 /** Generated, local-state and dependency directories that a copy never takes over. */
-const NOT_COPIED = new Set(["node_modules", ".framework", ".wrangler", ".logs", ".dev.vars", "test-results", "validation"]);
+const NOT_COPIED = new Set(["node_modules", ".framework", ".wrangler", ".logs", ".mail", ".dev.vars", "test-results", "playwright-report", "blob-report", "validation"]);
 
 /**
  * Copies an app directory (committed content only: no local state, build output or `.dev.vars`)
