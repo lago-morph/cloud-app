@@ -3,9 +3,13 @@
  * Edge cases: a value shorter than 8 characters (kept), a value that contains another (longest
  * first), a percent-encoded proxy password, a URL with userinfo not known in advance, a bearer
  * token, a location variable (`CLOUDFLARE_SECRETS_FILE`, kept).
+ *
+ * WP-18's suite for its own `cli/commands/relay-redact.ts`, moved unchanged but for the import when
+ * the two modules became one, `cli/redact.ts` (DEC-0976, bead ca-cvw.47). Kept in its own file:
+ * `redact.unit.test.ts` registers process-wide values that would change these exact outputs.
  */
 import { describe, expect, it } from "vitest";
-import { redactSecrets, REDACTED, secretValuesOf } from "./relay-redact.js";
+import { redactSecrets, REDACTED, secretValuesOf } from "./redact.js";
 
 describe("secretValuesOf", () => {
   it("takes secret-named variables and proxy userinfo, not location variables or short values", () => {

@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SecretDeclaration } from "../../secrets/public.js";
 import { captureIo } from "../io.test-support.js";
+import { registerSecretValue } from "../redact.js";
 import { APP_CHECK_SCRIPT, APP_CHECK_TIMEOUT_MS, doctorCommand, readiness, readinessReport, type DoctorDeps, type ReadinessFinding } from "./doctor.js";
 
 const dirs: string[] = [];
@@ -290,6 +291,15 @@ describe("doctor: the app's own checks (P-22 r6, DEC-0960)", () => {
     for (const v of [`${SECRET_VALUE}a`, TOKEN, proxyPw, "y-secret"]) expect(report).not.toContain(v);
     expect(report).toContain("[redacted]");
     expect(report).not.toContain("z".repeat(300));
+  });
+
+  it("masks, with the one module (DEC-0976), a value the process registered, a URL password in a path-named variable and a KEY-named value", async () => {
+    const registered = "registered-in-process-0001";
+    registerSecretValue(registered);
+    const output = `got ${registered}\nhome pass home-url-pass-0002\nkey signing-key-value-0003\n`;
+    const d = deps({ env: { REPO_HOME: "https://o:home-url-pass-0002@git.example/x", SIGNING_KEY: "signing-key-value-0003" }, runAppCheck: () => Promise.resolve({ code: 1, output, timedOut: false }) });
+    const report = readinessReport(await readiness(app({ scripts: { [APP_CHECK_SCRIPT]: "x" } }), d));
+    for (const v of [registered, "home-url-pass-0002", "signing-key-value-0003"]) expect(report, `relayed ${v}`).not.toContain(v);
   });
 
   it("is missing when the app's check runs past its time limit", async () => {
