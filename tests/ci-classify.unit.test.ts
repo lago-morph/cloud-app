@@ -1,7 +1,7 @@
 // CI change classification (plan-v0.2.0 §7a.2.4): scripts/ci/classify.mjs against the committed
 // scripts/ci/path-map.json. Each case is a PR's changed files and the layers it must select.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ciPlan, classify, directFilter, duplicates, githubOutput, globToRegExp, loadMap, matches, tagsIn } from "../scripts/ci/classify.mjs";
 
@@ -352,6 +352,19 @@ describe("the path map", () => {
     }
     for (const f of [...map.testInputs.flatMap((t) => t.unit ?? []), ...map.e2e.ui]) expect(existsSync(join(REPO, f)), f).toBe(true);
     for (const f of map.e2e.ui) expect(matches(f, map.e2e.specs), f).toBe(true);
+  });
+
+  it("every tsconfig the framework's packed build extends selects the Package contents step (pack)", () => {
+    // packages/framework/tsconfig.build.json emits dist/, which `npm pack` packs; a change anywhere
+    // in its extends chain changes what is packed (ca-cvw.46 evaluation N-3).
+    const chain: string[] = [];
+    for (let file: string | undefined = "packages/framework/tsconfig.build.json"; file !== undefined; ) {
+      chain.push(file);
+      const parent = /"extends"\s*:\s*"([^"]+)"/.exec(readFileSync(join(REPO, file), "utf8"))?.[1];
+      file = parent === undefined ? undefined : relative(REPO, resolve(REPO, dirname(file), parent)).split(sep).join("/");
+    }
+    expect(chain).toContain("tsconfig.node.json");
+    for (const f of chain) expect(run(f).linters, f).toContain("pack");
   });
 
   it("e2e.ui (the Playwright e2e-ui project) is exactly the specs that drive a browser", () => {

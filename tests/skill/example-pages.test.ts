@@ -14,17 +14,15 @@
  * Not offline (no criterion here asks for it; E2E-001 runs the same script offline).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { tag } from "../support/tags.js";
-import { EXAMPLES_DIR, fencedBlocks, markdownFiles, read, REPO_ROOT, repoPath } from "./support.js";
+import { EXAMPLES_DIR, fencedBlocks, markdownFiles, read, REPO_ROOT, repoPath, scratchAppCopy } from "./support.js";
 
 const TEMPLATE = join(REPO_ROOT, "apps", "template");
 const PAGES_SCRIPT = join(REPO_ROOT, "tests", "compliance", "e2e", "support", "template-pages.ts");
 const MARKER = /^\s*<!--\s*example-source:\s*(\S+)\s*-->\s*$/;
-const NOT_COPIED = new Set(["node_modules", ".framework", ".wrangler", ".logs", ".dev.vars", "test-results", "validation"]);
 const RUN_TIMEOUT = 20 * 60_000;
 
 /** Repo paths of the example sources that are browser code: an `index.html` or a `src/client/` file. */
@@ -78,10 +76,9 @@ describe("SKILL: the template's browser examples run", () => {
   it(
     tag("SKILL-AC-004", "runs every example: the template's index.html and client pages work in Chromium under dev (greeting, log in/out, Notes, Status, Files, Admin) with no uncaught page error"),
     () => {
-      scratch = mkdtempSync(join(tmpdir(), "e-t2-template-pages-"));
-      const appDir = join(scratch, "app");
-      cpSync(TEMPLATE, appDir, { recursive: true, filter: (src) => !NOT_COPIED.has(src.slice(TEMPLATE.length + 1).split("/")[0] ?? "") });
-      symlinkSync(join(REPO_ROOT, "node_modules"), join(appDir, "node_modules"), "dir");
+      const copy = scratchAppCopy(TEMPLATE, "e-t2-template-pages");
+      scratch = copy.scratch;
+      const { appDir } = copy;
 
       const greeting = "Hello from E-T2";
       const configPath = join(appDir, "config", "local.json");
