@@ -8808,3 +8808,14 @@ Origin: ai-proposed (WP-19 evaluation N-1; bead ca-cvw.49) · Status: accepted �
 - **Tests:** added only (no once-green test changed).
 - **To reverse:** list the session key on every cloud stage again.
 Item: v0.2.0-rc03, bead ca-cvw.49.
+
+### DEC-0975 — The probe client refuses method-override headers, and `probeTestApp` a signed-in test app
+Origin: ai-proposed (WP-12 evaluation N-4, N-5; bead ca-cvw.40) · Status: accepted · Builds on: DEC-0910, DEC-0911 (G3 Q3-15 (a): the probe is observe-only and anonymous) · Affects: PL-30, `docs/contracts/ts/testing.d.ts` (`ProbeRequestInit.headers`, `probeTestApp`), `docs/components/cli.md` `probe`, `skill/reference/testing/probe.md`, `packages/framework/src/testing/probe.ts`, `packages/framework/src/testing/test-app.ts`
+
+- **Rule (N-5):** both forms of the probe client refuse, before anything is sent, a request carrying `X-HTTP-Method-Override`, `X-HTTP-Method` or `X-Method-Override` (any case, any value), naming the method, the path and the header. Middleware that honours such a header could otherwise turn a probe's `GET` into a write.
+- **Rule (N-4):** `probeTestApp(app)` refuses every request, before the test app sees it, while `app` is signed in: made with `as()` or the `user` option for a level other than anonymous, or holding a session from `loginWithStub`, `loginWithAuthApp` or the app's own sign-in (auth `"app"`). The check is at each request, so a login after `probeTestApp` is refused and a logout makes the test app anonymous again. Before, a probe file could pass under `verify` signed in and fail under `probe`, which always runs signed out.
+- **How it knows:** `test-app.ts` keeps, per test app it makes, how it is signed in now (`signedInAs`, framework-internal, not on `./testing`). A `TestApp` not made by `createTestApp` (a hand-made stand-in) is not checked.
+- **Unchanged:** the allowed methods, the credential-header, body and origin refusals, no redirect followed, no cookie kept; a query or form parameter such as `_method` is not refused (Hono's `methodOverride` ignores every `GET`, and a probe sends no body); the skill's rule never to change state in a `GET` route still carries the safety.
+- **Tests:** added only (no once-green test changed): `packages/framework/src/testing/probe.unit.test.ts`, `packages/framework/src/testing/probe-test-app.unit.test.ts`.
+- **To reverse:** remove the method-override list from `checkRequest` and the `signedInAs` check from `probeTestApp`.
+Item: v0.2.0-rc03, bead ca-cvw.40.

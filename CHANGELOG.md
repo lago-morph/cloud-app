@@ -77,6 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- The probe client refuses a method-override header (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`), which could make an app treat a probe's `GET` as a write, and `probeTestApp` refuses every request while its test app is signed in (made with `as()` or the `user` option, or after a login), so a probe test cannot pass under `verify` signed in and fail under `probe`. Migration: a probe test that used a signed-in test app gives `probeTestApp` an anonymous one (DEC-0975).
 - A declared HTTPS proxy that is not a URL no longer crashes every command and prints the whole proxy URL, password included: the command stops with exit 1 and names the variable only. Known secret values (secret-named variables, a proxy password, generated secrets, a value given to `secrets set`), bearer tokens and URL passwords are redacted from every command's output, including the lines quoted from SST (DEC-0974).
 - `secrets list --target cloudflare` no longer lists `frameworkSessionKey` as missing for an app with `auth: "none"`: deploy generates none for such an app, and `describe` already listed none (DEC-0971).
 - `deploy`, `dev` and the project's local setup no longer generate `frameworkAuthSecret`, which the password provider's removal retired in 0.2.0; an existing one is left in place (DEC-0856).

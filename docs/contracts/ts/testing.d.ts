@@ -245,7 +245,11 @@ export type ProbeMethod = "GET" | "HEAD";
 export interface ProbeRequestInit {
   /** `GET` (the default) or `HEAD`; any other method is refused before anything is sent. */
   readonly method?: ProbeMethod;
-  /** Request headers. A `cookie` or `authorization` header is refused: the probe runs signed out. */
+  /**
+   * Request headers. A `cookie` or `authorization` header is refused: the probe runs signed out.
+   * A method-override header (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`) is
+   * refused too, so no app treats the request as another method (DEC-0975).
+   */
   readonly headers?: HeadersInit;
   readonly signal?: AbortSignal;
 }
@@ -272,7 +276,9 @@ export declare function connectProbeStage(): Promise<ProbeClient>;
 
 /**
  * The same client over an in-process test app, so a probe test also runs under `verify`. Pass
- * an anonymous test app (not one made with `as`); the same requests are refused.
+ * an anonymous test app; the same requests are refused, and so is every request while the test
+ * app is signed in (made with `as` or the `user` option for a signed-in user, or holding a session
+ * from `loginWithStub`, `loginWithAuthApp` or the app's sign-in), before the app sees it (DEC-0975).
  */
 export declare function probeTestApp(app: TestApp): ProbeClient;
 /** Rows to insert after a reset, by the app's table keys (`AppDefinition.tables`); values as `insert` takes them. */

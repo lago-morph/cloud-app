@@ -72,7 +72,7 @@ describe("evaluator: probeTestApp over a real test app", () => {
  * through loginWithAuthApp; the refusal comes before the app sees the request (no log entry); a login
  * after probeTestApp was called is refused too (the check is at the request); after the session ends
  * (logout) the same test app is anonymous again and is accepted; the anonymous app an as() app came
- * from stays accepted. Not applicable: boundaries, paging, time.
+ * from stays accepted, and so does as(mockUsers.anonymous). Not applicable: boundaries, paging, time.
  */
 describe("probeTestApp refuses a signed-in test app (N-4)", () => {
   it("refuses a test app made with as(), before the app sees the request", async () => {
@@ -81,6 +81,11 @@ describe("probeTestApp refuses a signed-in test app (N-4)", () => {
     await expect(probeTestApp(t.as(mockUsers.admin("a1"))).request("/api/hello", { method: "HEAD" })).rejects.toThrow(/HEAD \/api\/hello refused/);
     expect(t.logs().length).toBe(before);
     const res = await probeTestApp(t).request("/api/me");
+    expect(await res.json()).toEqual({ level: "anonymous" });
+  });
+
+  it("accepts a test app made with as(mockUsers.anonymous): it is signed out", async () => {
+    const res = await probeTestApp(t.as(mockUsers.anonymous)).request("/api/me");
     expect(await res.json()).toEqual({ level: "anonymous" });
   });
 

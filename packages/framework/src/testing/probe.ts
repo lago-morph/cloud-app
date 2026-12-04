@@ -10,12 +10,15 @@
  * - a body;
  * - a `cookie` or `authorization` header: the probe runs signed out. It has no `as()` and never
  *   calls mock-login (which a production stage does not have, DEC-0052), and keeps no cookie;
+ *   `probeTestApp` also refuses a signed-in test app (DEC-0975);
+ * - a method-override header (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`),
+ *   which could make an app treat a `GET` as another method (DEC-0975);
  * - a URL on another origin (`appUrl`).
  * Redirects are not followed. The framework cannot prove that an app's `GET` handler changes
  * nothing; the skill's rule "never change state in a `GET` route" is what makes the probe safe.
  */
 import { appUrl } from "./connect.js";
-import type { TestApp } from "./test-app.js";
+import { signedInAs, type TestApp } from "./test-app.js";
 
 /** The environment variable through which `probe` passes the connection to its test run. */
 export const PROBE_CONNECTION_ENV = "PROTOTYPE_FRAMEWORK_PROBE_CONNECTION";
@@ -50,6 +53,8 @@ type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Resp
 
 const ALLOWED = new Set<string>(["GET", "HEAD"]);
 const CREDENTIAL_HEADERS = ["cookie", "authorization"] as const;
+/** Headers through which some middleware turns a request into another method (DEC-0975). */
+const METHOD_OVERRIDE_HEADERS = ["x-http-method-override", "x-http-method", "x-method-override"] as const;
 
 interface Checked {
   readonly method: ProbeMethod;
@@ -69,6 +74,9 @@ function checkRequest(path: string, init: ProbeRequestInit | undefined): Checked
   const headers = new Headers(init?.headers);
   for (const name of CREDENTIAL_HEADERS) {
     if (headers.has(name)) throw new Error(`probe: ${method} ${path} refused: the probe runs signed out, so it sends no ${name} header`);
+  }
+  for (const name of METHOD_OVERRIDE_HEADERS) {
+    if (headers.has(name)) throw new Error(`probe: ${method} ${path} refused: the probe sends no ${name} header, which could make the app treat the request as another method`);
   }
   return { method: method as ProbeMethod, headers, signal: init?.signal };
 }
@@ -123,12 +131,20 @@ export function connectProbeStage(): Promise<ProbeClient> {
   return Promise.resolve().then(() => probeClientWith(readProbeConnection(process.env), (input, init) => fetch(input, init)));
 }
 
-/** The same client over an in-process test app (under `verify`); pass an anonymous one, not one from `as()`. */
+/**
+ * The same client over an in-process test app (under `verify`). A signed-in test app (made with
+ * `as()` or the `user` option, or with a login session at the time of the request) is refused
+ * before it sees the request (DEC-0975).
+ */
 export function probeTestApp(app: TestApp): ProbeClient {
   return {
     request(path, init) {
       try {
         const { method, headers, signal } = checkRequest(path, init);
+        const user = signedInAs(app);
+        if (user !== undefined) {
+          throw new Error(`probe: ${method} ${path} refused: the probe runs signed out, and this test app is signed in ${user}; pass probeTestApp an anonymous test app`);
+        }
         return app.request(path, { method, headers, ...(signal === undefined ? {} : { signal }) });
       } catch (error) {
         return Promise.reject(error instanceof Error ? error : new Error(String(error)));
