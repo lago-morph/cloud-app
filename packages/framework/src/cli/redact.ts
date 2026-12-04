@@ -60,7 +60,10 @@ function urlSecrets(value: string): string[] {
   }
   const at = value.search(/[?#]/);
   if (at >= 0) {
-    for (const pair of value.slice(at + 1).split(/[&;#]/)) {
+    const rest = value.slice(at + 1);
+    // Split at `&`, `;` and `#` (WP-18), and also at `&` only, up to `#` (WP-17), so a value holding `;` is masked whole too (B-1).
+    const pairs = [...rest.split(/[&;#]/), ...(rest.split("#")[0] ?? "").split("&")];
+    for (const pair of pairs) {
       const eq = pair.indexOf("=");
       if (eq < 0) continue;
       // A URL's every query and fragment value; elsewhere only a secret-looking parameter's.
