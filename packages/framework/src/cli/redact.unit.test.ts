@@ -116,5 +116,19 @@ describe("one redaction module: the union of WP-17, WP-18 and stop's masking (DE
     expect(redactSecrets("Authorization: Bearer abc", [])).toBe(`Authorization: Bearer ${REDACTED}`);
     const json = JSON.stringify({ url: "https://example.test/a", contact: "owner@example.test" });
     expect(redactSecrets(json, [])).toBe(json);
+    // A URL with no path: only the quote stops the userinfo rule before the e-mail's `@` (evaluation N-1).
+    const noPath = JSON.stringify({ url: "https://example.test", contact: "owner@example.test" });
+    expect(redactSecrets(noPath, [])).toBe(noPath);
+  });
+
+  it("evaluation B-1: a query value holding ';' is masked whole, in a URL and in a value that is not one (WP-17 split at '&' only)", () => {
+    const values = secretValuesOf({ HOOK_URL: "https://h.example/x?token=semi-part-one;semi-part-two#frag", CALLBACK_PATH: "/cb?token=other-part-one;other-part-two&x=1" });
+    expect(values).toEqual(expect.arrayContaining(["semi-part-one;semi-part-two", "other-part-one;other-part-two"]));
+    expect(redactSecrets("value semi-part-one;semi-part-two and other-part-one;other-part-two", values)).toBe(`value ${REDACTED} and ${REDACTED}`);
+  });
+
+  it("evaluation N-1: a query value is also taken up to its first white space (a URL printed in a sentence)", () => {
+    const values = secretValuesOf({ CALLBACK_PATH: "/cb?token=space-cut-value-01 trailing words" });
+    expect(values).toContain("space-cut-value-01");
   });
 });
