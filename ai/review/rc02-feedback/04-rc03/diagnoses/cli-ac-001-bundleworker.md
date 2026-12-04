@@ -123,3 +123,38 @@ Must be done:
 
 - Land the fix, red-green, in the PR of whoever owns `scaffold.test.ts` and `skill/scripts/scaffold*`.
 - Until then, treat the failure signature `does not provide an export named` in compliance logs as this known race. Name this record when it appears, and don't re-run it away silently.
+
+## Addendum: the starter's in-place pack (`create.offline.test.ts`), same class (ca-cvw.48)
+
+Added 2026-12-04 for the ca-cvw.46 evaluation's N-2, so that the `test-was-wrong` citation for
+`packages/create-prototype-app/test/create.offline.test.ts` (PR #237, commits `ebb8cdae` red and
+`cd4578c0` green) points at evidence for that file too. No failure was observed from this writer;
+the record is the evidence that it is a writer of a folder other files read during the parallel run.
+
+- **The writer.** Before PR #237, `create.offline.test.ts` ran `npm pack` in
+  `packages/create-prototype-app` without `--ignore-scripts`. Its `prepack`
+  (`node scripts/bundle.mjs`) writes `template/` and `skill/` into that folder and replaces its
+  `README.md` with the pinned one (`bundle()`, `scripts/bundle.mjs:20-37`); its `postpack`
+  (`--clean`, `:41-46`) removes both folders and writes the repository's README back.
+- **Reproduced on this host, 2026-12-04T21:00:48Z** (worktree at `origin/main` 528e10d7, nothing
+  else running): `npm pack --json --pack-destination <tmp>` in `packages/create-prototype-app`
+  exited 0; the tarball holds 83 `package/template/` and `package/skill/` entries, built in the
+  package folder; `README.md` went from inode 2158898 to inode 2233124 with a new mtime (same
+  size). So during every such pack the folder holds a bundled `template/` and a pinned README,
+  and afterwards a rewritten README.
+- **The readers in the same run.** `bin/create-prototype-app.js:48-49` uses a bundled
+  `template/package.json` when one exists, and `apps/template` otherwise: a starter run by another
+  file during the window (`tests/compliance/criteria/skill/starter-force*.test.ts`, by `BIN`) copies
+  the half-written bundle. `tests/skill/cloudflare-setup.test.ts:177` reads the package's
+  `README.md`, which is the pinned one, or missing, during the window.
+- **The red test.** `ebb8cdae` added the deterministic check this record's Review recommends
+  (inode, size and mtime of every file in the package folder before and after the pack); it failed
+  on `README.md`, as above. `cd4578c0` stages the package files in a temporary folder, runs
+  `bundle(<dir>)` there and packs with `--ignore-scripts`; the check passes.
+- **Not a hazard:** `create.registry.test.ts:40` still packs in place, but it runs only from
+  `vitest.registry.config.ts` in its own release step (`.github/workflows/release.yml:78`), never
+  alongside other files.
+
+Conclusion: the same cause as above (a test file writing a shared folder that other files read
+while they run), a different folder. The `test-was-wrong` reason for `create.offline.test.ts` rests
+on this addendum.
