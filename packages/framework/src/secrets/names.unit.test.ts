@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { secretLocation } from "../config/secret-locations.js";
 import { DEV_GENERATED_SECRETS, LOCAL_FRAMEWORK_SECRETS, LOCAL_TICKET_KEY } from "./local-names.js";
-import { checkSecretDeclarations, declaredSecretNames, FRAMEWORK_SECRETS, generatedSecrets, isReservedSecretName, MAX_GENERATED_SECRET_BYTES, MIN_GENERATED_SECRET_BYTES } from "./names.js";
+import { checkSecretDeclarations, cloudGeneratedFrameworkSecrets, declaredSecretNames, FRAMEWORK_SECRETS, generatedSecrets, isReservedSecretName, MAX_GENERATED_SECRET_BYTES, MIN_GENERATED_SECRET_BYTES } from "./names.js";
 
 describe("framework-internal secret names (secrets.md §2, DEC-0064)", () => {
   it("names the session key, the auth secret and R2 credentials; the local ticket key is in a local-only module", () => {
@@ -121,5 +121,19 @@ describe("generated app secrets in the declaration (SEC-REQ-006, PL-11)", () => 
     expect(message).toContain("secret entry 3 is neither a name nor { name, generate: { bytes } }");
     // An object with a name but no generate is not a generated declaration either.
     expect(message).toContain("secret entry 2 is neither a name nor { name, generate: { bytes } }");
+  });
+});
+
+describe("the framework secrets deploy generates on a cloud stage, by sign-in mode (DEC-0937, DEC-0969)", () => {
+  it.each([
+    ["cloudflare", ["frameworkSessionKey"]],
+    ["app", ["frameworkSessionKey"]],
+    ["none", []],
+  ] as const)('auth "%s": %j', (mode, expected) => {
+    expect(cloudGeneratedFrameworkSecrets(mode)).toEqual(expected);
+  });
+
+  it("an app that names no sign-in mode gets the default's (cloudflare) session key", () => {
+    expect(cloudGeneratedFrameworkSecrets()).toEqual(["frameworkSessionKey"]);
   });
 });
