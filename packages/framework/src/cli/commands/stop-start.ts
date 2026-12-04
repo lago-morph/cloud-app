@@ -9,12 +9,12 @@
  * (CLI-REQ-003).
  */
 import type { Target } from "../../core/identity.js";
-import { redact } from "../../http/errors.js";
 import type { TargetOperations } from "../../provision/core/operations.js";
 import { messageOf } from "../../provision/core/output.js";
 import { runStart, runStop } from "../../provision/core/stop-start.js";
 import { UsageError } from "../args.js";
 import { EXIT, type Command } from "../io.js";
+import { redactSecrets, secretValuesOf } from "../redact.js";
 import { checkedStage, parseCloudTargetStage, refuseUnreachableCloud, type ProcessEnvironment } from "./smoke-cloud.js";
 
 export interface StopStartDeps {
@@ -37,20 +37,16 @@ export function runningJobsWarning(stage: string, jobs: readonly { readonly name
   return `stop: warning: the scheduled jobs of stage ${stage} keep running, because stop turns off only its address: ${list}. To stop them, set each to "off" under framework.schedules in the stage's values file and deploy.\n`;
 }
 
-/** Names of environment settings whose values are credentials, never printed. */
-const CREDENTIAL_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|KEY|CREDENTIAL|AUTH/i;
-
 /**
  * The warning `stop` prints after a successful stop: the jobs that keep running or, when they
- * cannot be listed, why not, with every credential value of the environment redacted. Listing
- * them never changes the exit status (ca-cvw.45).
+ * cannot be listed, why not, with every secret value of the environment redacted by the CLI's one
+ * redaction module (DEC-0976). Listing them never changes the exit status (ca-cvw.45).
  */
 async function stageJobsWarning(env: ProcessEnvironment, list: () => Promise<readonly { readonly name: string; readonly cron: string }[]>, stage: string): Promise<string> {
   try {
     return runningJobsWarning(stage, await list());
   } catch (error) {
-    const credentials = Object.entries(env).flatMap(([name, value]) => (CREDENTIAL_NAME.test(name) && value !== undefined ? [value] : []));
-    return `stop: warning: could not list the stage's scheduled jobs: ${redact(messageOf(error), credentials)}\n`;
+    return `stop: warning: could not list the stage's scheduled jobs: ${redactSecrets(messageOf(error), secretValuesOf(env))}\n`;
   }
 }
 

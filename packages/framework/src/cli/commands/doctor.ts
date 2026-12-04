@@ -31,7 +31,7 @@ import { BROWSER_OVERRIDE_VARIABLE, browserChoice, describeBrowser } from "../..
 import { parseOptions } from "../args.js";
 import { EXIT, type Command } from "../io.js";
 import { readDevVars } from "../../secrets/dev-vars.js";
-import { redactSecrets, secretValuesOf } from "./relay-redact.js";
+import { redactSecrets, secretValuesOf } from "../redact.js";
 import { NODE_RANGE, nodeInRange, nodeRangeFinding } from "./versions.js";
 
 type Environment = Readonly<Record<string, string | undefined>>;
