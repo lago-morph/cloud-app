@@ -343,10 +343,10 @@ Verifies: SYS-REQ-020, SYS-REQ-028
 Where: Local
 Origin: ai-proposed
 
-On a copy of the template under `dev` (a git repository of its own, so the evidence record names a commit), run `npm run probe -- --target local` (PL-30, DEC-0910, DEC-0914):
+On a copy of the template under `dev` (a git repository of its own, so the evidence record names a commit), run `npm run probe -- --target local` (PL-30, DEC-0910, DEC-0914, DEC-0975):
 1. with the template's own probe test;
 2. with a probe test added that expects an answer the app does not give;
-3. with a probe test added that sends `POST` to an app route, and another that sends a `cookie` header.
+3. with a probe test added that sends `POST` to an app route, another that sends a `cookie` header, and another that sends an `X-HTTP-Method-Override` header on a `GET`.
 
 Expected errors: a probe run with no committed tree (tracked files changed) stops before any test runs, names the files, and writes no record.
 

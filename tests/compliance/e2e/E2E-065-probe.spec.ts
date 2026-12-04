@@ -6,11 +6,12 @@
  * evidence record happen there and the run's working tree is untouched), under `dev`:
  * 1. the template's probe test passes and the record names `probe`;
  * 2. an added probe test expecting an answer the app does not give fails the run;
- * 3. added probe tests sending `POST` and a `cookie` header fail with the client's refusal.
+ * 3. added probe tests sending `POST`, a `cookie` header and a method-override header fail with the
+ *    client's refusal (DEC-0975).
  * Expected error: uncommitted tracked changes stop `probe` before any test, naming the file.
  *
  * Edge cases (resources/edge-cases.md): pass, one failing test among passing ones, each refusal
- * kind (method, credential header), a dirty tree. Access: the probe is always anonymous (no `as()`
+ * kind (method, credential header, method-override header), a dirty tree. Access: the probe is always anonymous (no `as()`
  * exists). Not applicable here: sizes, paging, time; another user's data (no sign-in); a
  * production stage, which is CLI-AC-010's cloud part (a `test-` stage standing in for one).
  */
@@ -59,7 +60,7 @@ it.runIf(inject("prototypeFrameworkProbe") === true)${body}
 `;
 
 if (target().target === "local") {
-  test(tag("E2E-065", "probe on the local dev server: the template's probe passes, a wrong expectation fails, an unsafe method or a cookie is refused, a dirty tree is refused"), async () => {
+  test(tag("E2E-065", "probe on the local dev server: the template's probe passes, a wrong expectation fails, an unsafe method, a cookie or a method override is refused, a dirty tree is refused"), async () => {
     test.setTimeout(40 * 60_000);
     const copy: ScratchApp = await scratchCopy(TEMPLATE_DIR, "e2e-065", { git: true });
     let dev: DevSession | undefined;
@@ -119,12 +120,19 @@ it.runIf(inject("prototypeFrameworkProbe") === true)("a cookie is refused", asyn
   const probe = await connectProbeStage();
   await probe.request("/api/notes", { headers: { cookie: "session=copied" } });
   expect(true).toBe(true);
+});
+
+it.runIf(inject("prototypeFrameworkProbe") === true)("a method override is refused", async () => {
+  const probe = await connectProbeStage();
+  await probe.request("/api/notes", { headers: { "X-HTTP-Method-Override": "DELETE" } });
+  expect(true).toBe(true);
 });`));
       await commitAll(copy.dir, "probe tests that try to change the stage or sign in");
       const unsafe = await probe(copy.dir);
       expect(unsafe.status, `probe (unsafe):\n${unsafe.output.slice(-3000)}`).toBe(1);
       expect(unsafe.output).toContain("FAILED posting a note is refused: probe: POST /api/notes refused: the probe client sends only GET and HEAD requests");
       expect(unsafe.output).toContain("FAILED a cookie is refused: probe: GET /api/notes refused: the probe runs signed out, so it sends no cookie header");
+      expect(unsafe.output).toContain("FAILED a method override is refused: probe: GET /api/notes refused: the probe sends no x-http-method-override header");
     } finally {
       if (dev !== undefined) await dev.stop();
       await copy.remove();

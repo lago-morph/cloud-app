@@ -13,7 +13,8 @@ Under `verify` the same file runs in-process, so a probe test is also an ordinar
 In a probe test, `inject("prototypeFrameworkProbe")` is `true` under `probe`; then `await connectProbeStage()` gives the client for the stage. Under `verify`, wrap an anonymous test app: `probeTestApp(await createTestApp(app, …))`. Both are imported from `@lago-morph/prototype-framework/testing`. `probe.request(path, { method?, headers? })` returns a `Response`. It:
 
 - sends only `GET` (the default) and `HEAD`. Any other method is refused before anything is sent, and the test fails with a message naming the method and the path;
-- runs signed out: there is no `as()` and no mock sign-in, a `cookie` or `authorization` header is refused, and no cookie from an answer is kept;
+- runs signed out: there is no `as()` and no mock sign-in, a `cookie` or `authorization` header is refused, and no cookie from an answer is kept. `probeTestApp` refuses every request while its test app is signed in (made with `as()` or the `user` option, or after a login), so pass it a test app of its own;
+- refuses a method-override header (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`), so no middleware can turn a `GET` into a write;
 - refuses a body and a URL on another origin, and follows no redirect (a redirect answer is returned as it is).
 
 Send every request of a probe test through the probe client. Plain `fetch` (or any other client) bypasses these checks, and nothing then stops a probe from changing production.
