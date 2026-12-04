@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { earlyExit, stderrOf } from "./child-exit.js";
 import { MOCK_OAUTH2_IMAGE, MOCK_OAUTH2_LABEL, MOCK_OAUTH2_LOCAL_NAME, MOCK_OAUTH2_RUN_ENV, startLocalMockOAuth2, startMockOAuth2, stopLocalMockOAuth2 } from "./launcher.js";
 
 const LAUNCHER = join(import.meta.dirname, "launcher.ts");
@@ -141,11 +142,16 @@ describe("startMockOAuth2 (mock-oauth2-server from its pinned Docker image)", ()
     const script = `const { startMockOAuth2 } = await import(${JSON.stringify(pathToFileURL(LAUNCHER).href)}); await startMockOAuth2();`;
     const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
       env: { ...process.env, PATH: `${w.bin}:${process.env.PATH ?? ""}`, FAKE_DOCKER_LOG: w.log, FAKE_DOCKER_PORT: String(await deadPort()), MOCK_OAUTH2_URL: "" },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     });
+    const stderr = stderrOf(child);
     const exited = new Promise<NodeJS.Signals | null>((r) => child.once("exit", (_code, signal) => r(signal)));
+    // A child that is gone before the signal (it could not even load launcher.ts) fails the test at once.
+    let closed: [number | null, NodeJS.Signals | null] | undefined;
+    child.once("close", (code: number | null, signal: NodeJS.Signals | null) => (closed = [code, signal]));
     const deadline = Date.now() + 20_000;
-    while (!calls(w).some((l) => l.startsWith("inspect ")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    while (!closed && !calls(w).some((l) => l.startsWith("inspect ")) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    if (closed) throw new Error(earlyExit("it was sent SIGTERM", closed[0], closed[1], stderr()));
     child.kill("SIGTERM");
     expect(await exited).toBe("SIGTERM");
     const name = named(calls(w).find((l) => l.startsWith("run "))!);
