@@ -112,6 +112,16 @@ describe("stop warns that the stage's scheduled jobs keep running (DEC-0888)", (
     expect(plain.err).toBe("stop: warning: could not list the stage's scheduled jobs: no app\n");
   });
 
+  it("the warning masks credentials with the one redaction module (DEC-0976): escaped and encoded forms, a URL's password, a bearer token", async () => {
+    const token = 'cf"token\\0123456789';
+    const dbPassword = "db-pass-0123456789";
+    const h = harness({ CLOUDFLARE_API_TOKEN: token, DATABASE_URL: `postgres://app:${dbPassword}@db:5432/app` });
+    const why = `json ${JSON.stringify(token)} url ${encodeURIComponent(token)} db ${dbPassword} header Bearer unknown-bearer-0001`;
+    const io = captureIo("/apps/notes");
+    expect(await stopCommand({ ...h.deps, stageJobs: async () => Promise.reject(new Error(why)) })(ARGS, io)).toBe(0);
+    expect(io.err).toBe(`stop: warning: could not list the stage's scheduled jobs: json "[redacted]" url [redacted] db [redacted] header Bearer [redacted]\n`);
+  });
+
   it("no jobs on the stage, a failed stop, and start print no warning", async () => {
     const none = harness();
     const quiet = captureIo();

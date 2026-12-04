@@ -64,3 +64,57 @@ describe("redactSecrets (DEC-0974)", () => {
     expect(redactSecrets("deployed notes stage test-abc to cloudflare; database notes-test-abc-db-1")).toBe("deployed notes stage test-abc to cloudflare; database notes-test-abc-db-1");
   });
 });
+
+/**
+ * One module for every command and doctor's relay (DEC-0976, bead ca-cvw.47). WP-17's `redact.ts`,
+ * WP-18's `relay-redact.ts` and stop's ad-hoc credential masking (ca-cvw.45) each masked something
+ * the others did not; the one module masks the union. Each case below is one that one of the three
+ * masked and another did not.
+ *
+ * Edge cases (resources/edge-cases.md): a variable name with `KEY` or `AUTH` but none of the longer
+ * words; `APIKEY` without the underscore; a URL query or fragment value under a parameter name that
+ * does not look secret, after `&`, `;` or `#`; `+` in a query value (a space when decoded, and
+ * literal); a URL in a path-named variable; a secret query value in a value that is not a URL; a
+ * multi-line value with lone `\r` line ends; a value printed shell-escaped, `+`-encoded or with
+ * `encodeURI`; a Basic or Bearer value shorter than 8 characters; a URL then an e-mail address in
+ * one JSON object (the userinfo rule never crosses a quote, so the object stays valid).
+ */
+describe("one redaction module: the union of WP-17, WP-18 and stop's masking (DEC-0976)", () => {
+  it("takes secret-named values under stop's names (…KEY…, …AUTH…) and WP-18's APIKEY, still never path-named or short ones", () => {
+    const values = secretValuesOf({
+      SIGNING_KEY: "signing-key-value-0001",
+      GITHUB_AUTH: "github-auth-value-0002",
+      SERVICE_APIKEY: "service-apikey-value-03",
+      SIGNING_KEY_FILE: "/home/owner/.keys/signing",
+      AUTH_DIR: "/home/owner/auth",
+      OTHER_KEY: "short",
+    });
+    expect(values).toEqual(expect.arrayContaining(["signing-key-value-0001", "github-auth-value-0002", "service-apikey-value-03"]));
+    expect(values).not.toContain("/home/owner/.keys/signing");
+    expect(values).not.toContain("/home/owner/auth");
+    expect(values).not.toContain("short");
+  });
+
+  it("takes every query and fragment value of a URL-valued variable, whatever the parameter's name, raw and decoded with + as a space (WP-18)", () => {
+    const values = secretValuesOf({ HOOK_URL: "https://h.example/x?channel=opaque-value-0001;id=opaque-value-0002#state=opaque-value-0003&q=two+words+value" });
+    expect(values).toEqual(expect.arrayContaining(["opaque-value-0001", "opaque-value-0002", "opaque-value-0003", "two+words+value", "two words value"]));
+  });
+
+  it("takes a URL's credentials from a path-named variable, and a secret-looking query value from a value that is not a URL (WP-17)", () => {
+    const values = secretValuesOf({ REPO_HOME: "https://owner:home-url-pass-0001@git.example/x", CALLBACK_PATH: "/cb?token=non-url-token-0002" });
+    expect(values).toEqual(expect.arrayContaining(["home-url-pass-0001", "non-url-token-0002"]));
+  });
+
+  it("masks a value printed shell-escaped, with \\$ only, +-encoded or with encodeURI, and each line of a multi-line value with lone \\r line ends", () => {
+    const v = 'a"b$c d\\e`f-secret';
+    const text = [v.replace(/([\\"$`])/g, "\\$1"), v.replace(/\$/g, "\\$"), encodeURIComponent(v).replace(/%20/g, "+"), encodeURI(v)].join(" | ");
+    expect(redactSecrets(text, [v])).toBe([REDACTED, REDACTED, REDACTED, REDACTED].join(" | "));
+    expect(redactSecrets("got cr-line-two-0123", ["cr-line-one-0123\rcr-line-two-0123"])).toBe(`got ${REDACTED}`);
+  });
+
+  it("masks a Basic or Bearer value of any length (WP-18), and keeps a JSON object valid when a URL and an e-mail address share it", () => {
+    expect(redactSecrets("Authorization: Bearer abc", [])).toBe(`Authorization: Bearer ${REDACTED}`);
+    const json = JSON.stringify({ url: "https://example.test/a", contact: "owner@example.test" });
+    expect(redactSecrets(json, [])).toBe(json);
+  });
+});
