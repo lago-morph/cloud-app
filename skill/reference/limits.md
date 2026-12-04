@@ -4,8 +4,6 @@ Read this when you plan an app, before you build it, especially one built to an 
 
 **When a requirement hits a limit**, tell the user before you build it, so they can decide early. If you are already building, it is a blocked requirement: add an entry to `FRAMEWORK-ISSUE.md` naming the limit's ID, then follow hard rules 6 and 7 in `SKILL.md`. Only the owner may approve an adapted outcome (the app does something close to the requirement instead); never adapt a requirement yourself.
 
-- **Status:** planned for 0.2.0.
-
 ## LIM-11 No fakes for outside services
 
 <!-- limit: LIM-11 · later: ca-cbp.11 -->
