@@ -20,7 +20,7 @@
     "run-schedule": "prototype-framework run-schedule"
   },
   "dependencies": {
-    "@lago-morph/prototype-framework": "0.2.0-rc02",
+    "@lago-morph/prototype-framework": "0.2.0-rc03",
     "zod": "4.6.7"
   },
   "devDependencies": {
