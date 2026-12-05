@@ -193,3 +193,4 @@ jobs:
         run: |
           echo "classify, checks, compliance: $RESULTS"
           case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
+# CI trigger only (ca-cvw.50, PR #246): a workflow change selects every ID; reverted in the next commit.
