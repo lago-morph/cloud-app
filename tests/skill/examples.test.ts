@@ -13,29 +13,32 @@
  * cause ai/review/rc02-feedback/04-rc03/diagnoses/cli-ac-001-bundleworker.md, addendum for this file).
  *
  * The snapshot of `apps/reference` leaves out the local state `dev` persists (`LOCAL_STATE_DIRS`:
- * `.wrangler/`, `.logs/`, `.mail/`). In a local compliance run the harness serves the reference app
+ * `.wrangler/`, `.logs/`, `.mail/`) and its Vite cache (`devPaths().viteCache`, `.framework/vite/`, which
+ * Vite's dependency optimizer writes after `dev` starts and again when a request finds a dependency
+ * it had not bundled). In a local compliance run the harness serves the reference app
  * with `dev` in `apps/reference` for the whole run (docs/components/compliance.md "Driver"), so that
  * state changes while this test runs; no copy helper takes it over and `verify` does not write it
- * there (root cause ai/implementation/root-causes/2026-12-04-ca-cvw.50-reference-dev-state-in-snapshot.md).
+ * there. An in-place `verify` still shows: it writes `.framework/test-logs/` and `node_modules/.vite/` (root cause ai/implementation/root-causes/2026-12-04-ca-cvw.50-reference-dev-state-in-snapshot.md).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOCAL_STATE_DIRS } from "../../packages/framework/src/cli/commands/reset-local.js";
+import { devPaths } from "../../packages/framework/src/cli/dev/plan.js";
 import { tag } from "../support/tags.js";
 import { REPO_ROOT, scratchAppCopy } from "./support.js";
 
 const APPS = ["apps/template", "apps/reference"] as const;
 const VERIFY_TIMEOUT = 15 * 60_000;
 /**
- * Top-level folders of an app the snapshot leaves out: for `apps/reference`, the local state of the
+ * App-relative folders the snapshot leaves out (`/`-separated): for `apps/reference`, the local state of the
  * harness's own `dev`, which serves the run from there (see the file comment). `apps/template` has no
  * in-place `dev` in a run, so its snapshot keeps every path.
  */
 const NOT_SNAPSHOT: Readonly<Record<(typeof APPS)[number], ReadonlySet<string>>> = {
   "apps/template": new Set(),
-  "apps/reference": new Set(LOCAL_STATE_DIRS),
+  "apps/reference": new Set([...LOCAL_STATE_DIRS, relative("app", devPaths("app").viteCache).split(sep).join("/")]),
 };
 
 /**
@@ -47,8 +50,8 @@ const NOT_SNAPSHOT: Readonly<Record<(typeof APPS)[number], ReadonlySet<string>>>
 function tree(dir: string, skip: ReadonlySet<string>, prefix = ""): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir).sort()) {
-    if (prefix === "" && skip.has(name)) continue;
     const rel = prefix === "" ? name : `${prefix}/${name}`;
+    if (skip.has(rel)) continue;
     const stat = lstatSync(join(dir, name));
     if (stat.isDirectory()) out.push(`${rel}/`, ...tree(join(dir, name), skip, rel));
     else out.push(`${rel} ino=${String(stat.ino)} size=${String(stat.size)} mtime=${String(stat.mtimeMs)}`);
