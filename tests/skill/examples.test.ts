@@ -11,16 +11,32 @@
  * `.framework/`, `.wrangler/`, `.logs/`, `.dev.vars`, `test-results/` and a Vite cache there, while
  * other files in the same parallel run copy or read those folders (ca-cvw.46 evaluation N-1; root
  * cause ai/review/rc02-feedback/04-rc03/diagnoses/cli-ac-001-bundleworker.md, addendum for this file).
+ *
+ * The snapshot of `apps/reference` leaves out the local state `dev` persists (`LOCAL_STATE_DIRS`:
+ * `.wrangler/`, `.logs/`, `.mail/`). In a local compliance run the harness serves the reference app
+ * with `dev` in `apps/reference` for the whole run (docs/components/compliance.md "Driver"), so that
+ * state changes while this test runs; no copy helper takes it over and `verify` does not write it
+ * there (root cause ai/implementation/root-causes/2026-12-04-ca-cvw.50-reference-dev-state-in-snapshot.md).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LOCAL_STATE_DIRS } from "../../packages/framework/src/cli/commands/reset-local.js";
 import { tag } from "../support/tags.js";
 import { REPO_ROOT, scratchAppCopy } from "./support.js";
 
 const APPS = ["apps/template", "apps/reference"] as const;
 const VERIFY_TIMEOUT = 15 * 60_000;
+/**
+ * Top-level folders of an app the snapshot leaves out: for `apps/reference`, the local state of the
+ * harness's own `dev`, which serves the run from there (see the file comment). `apps/template` has no
+ * in-place `dev` in a run, so its snapshot keeps every path.
+ */
+const NOT_SNAPSHOT: Readonly<Record<(typeof APPS)[number], ReadonlySet<string>>> = {
+  "apps/template": new Set(),
+  "apps/reference": new Set(LOCAL_STATE_DIRS),
+};
 
 /**
  * Every path under `dir`, node_modules included (an in-place run writes a Vite cache there), with its
@@ -28,12 +44,13 @@ const VERIFY_TIMEOUT = 15 * 60_000;
  * runs, so `verify` must not write in them
  * (ca-cvw.46 evaluation N-1; same class as ai/review/rc02-feedback/04-rc03/diagnoses/cli-ac-001-bundleworker.md).
  */
-function tree(dir: string, prefix = ""): string[] {
+function tree(dir: string, skip: ReadonlySet<string>, prefix = ""): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir).sort()) {
+    if (prefix === "" && skip.has(name)) continue;
     const rel = prefix === "" ? name : `${prefix}/${name}`;
     const stat = lstatSync(join(dir, name));
-    if (stat.isDirectory()) out.push(`${rel}/`, ...tree(join(dir, name), rel));
+    if (stat.isDirectory()) out.push(`${rel}/`, ...tree(join(dir, name), skip, rel));
     else out.push(`${rel} ino=${String(stat.ino)} size=${String(stat.size)} mtime=${String(stat.mtimeMs)}`);
   }
   return out;
@@ -45,7 +62,7 @@ describe("SKILL: the apps the examples are copied from pass verify", () => {
       tag("SKILL-AC-004", `${app}'s verify (type-check, rules, migrations, tests per dialect) passes, covering the examples copied from it and${app === "apps/template" ? " the template itself" : " the reference app"}`),
       () => {
         const inRepo = join(REPO_ROOT, app);
-        const before = tree(inRepo);
+        const before = tree(inRepo, NOT_SNAPSHOT[app]);
         const copy = scratchAppCopy(inRepo, `skill-ac-004-${app.split("/")[1] ?? "app"}`);
         try {
           const r = spawnSync("npm", ["run", "verify"], { cwd: copy.appDir, encoding: "utf8", timeout: VERIFY_TIMEOUT - 60_000 });
@@ -55,7 +72,7 @@ describe("SKILL: the apps the examples are copied from pass verify", () => {
         } finally {
           rmSync(copy.scratch, { recursive: true, force: true });
         }
-        const after = new Set(tree(inRepo));
+        const after = new Set(tree(inRepo, NOT_SNAPSHOT[app]));
         const was = new Set(before);
         const changed = [...before.filter((p) => !after.has(p)).map((p) => `- ${p}`), ...[...after].filter((p) => !was.has(p)).map((p) => `+ ${p}`)];
         expect(changed, `${app} was written while verify ran (verify runs in a copy, so another file in the same run wrote it if this test did not)`).toEqual([]);
