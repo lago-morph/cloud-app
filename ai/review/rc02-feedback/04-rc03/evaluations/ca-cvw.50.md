@@ -54,3 +54,39 @@ None.
 - **N-1 (process)** The fix was committed with the record, before review. `resources/failure-diagnosis.md` step 3 fixes only after acceptance. The fix was accepted unchanged, so nothing has to be redone.
 - **N-2** The exclusion covers the whole top-level `.wrangler/`, `.logs/` and `.mail/` of `apps/reference`. A future test that runs `reset-local`, `dev` or a local D1 command in `apps/reference` in place would no longer be caught by this guard. Such a test would wipe or fork the harness's deployment state mid-run. That hazard is different from the one this guard covers (these dirs are never copied), and none exists today (check (a)). If it matters, a separate check that the harness's `dev` is the only process writing there would cover it. This guard should not.
 - **N-3** ca-cvw.48 N-2 still applies: the failure message truncates to `[ '+ .framework/', …(9) ]`. Here the diagnoser needed the full list (the release log only showed it through the diff body). Printing `changed.slice(0, 20)` in the message would help the next diagnosis.
+
+## Re-review of 6290856f (`.framework/vite` exclusion)
+
+- **Reviewer:** a new independent subagent (testing-standards rule 1; `resources/failure-diagnosis.md` step 2). It did not diagnose ca-cvw.50, write the fix or write `6290856f`. The first re-reviewer died mid-review; its mutation run is reused below as evidence (its transcript, 2026-12-05 06:50:58Z–06:52:23Z).
+- **Scope:** only the delta `6290856f` on top of `6b0b8388`: `tests/skill/examples.test.ts` (snapshot skip list) and the record's Addendum.
+
+### Verdict: PASS (no blocking findings; two non-blocking)
+
+### Checks
+
+**(1) The exclusion is justified.** Confirmed in code: `devPaths(appDir).viteCache` = `<app>/.framework/vite` (`dev/plan.ts:25`); `dev` passes it as `cacheDir` to `startClient` (`commands/dev.ts:80`), which hands it to Vite's `createServer` (`dev/runtime.ts:208`) with no `optimizeDeps`. Installed Vite is 8.3.4; `createDepsOptimizer` (node.js chunk line 35747) and `environment.waitForRequestsIdle().then(onCrawlEnd)` (35827) are where the Addendum says. So the harness's `dev`, which serves the run from `apps/reference`, can write `.framework/vite/` at any time during this test. It is git-ignored (`.gitignore` `.framework/`) and no copy helper takes it over (`scratchAppCopy` skips the whole `.framework`, `APP_LOCAL_STATE`). Same class as `LOCAL_STATE_DIRS`; the Addendum's chain holds.
+
+**(2) Exactly scoped.**
+- The new entry is computed as `relative("app", devPaths("app").viteCache)` with `/` separators, i.e. `.framework/vite`: one path, derived from the framework, so it cannot drift.
+- Matching moved from "top-level name" to "app-relative path". For top-level entries `rel === name`, so `.wrangler`, `.logs`, `.mail` match exactly as before; a nested folder of the same name (`x/.wrangler`) is still not skipped. No other exclusion widened.
+- `.framework/` itself, `.framework/local/` (incl. `dev-server.json`) and `.framework/test-logs/` stay in the snapshot: only the exact `.framework/vite` subtree is skipped. Directory entries carry no mtime, so `dev` writing inside `.framework/vite` does not change the `.framework/` line.
+- `apps/template` still has an empty skip set: full snapshot unchanged.
+- The exit-0 assertion, the positive control (`verify ran in the copy`), the tag and the timeout are unchanged. Rule 8: `test-was-wrong`, same record, is right.
+
+**(3) The guard still catches an in-place `verify`.** `verify` writes `.framework/test-logs/<dialect>.log` (`verify/tests.ts:199-200`) and its Vitest writes `node_modules/.vite/`; nothing in `verify` uses `viteCache` (only `dev` does; `deploy` uses its own `cacheDir`).
+
+| Run (head `6290856f`, `apps/reference` case only, one vitest file, node_modules symlinked from worktree `agent-ad294ff1bd0ca41e5` at the same head) | Result |
+|---|---|
+| Mutation (previous re-reviewer, 06:50:58Z–06:52:18Z): `cwd: inRepo`, positive control removed, background writer every 2 s appending to `.wrangler/state/sim.sqlite`, `.logs/sim.log` and creating `.framework/vite/deps/_m<i>.js` | **fails** on the snapshot: `apps/reference was written while verify ran … expected [ '+ .framework/test-logs/', …(8) ] to deeply equal []`. Left behind: `.framework/test-logs/{postgres,sqlite}.log`, `node_modules/.vite/vitest`. The list has 9 entries while the writer created about 40 new files under `.framework/vite/deps/` in that window, so `.framework/vite` is not in it. |
+| Green (this reviewer, 20:05:02Z–20:06:37Z local clock): unmodified test, `.framework/{local,vite/deps}` present before, background writer every 2 s appending to `.wrangler/state/sim.sqlite`, `.logs/sim.log`, `.framework/vite/_metadata.json` and creating `.framework/vite/deps/_m<i>.js` (48 files written) | **passes**: `Tests 1 passed | 1 skipped (2)`, 94 s |
+
+### Findings
+
+#### Blocking
+
+None.
+
+#### Non-blocking
+
+- **N-4 (process)** As N-1: `6290856f` changed the test and added the Addendum before review, and the Addendum was not run ("code reading only"). This re-review supplies the run evidence above; nothing has to be redone.
+- **N-5** N-3 still applies and cost this review a direct check: the failure message truncates at `…(8)`, so whether `.framework/vite` was absent from the mutation's list had to be inferred from the count. Printing the full `changed` list (or its first 20 entries) in the message would make this direct.
